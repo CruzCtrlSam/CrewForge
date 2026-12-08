@@ -6,6 +6,27 @@ const vm = require("node:vm");
 const app = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 
+test("accident printing uses compact rows and preserves narrative text", () => {
+  let html = "";
+  const record = { date: "2026-12-08", location: "Shop", notes: "", files: [],
+    accident: { employee: "Worker", whatHappened: "First line\nSecond <line>", witnesses: "None" } };
+  const context = vm.createContext({
+    record, URL,
+    window: { location: { href: "https://crewforgeapp.com/" }, open: () => ({
+      document: { write(value) { html = value; }, close() {} }
+    }) },
+    currentCompanyPrintBrand: () => ({ name: "Valor Steel", logo: "./assets/valor-steel-logo.png" }),
+    accidentYesNoFields: [["called", "911 called", "Se llamo al 911"]],
+    escapeHtml: (value) => String(value).replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  });
+  vm.runInContext(section("function printAccidentReport", "function findJobDocument") + "\nprintAccidentReport(record)", context);
+  assert.match(html, /@page\s*\{ size: letter portrait/);
+  assert.match(html, /First line\nSecond &lt;line&gt;/);
+  assert.match(html, /911 called/);
+  assert.match(html, /valor-steel-logo\.png/);
+  assert.doesNotMatch(html, /<dt>Notes|<h2>Attachments|min-height/);
+});
+
 test("both hand diagrams offer individual fingers and nail areas", () => {
   const data = vm.runInNewContext(section("const accidentBodyPartCatalog", "const qcMachineTypes") +
     "\n({ views: accidentBodyDiagramViews, labels: accidentBodyPartCatalog })");

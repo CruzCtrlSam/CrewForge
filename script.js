@@ -13052,11 +13052,19 @@ function printAccidentReport(record) {
   if (!win) return showToast("Allow popups to print this accident report");
   const companyBrand = currentCompanyPrintBrand();
   const companyLogoUrl = new URL(companyBrand.logo, window.location.href).href;
-  const files = record.files?.map((file) => `<li>${escapeHtml(file.name)} · ${fileSize(file.size)}</li>`).join("") || "<li>No attachments</li>";
+  const files = record.files?.map((file) => `<li>${escapeHtml(file.name)} &middot; ${fileSize(file.size)}</li>`).join("");
   const location = record.location || accident.location || jobName(record.jobId);
   const ynRows = accidentYesNoFields.map(([key, en, es]) => `
-    <tr><th>${escapeHtml(en)}<br><small>${escapeHtml(es)}</small></th><td>${escapeHtml(accident.yesNo?.[key] || "N/A")}</td></tr>
+    <div class="response"><dt>${escapeHtml(en)}<small lang="es">${escapeHtml(es)}</small></dt><dd>${escapeHtml(accident.yesNo?.[key] || "N/A")}</dd></div>
   `).join("");
+  const details = [
+    ["What happened", accident.whatHappened],
+    ["What directly caused the accident", accident.cause],
+    ["Other people injured / involved", accident.otherPeople],
+    ["Witnesses", accident.witnesses],
+    ["Corrective action", accident.correctiveAction],
+    ["Notes", record.notes]
+  ].filter(([, value]) => String(value || "").trim());
   const injuryTypes = (accident.injuryTypes || []).map((type) => {
     const match = accidentInjuryTypes.find(([en]) => en === type);
     return match ? `${match[0]} / ${match[1]}` : type;
@@ -13068,22 +13076,27 @@ function printAccidentReport(record) {
       <head>
         <title>Accident Report - ${escapeHtml(accident.employee || location)}</title>
         <style>
-          body { font-family: Arial, sans-serif; margin: 28px; color: #0b1828; }
-          header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; border-bottom: 3px solid #0b1828; padding-bottom: 12px; margin-bottom: 18px; }
+          @page { size: letter portrait; margin: 0.45in; }
+          body { font: 10pt/1.3 Arial, sans-serif; margin: 24px; color: #0b1828; overflow-wrap: anywhere; }
+          header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; border-bottom: 2px solid #0b1828; padding-bottom: 7px; margin-bottom: 8px; break-inside: avoid; }
           .report-heading { min-width: 0; }
-          .company-name { margin: 0 0 5px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
-          .company-logo { display: block; width: 190px; max-width: 32%; max-height: 72px; object-fit: contain; object-position: right top; }
-          h1 { margin: 0; font-size: 28px; }
-          h2 { margin: 20px 0 8px; font-size: 16px; text-transform: uppercase; }
-          p, li, td, th { font-size: 13px; line-height: 1.42; }
-          table { width: 100%; border-collapse: collapse; margin: 10px 0; }
-          th, td { border: 1px solid #9aa5ad; padding: 8px; text-align: left; vertical-align: top; }
-          th { background: #e9eef2; width: 28%; }
-          .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-          .box { border: 1px solid #9aa5ad; padding: 10px; min-height: 52px; }
-          .line-box { border: 1px solid #9aa5ad; padding: 10px; min-height: 90px; white-space: pre-wrap; }
+          .company-name { margin: 0 0 3px; font-size: 9pt; font-weight: 700; text-transform: uppercase; }
+          .company-logo { display: block; width: 138px; max-width: 30%; max-height: 54px; object-fit: contain; object-position: right top; }
+          h1 { margin: 0; font-size: 18pt; }
+          h2 { margin: 10px 0 4px; font-size: 11pt; break-after: avoid; }
+          p, dl, dd, ul { margin: 0; }
+          ul { padding-left: 20px; }
+          .grid, .responses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 6px; }
+          .box, .response { border: 1px solid #9aa5ad; padding: 3px 6px; break-inside: avoid; }
+          .response { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+          .response small { display: block; color: #53606a; }
+          dt { font-weight: 700; }
+          .line-box { border-top: 1px solid #9aa5ad; padding: 4px 0; }
+          .line-box dd { white-space: pre-wrap; orphans: 2; widows: 2; }
+          .line-box dt { break-after: avoid; }
+          .record-footer { margin-top: 8px; break-inside: avoid; }
           .muted { color: #53606a; font-weight: 700; }
-          @media print { button { display: none; } body { margin: 18px; } .company-logo { width: 170px; } }
+          @media print { body { margin: 0; } }
         </style>
       </head>
       <body>
@@ -13104,21 +13117,16 @@ function printAccidentReport(record) {
           <div class="box"><strong>Location</strong><br>${escapeHtml(accident.location || location)}</div>
           <div class="box"><strong>Treatment / doctor / hospital</strong><br>${escapeHtml(accident.treatment || "")}</div>
         </div>
-        <table>${ynRows}</table>
+        <h2>Incident Checks</h2>
+        <dl class="responses">${ynRows}</dl>
         <h2>Injury Information</h2>
         <div class="box"><strong>Type of injury / illness</strong><br>${injuryTypes.map(escapeHtml).join(", ") || "None selected"}</div>
         <div class="box"><strong>Affected body part(s) / Partes del cuerpo afectadas</strong><br>${selectedBodyParts.map(escapeHtml).join(", ") || "None selected / Ninguna seleccionada"}</div>
         ${accident.bodyParts ? `<div class="box"><strong>Other body-part details / Otros detalles</strong><br>${escapeHtml(accident.bodyParts)}</div>` : ""}
-        <h2>Incident Details</h2>
-        <div class="line-box"><strong>What happened</strong><br>${escapeHtml(accident.whatHappened || "")}</div>
-        <div class="line-box"><strong>What directly caused the accident</strong><br>${escapeHtml(accident.cause || "")}</div>
-        <div class="line-box"><strong>Other people injured / involved</strong><br>${escapeHtml(accident.otherPeople || "")}</div>
-        <div class="line-box"><strong>Witnesses</strong><br>${escapeHtml(accident.witnesses || "")}</div>
-        <div class="line-box"><strong>Corrective action</strong><br>${escapeHtml(accident.correctiveAction || "")}</div>
-        <div class="line-box"><strong>Notes</strong><br>${escapeHtml(record.notes || "")}</div>
-        <h2>Attachments</h2>
-        <ul>${files}</ul>
-        <p class="muted">Created by ${escapeHtml(record.createdBy || "")} on ${escapeHtml(record.createdAt || "")}</p>
+        ${details.length ? `<h2>Incident Details</h2><dl>${details.map(([label, value]) => `
+          <div class="line-box"><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>` : ""}
+        ${files ? `<h2>Attachments</h2><ul>${files}</ul>` : ""}
+        <p class="muted record-footer">Created by ${escapeHtml(record.createdBy || "")} on ${escapeHtml(record.createdAt || "")}</p>
         <script>window.onload = () => window.print();<\/script>
       </body>
     </html>
