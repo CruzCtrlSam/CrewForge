@@ -1427,7 +1427,16 @@ textarea {
 
 .training-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
+}
+
+.training-results .table-wrap {
+  max-width: 100%;
+}
+
+.training-results .button-group {
+  flex-wrap: wrap;
 }
 
 .training-tabs {
@@ -3479,7 +3488,7 @@ tr:last-child td {
   transform: translateY(0);
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1280px) {
   .shell {
     display: block;
     overflow-x: visible;
@@ -3615,6 +3624,7 @@ tr:last-child td {
 
   .topbar {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .topbar-brandlockup {

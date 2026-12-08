@@ -1,0 +1,63 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const app = fs.readFileSync(require.resolve("../script.js"), "utf8");
+const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
+
+test("signed completion uses the selected company's address without a quiz score", () => {
+  const fields = {
+    submitTrainingResult: { dataset: { courseId: "test", publicTraining: "true" } },
+    trainingEmployeeName: { value: "__manual__" },
+    trainingEmployeeNameManual: { value: " Worker " },
+    trainingInstructorName: { value: "Trainer" },
+    trainingCompanyName: { value: "Valor Steel 2" },
+    trainingLocation: { value: "Tampered" },
+    trainingSignaturePad: { toDataURL: () => "signed" }
+  };
+  const state = { trainingCourses: [{ id: "test", title: "Orientation" }] };
+  let signed = false;
+  let feedback;
+  const context = vm.createContext({
+    state, $: (id) => fields[id], signaturePadHasInk: () => signed,
+    document: { querySelectorAll: () => [] }, collectTrainingEvaluationResponses: () => [],
+    publicTrainingId: "test", timestamp: () => "2026-12-08",
+    logActivity() {}, saveState() {}, renderPublicTraining() {}, showToast(message) { feedback = message; }
+  });
+  vm.runInContext(section("const trainingCompanyAddresses", "function renderTrainingRunner") +
+    section("function submitTrainingResult", "function bindTrainingEvents"), context);
+  context.submitTrainingResult();
+  assert.equal(state.trainingResults, undefined);
+  signed = true;
+  context.submitTrainingResult();
+  const result = state.trainingResults[0];
+  assert.equal(result.employeeName, "Worker");
+  assert.equal(result.location, "500 Randall St, Rhome, TX 76078");
+  assert.equal(result.completionOnly, true);
+  assert.equal(result.score, null);
+  assert.equal(result.passed, false);
+  assert.match(feedback, /100% trained/);
+  assert.equal(vm.runInContext('trainingCompanyAddresses.get("Valor Steel")', context), "224 Capital Ln, Rhome, TX 76078");
+  assert.equal(vm.runInContext('trainingCompanyAddresses.get("Reliable Rebar")', context), "224 Capital Ln, Rhome, TX 76078");
+});
+
+test("certificate records Safety's competence decision without rewriting a historical quiz", () => {
+  const result = { id: "test", employeeName: "Worker", courseTitle: "Forklift", accredited: false, score: 50, passed: false };
+  let certificate = "";
+  const context = vm.createContext({
+    state: { trainingResults: [result] }, canReviewTrainingResults: () => true,
+    currentCompanyPrintBrand: () => ({ name: "Valor Steel", logo: "./assets/valor-steel-logo.png" }),
+    window: { location: { href: "https://crewforgeapp.com/" } }, URL, escapeHtml: String,
+    writePrintDocument(_title, body) { certificate = body; }
+  });
+  vm.runInContext(section("function printTrainingResultCertificate", "function renderTrainingResults"), context);
+  context.printTrainingResultCertificate("test");
+  assert.equal(certificate, "");
+  result.accredited = true;
+  context.printTrainingResultCertificate("test");
+  assert.match(certificate, /Trained and competent/);
+  assert.match(certificate, /valor-steel-logo\.png/);
+  assert.doesNotMatch(certificate, /Quiz score|Needs review|authorization to operate/);
+  assert.equal(result.score, 50);
+});

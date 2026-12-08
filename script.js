@@ -4538,8 +4538,39 @@ function trainingAttachmentRow(courseId, file) {
   `;
 }
 
+const trainingCompanyAddresses = new Map([
+  ["Valor Steel", "224 Capital Ln, Rhome, TX 76078"],
+  ["Reliable Rebar", "224 Capital Ln, Rhome, TX 76078"],
+  ["Valor Steel 2", "500 Randall St, Rhome, TX 76078"]
+]);
+
+function trainingNamePicker(id, label, labelEs, names) {
+  const choices = [...new Set(names.map((name) => String(name || "").trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+  return `
+    <label>${t(label, labelEs)}<select id="${id}" required>
+      <option value="">Select a name / Seleccione un nombre</option>
+      ${choices.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")}
+      <option value="__manual__">Enter a different name / Escriba otro nombre</option>
+    </select></label>
+    <div id="${id}ManualField" hidden><label>${t(label, labelEs)}<input id="${id}Manual" autocomplete="off" /></label></div>
+  `;
+}
+
+function trainingSelectedName(id) {
+  const value = $(id)?.value || "";
+  const manual = $(`${id}Manual`);
+  return (value === "__manual__" && manual ? manual.value : value).trim();
+}
+
 function renderTrainingRunner(course, publicMode) {
   const evaluationChecklist = publicMode ? [] : trainingEvaluationChecklistForCourse(course);
+  const roster = publicMode ? [] : course.area === "all" ? state.people : peopleForArea(course.area || state.selectedArea);
+  const trainerNames = publicMode ? [] : [
+    ...(["Safety", "Admin"].includes(state.selectedRole) && state.auth?.name ? [state.auth.name] : []),
+    ...(state.trainingResults || []).map((result) => result.instructorName),
+    ...state.people.flatMap((person) => (person.manualBadges || []).map((record) => record.evaluator))
+  ];
   return `
     <div class="training-runner section-gap">
       <div class="split">
@@ -4556,10 +4587,15 @@ function renderTrainingRunner(course, publicMode) {
       ` : ""}
       ${course.files?.length ? `<div class="attachment-list">${course.files.map((file) => trainingAttachmentRow(course.id, file)).join("")}</div>` : `<div class="notice">No files attached yet.<span class="es">No hay archivos todavia.</span></div>`}
       <div class="form-grid section-gap">
-        <label>Employee name<span class="es">Nombre del empleado</span><input id="trainingEmployeeName" placeholder="Full name" /></label>
-        <label>Instructor name<span class="es">Nombre del instructor</span><input id="trainingInstructorName" placeholder="Instructor / evaluator" /></label>
-        <label>Company name<span class="es">Nombre de la compania</span><input id="trainingCompanyName" placeholder="Company" /></label>
-        <label>Address / location<span class="es">Direccion / ubicacion</span><input id="trainingLocation" placeholder="Job site, shop, or address" /></label>
+        ${publicMode ? `
+          <label>${t("Employee name", "Nombre del empleado")}<input id="trainingEmployeeName" autocomplete="name" /></label>
+          <label>${t("Trainer name", "Nombre del instructor")}<input id="trainingInstructorName" /></label>
+        ` : `
+          ${trainingNamePicker("trainingEmployeeName", "Employee name", "Nombre del empleado", roster.map((person) => person.name))}
+          ${trainingNamePicker("trainingInstructorName", "Trainer name", "Nombre del instructor", trainerNames)}
+        `}
+        <label>${t("Company name", "Nombre de la compania")}<select id="trainingCompanyName" required><option value="">Select company / Seleccione</option>${[...trainingCompanyAddresses.keys()].map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")}</select></label>
+        <label>${t("Address / location", "Direccion / ubicacion")}<input id="trainingLocation" readonly /></label>
         <label class="wide-field">Employee signature<span class="es">Firma del empleado</span>
           <div class="signature-pad-wrap">
             <canvas id="trainingSignaturePad" class="signature-pad" width="720" height="180" aria-label="Employee signature"></canvas>
@@ -4733,16 +4769,12 @@ function printTrainingResultCertificate(resultId) {
   if (!result?.accredited) return;
   const brand = currentCompanyPrintBrand();
   const logo = new URL(brand.logo, window.location.href).href;
-  const outcome = result.completionOnly ? "Signed completion / Finalizacion firmada" : result.passed ? "Passed / Aprobado" : "Needs review / Requiere revision";
-  const numericScore = Number(result.score);
-  const score = result.score != null && result.score !== "" && Number.isFinite(numericScore) ? `${numericScore}%` : "";
   const fields = [
     ["Completed / Completado", result.completedAt],
     ["Instructor / Instructor", result.instructorName],
     ["Equipment or topic / Equipo o tema", result.equipment],
     ["Location / Lugar", result.location],
-    ["Quiz score / Calificacion", score],
-    ["Assessment status / Estado de evaluacion", outcome],
+    ["Training status / Estado de capacitacion", "Trained and competent / Capacitado y competente"],
     ["Accredited by / Acreditado por", result.accreditedBy],
     ["Accreditation date / Fecha de acreditacion", result.accreditedAt]
   ];
@@ -4757,7 +4789,6 @@ function printTrainingResultCertificate(resultId) {
         <p><strong>${escapeHtml(result.courseTitle)}</strong></p>
       </header>
       <dl class="grid">${fields.filter(([, value]) => value).map(([label, value]) => `<div><dt><strong>${label}</strong></dt><dd style="margin:0">${escapeHtml(value)}</dd></div>`).join("")}</dl>
-      ${result.completionOnly ? "<p class='sub'>No quiz was administered. This certificate does not authorize equipment operation.<br />No se realizo un examen. Este certificado no autoriza la operacion de equipos.</p>" : result.passed ? "" : "<p class='sub'>This document records participation and completion, not a passing result or authorization to operate equipment.<br />Este documento registra la participacion y finalizacion; no acredita un resultado aprobatorio ni autoriza operar equipos.</p>"}
       <small>Record ID / ID de registro: ${escapeHtml(result.id)}</small>
     </section>
   `);
@@ -4766,7 +4797,7 @@ function printTrainingResultCertificate(resultId) {
 function renderTrainingResults() {
   const results = state.trainingResults || [];
   return `
-    <div class="section-gap">
+    <div class="training-results section-gap">
       <div class="split">
         <h3>Training results<span class="es">Resultados de capacitacion</span></h3>
         <div class="button-group no-print">
@@ -4787,7 +4818,7 @@ function renderTrainingResults() {
                 <td>${escapeHtml(result.courseTitle)}</td>
                 <td>${escapeHtml(result.equipment || "")}</td>
                 <td>${result.completionOnly ? "N/A" : `${escapeHtml(result.score)}%`}</td>
-                <td>${result.completionOnly ? t("Signed completion", "Finalizacion firmada") : result.passed ? "Passed" : "Needs review"}</td>
+                <td>${result.accredited ? t("Trained and competent", "Capacitado y competente") : result.completionOnly ? t("100% trained", "100% capacitado") : result.passed ? "Passed" : "Needs review"}</td>
                 <td>${result.accredited ? `Accredited by ${escapeHtml(result.accreditedBy || "Safety")}<span class="es">Acreditado</span>` : `Pending<span class="es">Pendiente</span>`}</td>
                 <td>${escapeHtml(result.completedAt)}</td>
                 <td>${result.accredited ? `<button class="secondary-action table-action" data-training-certificate="${escapeHtml(result.id)}" type="button">${t("Certificate / PDF", "Certificado / PDF")}</button>` : canAccreditTraining() ? `<button class="primary-action table-action" data-accredit-training="${escapeHtml(result.id)}" type="button">Accredit<span class="es">Acreditar</span></button>` : ""}</td>
@@ -4802,7 +4833,7 @@ function renderTrainingResults() {
 
 function accreditedTrainingBadges(employeeName) {
   return (state.trainingResults || [])
-    .filter((result) => result.employeeName === employeeName && result.accredited && !result.completionOnly)
+    .filter((result) => result.employeeName === employeeName && result.accredited)
     .sort((a, b) => (b.accreditedAt || b.completedAt || "").localeCompare(a.accreditedAt || a.completedAt || ""))
     .map((result) => ({
       id: result.id,
@@ -5096,10 +5127,10 @@ function submitTrainingResult() {
   const courseId = button?.dataset.courseId || publicTrainingId;
   const course = (state.trainingCourses || []).find((entry) => entry.id === courseId);
   if (!course) return;
-  const employeeName = $("trainingEmployeeName")?.value.trim() || "";
-  const instructorName = $("trainingInstructorName")?.value.trim() || "";
+  const employeeName = trainingSelectedName("trainingEmployeeName");
+  const instructorName = trainingSelectedName("trainingInstructorName");
   const companyName = $("trainingCompanyName")?.value.trim() || "";
-  const location = $("trainingLocation")?.value.trim() || "";
+  const location = trainingCompanyAddresses.get(companyName) || "";
   const signature = signaturePadHasInk("trainingSignaturePad") ? $("trainingSignaturePad").toDataURL("image/png") : "";
   if (!employeeName || !instructorName || !companyName || !location || !signature) {
     showToast("Employee, instructor, company, location, and signature required");
@@ -5138,12 +5169,28 @@ function submitTrainingResult() {
   state.trainingResults = [result, ...(state.trainingResults || [])];
   logActivity("Signed training completed", { course: course.title, employee: employeeName });
   saveState();
-  showToast("Signed training submitted for review. / Capacitacion firmada enviada para revision.");
+  showToast("100% trained. Signed completion saved. / 100% capacitado. Registro firmado guardado.");
   if (publicTrainingId) renderPublicTraining();
   else render();
 }
 
 function bindTrainingEvents(publicMode = false) {
+  ["trainingEmployeeName", "trainingInstructorName"].forEach((id) => {
+    const select = $(id);
+    const field = $(`${id}ManualField`);
+    if (!select || !field) return;
+    select.addEventListener("change", () => {
+      field.hidden = select.value !== "__manual__";
+      if (!field.hidden) $(`${id}Manual`)?.focus();
+    });
+  });
+  const company = $("trainingCompanyName");
+  const location = $("trainingLocation");
+  if (company && location) {
+    const fillAddress = () => { location.value = trainingCompanyAddresses.get(company.value) || ""; };
+    company.addEventListener("change", fillAddress);
+    fillAddress();
+  }
   document.querySelectorAll("[data-training-certificate]").forEach((button) => {
     button.addEventListener("click", () => printTrainingResultCertificate(button.dataset.trainingCertificate));
   });
@@ -5240,7 +5287,8 @@ function accreditTrainingResult(resultId) {
     return;
   }
   const result = (state.trainingResults || []).find((entry) => entry.id === resultId);
-  if (!result) return;
+  if (!result || result.accredited) return;
+  if (!confirm("Confirm that you have verified this employee is trained and competent for this topic or equipment. / Confirme que verifico la capacitacion y competencia del empleado para este tema o equipo.")) return;
   result.accredited = true;
   result.accreditedBy = actorName();
   result.accreditedAt = timestamp();
@@ -11176,6 +11224,7 @@ function exportTrainingCsv() {
     "Audience",
     "Score",
     "Passed",
+    "Training completion",
     "Accredited",
     "Accredited by",
     "Accredited at",
@@ -11209,6 +11258,7 @@ function exportTrainingCsv() {
       result.role || "",
       result.score,
       result.completionOnly ? "N/A" : result.passed ? "Yes" : "No",
+      result.completionOnly ? "100% trained" : "",
       result.accredited ? "Yes" : "No",
       result.accreditedBy || "",
       result.accreditedAt || "",
