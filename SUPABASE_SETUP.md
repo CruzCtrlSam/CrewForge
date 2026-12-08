@@ -63,3 +63,14 @@ Public employee training links remain intentionally accessible without an accoun
 4. Re-run the owner metadata SQL above so `is_owner` is stored in protected app metadata.
 
 The Edge Function is the only part of CrewForge permitted to use the Supabase service-role credential. That credential must never be copied into `script.js`, GitHub, or a browser setting.
+
+## Training attachment storage
+
+Before publishing the version with cloud attachments, run
+`SUPABASE_TRAINING_STORAGE.sql` in the CrewForge project's SQL Editor. Verify
+that `crewforge-training` is private and that no broader Storage policies grant
+access to it. A Safety user can upload and delete files for their company;
+signed-in members of that company can open them. Existing inline attachments
+are unchanged. Uploads and opening cloud files require internet, and the
+project's Storage file-size limit still applies. No account-free access is
+granted by this setup.

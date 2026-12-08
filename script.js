@@ -4450,7 +4450,7 @@ function renderTraining() {
             <label>Role / audience<span class="es">Rol / audiencia</span><input id="trainingRole" value="${escapeHtml(selectedTemplate?.role || "")}" placeholder="Operator, helper, all employees..." /></label>
             <label>Job / site<span class="es">Trabajo / sitio</span><select id="trainingJob">${setOptions([{ id: "", name: "General / all jobs" }, ...jobs], "", (job) => job.name, (job) => job.id)}</select></label>
             <label>Passing score %<span class="es">Calificacion minima %</span><input id="trainingPassingScore" type="number" min="0" max="100" value="80" /></label>
-            <label>Training files<span class="es">Archivos de capacitacion</span><input id="trainingFiles" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.mp4,.mov,.png,.jpg,.jpeg,.webp" multiple /></label>
+            <label>Training files (online upload)<span class="es">Archivos de capacitacion (carga en linea)</span><input id="trainingFiles" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.mp4,.mov,.png,.jpg,.jpeg,.webp" multiple /></label>
             <label class="wide-field">Description / instructions<span class="es">Descripcion / instrucciones</span><textarea id="trainingDescription" placeholder="What the worker should review before answering the quiz">${escapeHtml(selectedTemplate?.description || "")}</textarea></label>
           </div>
           <div class="competency-rubric-preview">
@@ -4881,6 +4881,51 @@ function updateTrainingQuestionType(row) {
   answerSelect.innerHTML = setOptions(choices, choices[0]);
 }
 
+const trainingBucket = "crewforge-training";
+const trainingFileTypes = new Map([
+  ["pdf", "application/pdf"], ["ppt", "application/vnd.ms-powerpoint"],
+  ["pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+  ["doc", "application/msword"], ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  ["mp4", "video/mp4"], ["mov", "video/quicktime"], ["png", "image/png"],
+  ["jpg", "image/jpeg"], ["jpeg", "image/jpeg"], ["webp", "image/webp"]
+]);
+
+async function uploadTrainingAttachments(files, companyCode) {
+  if (!files.length) return [];
+  if (!cloud || !navigator.onLine || !/^[A-Z0-9-]+$/.test(companyCode)) {
+    throw new Error("Connect and sign in to upload training files. / Conectese e inicie sesion para subir archivos.");
+  }
+  const prepared = files.map((file) => {
+    const extension = file.name.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
+    const mime = trainingFileTypes.get(extension);
+    if (!mime) throw new Error("Unsupported training file type. / Tipo de archivo no admitido.");
+    const id = crypto.randomUUID();
+    return { file, metadata: { id, name: file.name, size: file.size, mime, storagePath: `${companyCode}/${id}.${extension}` } };
+  });
+  const bucket = cloud.storage.from(trainingBucket);
+  const uploaded = [];
+  try {
+    for (const { file, metadata } of prepared) {
+      const { error } = await bucket.upload(metadata.storagePath, file, { contentType: metadata.mime, upsert: false });
+      if (error) throw error;
+      uploaded.push(metadata);
+    }
+    return uploaded;
+  } catch (error) {
+    try { await removeTrainingUploads(uploaded); } catch (cleanupError) {
+      console.warn("Training upload cleanup failed.", cleanupError);
+    }
+    throw error;
+  }
+}
+
+async function removeTrainingUploads(files) {
+  const paths = files.map((file) => file.storagePath).filter(Boolean);
+  if (!paths.length) return;
+  const { error } = await cloud.storage.from(trainingBucket).remove(paths);
+  if (error) throw error;
+}
+
 async function saveTrainingCourse() {
   if (!canManageTrainingResources()) {
     showToast("Only Safety can upload training resources");
@@ -4910,12 +4955,6 @@ async function saveTrainingCourse() {
   }
   const job = jobById($("trainingJob")?.value || "");
   const template = competencyTemplates.find((entry) => entry.id === ($("trainingTemplate")?.value || state.selectedTrainingTemplate)) || null;
-  let files;
-  try {
-    files = await filesToStoredAttachments($("trainingFiles")?.files, { maxBytes: Infinity });
-  } catch {
-    return showToast("Couldn't read the training files. Try a smaller file. / No se pudieron leer los archivos. Pruebe con un archivo mas pequeno.");
-  }
   const course = {
     id: `training-${Date.now()}`,
     area: state.selectedArea || "all",
@@ -4928,13 +4967,29 @@ async function saveTrainingCourse() {
     jobId: job?.id || "",
     jobName: job?.name || "General",
     passingScore: Number($("trainingPassingScore")?.value) || 80,
-    files,
+    files: [],
     rubric: template?.rubric || [],
     evaluationChecklist: template?.evaluationChecklist || [],
     questions,
     createdBy: actorName(),
     createdAt: timestamp()
   };
+  const companyCode = state.companyCode;
+  const userId = state.auth?.uid;
+  const button = $("saveTrainingCourse");
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  let files;
+  try {
+    files = await uploadTrainingAttachments(Array.from($("trainingFiles")?.files || []), companyCode);
+  } catch (error) {
+    const oversized = String(error?.statusCode || error?.status) === "413";
+    return showToast(oversized ? "File exceeds the cloud storage limit. / El archivo supera el limite de almacenamiento." : error?.message || "Training upload failed. / No se pudo subir el archivo.");
+  } finally {
+    button.disabled = false;
+  }
+  if (state.companyCode !== companyCode || state.auth?.uid !== userId || !canManageTrainingResources()) return;
+  course.files = files;
   const previous = {
     trainingCourses: state.trainingCourses,
     selectedTrainingCourse: state.selectedTrainingCourse,
@@ -4949,6 +5004,9 @@ async function saveTrainingCourse() {
     saveState();
   } catch (error) {
     Object.assign(state, previous);
+    try { await removeTrainingUploads(files); } catch (cleanupError) {
+      console.warn("Training upload cleanup failed.", cleanupError);
+    }
     if (error?.name !== "QuotaExceededError") throw error;
     return showToast("Training not saved: browser storage is full or the files are too large. / No se guardo: almacenamiento lleno o archivos demasiado grandes.");
   }
@@ -5065,7 +5123,7 @@ function printTrainingPaperQuiz(courseId) {
   `);
 }
 
-function deleteTrainingCourse(courseId) {
+async function deleteTrainingCourse(courseId) {
   if (!canManageTrainingResources()) {
     showToast("Only Safety can delete training resources");
     return;
@@ -5073,6 +5131,15 @@ function deleteTrainingCourse(courseId) {
   const course = (state.trainingCourses || []).find((entry) => entry.id === courseId);
   if (!course) return;
   if (!confirm(`Delete training "${course.title}" and its results?`)) return;
+  const companyCode = state.companyCode;
+  const storedFiles = (course.files || []).filter((file) => file.storagePath);
+  if (storedFiles.length) {
+    if (!cloud || !navigator.onLine) return showToast("Connect to delete this training and its files.");
+    try { await removeTrainingUploads(storedFiles); } catch {
+      return showToast("Training files could not be deleted. The course was kept.");
+    }
+    if (state.companyCode !== companyCode || !canManageTrainingResources()) return;
+  }
   state.trainingCourses = (state.trainingCourses || []).filter((entry) => entry.id !== courseId);
   state.trainingResults = (state.trainingResults || []).filter((entry) => entry.courseId !== courseId);
   if (state.selectedTrainingCourse === courseId) state.selectedTrainingCourse = "";
@@ -5203,7 +5270,7 @@ function bindTrainingEvents(publicMode = false) {
     button.addEventListener("click", () => deleteTrainingCourse(button.dataset.deleteTraining));
   });
   document.querySelectorAll("[data-training-file]").forEach((button) => {
-    button.addEventListener("click", () => openRecordFile("trainingCourses", button.dataset.trainingFile, button.dataset.fileId));
+    button.addEventListener("click", () => openTrainingAttachment(button.dataset.trainingFile, button.dataset.fileId));
   });
   document.querySelectorAll("[data-delete-training-file]").forEach((button) => {
     button.addEventListener("click", () => deleteTrainingFile(button.dataset.deleteTrainingFile, button.dataset.fileId));
@@ -5215,12 +5282,47 @@ function bindTrainingEvents(publicMode = false) {
   if (publicMode) return;
 }
 
-function deleteTrainingFile(courseId, fileId) {
+async function openTrainingAttachment(courseId, fileId) {
+  const course = state.trainingCourses?.find((entry) => entry.id === courseId);
+  const file = course?.files?.find((entry) => entry.id === fileId);
+  if (!file?.storagePath) return openRecordFile("trainingCourses", courseId, fileId);
+  if (!cloud || !navigator.onLine) return showToast("Connect to open this training file. / Conectese para abrir el archivo.");
+  const popup = window.open("", "_blank");
+  if (!popup) return showToast("Allow popups to open this training file.");
+  popup.opener = null;
+  try {
+    const download = /^(application\/vnd\.|application\/msword)/.test(file.mime) ? file.name : false;
+    const { data, error } = await cloud.storage.from(trainingBucket).createSignedUrl(file.storagePath, 3600, { download });
+    if (error || !data?.signedUrl) throw error || new Error("Missing training file link");
+    popup.location.replace(data.signedUrl);
+  } catch {
+    popup.close();
+    showToast("Training file unavailable. Sign in to your company and retry. / Archivo no disponible. Inicie sesion e intente de nuevo.");
+  }
+}
+
+async function deleteTrainingFile(courseId, fileId) {
   if (!canManageTrainingResources()) {
     showToast("Only Safety can delete training resources");
     return;
   }
-  deleteRecordFile("trainingCourses", courseId, fileId);
+  const companyCode = state.companyCode;
+  const course = state.trainingCourses?.find((entry) => entry.id === courseId);
+  const file = course?.files?.find((entry) => entry.id === fileId);
+  if (!file?.storagePath) return deleteRecordFile("trainingCourses", courseId, fileId);
+  if (!cloud || !navigator.onLine) return showToast("Connect to delete this training file.");
+  if (!confirm(`Delete ${file.name}?`)) return;
+  try { await removeTrainingUploads([file]); } catch {
+    return showToast("Training file could not be deleted.");
+  }
+  if (state.companyCode !== companyCode || !canManageTrainingResources()) return;
+  const current = state.trainingCourses?.find((entry) => entry.id === courseId);
+  if (!current) return;
+  current.files = current.files.filter((entry) => entry.id !== fileId);
+  logActivity("Training attachment deleted", { title: current.title, field: file.name });
+  saveState();
+  render();
+  showToast("Attachment deleted");
 }
 
 function accreditTrainingResult(resultId) {
@@ -11872,9 +11974,9 @@ async function uploadJobDocuments(event) {
   showToast(`${files.length} document${files.length === 1 ? "" : "s"} uploaded`);
 }
 
-async function filesToStoredAttachments(files, { maxBytes = MAX_DEMO_DOCUMENT_BYTES } = {}) {
+async function filesToStoredAttachments(files) {
   const incoming = Array.from(files || []);
-  const oversized = incoming.find((file) => file.size > maxBytes);
+  const oversized = incoming.find((file) => file.size > MAX_DEMO_DOCUMENT_BYTES);
   if (oversized) {
     showToast(`${oversized.name} is over the 25 MB demo limit`);
     return null;
