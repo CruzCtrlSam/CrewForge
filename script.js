@@ -4910,7 +4910,12 @@ async function saveTrainingCourse() {
   }
   const job = jobById($("trainingJob")?.value || "");
   const template = competencyTemplates.find((entry) => entry.id === ($("trainingTemplate")?.value || state.selectedTrainingTemplate)) || null;
-  const files = await filesToStoredAttachments(Array.from($("trainingFiles")?.files || []));
+  let files;
+  try {
+    files = await filesToStoredAttachments($("trainingFiles")?.files, { maxBytes: Infinity });
+  } catch {
+    return showToast("Couldn't read the training files. Try a smaller file. / No se pudieron leer los archivos. Pruebe con un archivo mas pequeno.");
+  }
   const course = {
     id: `training-${Date.now()}`,
     area: state.selectedArea || "all",
@@ -4930,11 +4935,23 @@ async function saveTrainingCourse() {
     createdBy: actorName(),
     createdAt: timestamp()
   };
+  const previous = {
+    trainingCourses: state.trainingCourses,
+    selectedTrainingCourse: state.selectedTrainingCourse,
+    selectedTrainingTab: state.selectedTrainingTab,
+    activityLog: [...(state.activityLog || [])]
+  };
   state.trainingCourses = [course, ...(state.trainingCourses || [])];
   state.selectedTrainingCourse = course.id;
   state.selectedTrainingTab = "assessment";
   logActivity("Training course created", { title: course.title, area: area().label, files: files.length, questions: questions.length });
-  saveState();
+  try {
+    saveState();
+  } catch (error) {
+    Object.assign(state, previous);
+    if (error?.name !== "QuotaExceededError") throw error;
+    return showToast("Training not saved: browser storage is full or the files are too large. / No se guardo: almacenamiento lleno o archivos demasiado grandes.");
+  }
   render();
   showToast("Training saved");
 }
@@ -11855,9 +11872,9 @@ async function uploadJobDocuments(event) {
   showToast(`${files.length} document${files.length === 1 ? "" : "s"} uploaded`);
 }
 
-async function filesToStoredAttachments(files) {
+async function filesToStoredAttachments(files, { maxBytes = MAX_DEMO_DOCUMENT_BYTES } = {}) {
   const incoming = Array.from(files || []);
-  const oversized = incoming.find((file) => file.size > MAX_DEMO_DOCUMENT_BYTES);
+  const oversized = incoming.find((file) => file.size > maxBytes);
   if (oversized) {
     showToast(`${oversized.name} is over the 25 MB demo limit`);
     return null;
