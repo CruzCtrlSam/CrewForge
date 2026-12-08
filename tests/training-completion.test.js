@@ -6,6 +6,28 @@ const vm = require("node:vm");
 const app = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 
+test("Safety can correct unsigned prior records without changing their identity", () => {
+  const record = { id: "record", title: "Original", qualificationDate: "2026-01-01", issuedBy: "Original Safety" };
+  const person = { name: "Worker", manualBadges: [record] };
+  const fields = new Map(Object.entries({ recordId: "record", title: "Corrected", date: "2026-01-02", evaluator: "Trainer", kind: "training", verified: "on" }));
+  const context = vm.createContext({
+    peopleForArea: () => [person], canAccreditTraining: () => true,
+    FormData: function () { return fields; }, localDateInputValue: () => "2026-12-08",
+    crypto: { randomUUID: () => "unused" }, actorName: () => "Current Safety", timestamp: () => "Today",
+    logActivity() {}, saveState() {}, render() {}, showToast() {}
+  });
+  vm.runInContext(section("function recordPriorTraining", "function savePriorSignature"), context);
+  context.recordPriorTraining({ preventDefault() {} });
+  assert.equal(person.manualBadges.length, 1);
+  assert.equal(record.title, "Corrected");
+  assert.equal(record.issuedBy, "Original Safety");
+  assert.equal(record.updatedBy, "Current Safety");
+  record.employeeSignature = "signed";
+  fields.set("title", "Must not change");
+  context.recordPriorTraining({ preventDefault() {} });
+  assert.equal(record.title, "Corrected");
+});
+
 test("prior signatures are saved only on the selected record and cannot be overwritten", () => {
   const first = { id: "first" };
   const second = { id: "second" };

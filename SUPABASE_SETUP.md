@@ -64,6 +64,11 @@ Public employee training links remain intentionally accessible without an accoun
 
 The Edge Function is the only part of CrewForge permitted to use the Supabase service-role credential. That credential must never be copied into `script.js`, GitHub, or a browser setting.
 
+Deploy the updated `owner-admin` function before publishing the Owner Console
+role editor. It changes existing Admin, Safety, and Quality roles without
+changing company membership or platform ownership. Existing sessions may
+retain old permissions until refreshed; sign out and back in after a change.
+
 ## Training attachment storage
 
 Before publishing the version with cloud attachments, run

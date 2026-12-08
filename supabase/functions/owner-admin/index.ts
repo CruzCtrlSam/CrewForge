@@ -50,6 +50,34 @@ Deno.serve(async (req) => {
     const body = await req.json();
     const action = String(body?.action || "");
 
+    if (action === "update_role") {
+      const id = String(body?.userId || "");
+      const role = String(body?.role || "");
+      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || !["Admin", "Safety", "Quality"].includes(role)) {
+        return response({ ok: false, error: "Select an account and a valid office role" }, 400);
+      }
+      const { data: target, error: targetError } = await admin.auth.admin.getUserById(id);
+      if (targetError || !target.user) return response({ ok: false, error: "Account not found" }, 404);
+      const metadata = target.user.app_metadata || {};
+      if (metadata.role === "Foreman") return response({ ok: false, error: "Job-scoped Foreman access is managed separately" }, 400);
+      const code = cleanCode(metadata.company_code);
+      const { data: company, error: companyError } = await admin.from("companies").select("code").eq("code", code).eq("active", true).maybeSingle();
+      if (companyError) throw companyError;
+      if (!company) return response({ ok: false, error: "Account has no active company" }, 400);
+      if (metadata.role === role) return response({ ok: true });
+      const { error: updateError } = await admin.auth.admin.updateUserById(id, {
+        app_metadata: { ...metadata, role, area: "", job_ids: [] }
+      });
+      if (updateError) throw updateError;
+      const { error: memberError } = await admin.from("company_members").update({ role })
+        .eq("user_id", id).eq("company_code", code);
+      if (memberError) {
+        console.error("Owner role changed, but company directory update failed", memberError);
+        return response({ ok: true, directoryWarning: true });
+      }
+      return response({ ok: true });
+    }
+
     if (action === "list") {
       const { data: companies, error: companiesError } = await admin
         .from("companies")

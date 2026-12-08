@@ -3810,6 +3810,32 @@ function toggleOwnerForemanScope(role) {
   if (scope) scope.hidden = role !== "Foreman";
 }
 
+async function editOwnerAccountAccess(button) {
+  if (!isOwnerAccount()) return;
+  const account = ownerAdminData.users.find((user) => user.id === button.dataset.ownerEditAccess);
+  const role = button.closest("td")?.querySelector("select")?.value;
+  if (!account || !["Admin", "Safety", "Quality"].includes(role) || role === account.role) return;
+  const name = account.display_name || account.email;
+  if (!confirm(`Change ${name} from ${account.role} to ${role} in ${account.company_code}? / Confirmar cambio de acceso?`)) return;
+  button.disabled = true;
+  try {
+    const data = await ownerAdminRequest("update_role", { userId: account.id, role });
+    if (account.id === state.auth?.uid) {
+      const { data: refreshed } = await cloud.auth.refreshSession();
+      if (refreshed?.session?.user) {
+        state.auth = authFromSupabaseUser(refreshed.session.user);
+        state.selectedRole = state.auth.role;
+        persistLocalState();
+      }
+    }
+    await loadOwnerAdmin(true);
+    showToast(data.directoryWarning ? "Access changed; company directory could not be updated." : "Access updated. The account holder may need to sign in again. / Acceso actualizado.");
+  } catch (error) {
+    button.disabled = false;
+    showToast(error.message || "Access could not be updated");
+  }
+}
+
 function renderOwnerAdmin() {
   if (!isOwnerAccount()) return renderDashboard();
   if (!ownerAdminLoaded && !ownerAdminLoading && !ownerAdminAttempted) setTimeout(() => loadOwnerAdmin(), 0);
@@ -3862,8 +3888,8 @@ function renderOwnerAdmin() {
     </section>
     <section class="panel">
       <div><h2>${t("Company accounts", "Cuentas de compania")}</h2><p class="sub">Passwords are never displayed or stored in this list.</p></div>
-      <div class="table-wrap section-gap"><table><thead><tr><th>Name<span class="es">Nombre</span></th><th>Email<span class="es">Correo</span></th><th>Company<span class="es">Compania</span></th><th>Role<span class="es">Puesto</span></th><th>Status<span class="es">Estado</span></th></tr></thead><tbody>
-        ${users.map((user) => `<tr><td><strong>${escapeHtml(user.display_name || user.email)}</strong>${user.area ? `<small>${escapeHtml(areas[user.area]?.label || user.area)} · ${(user.job_ids || []).map((jobId) => escapeHtml(jobName(jobId) || jobId)).join(", ")}</small>` : ""}</td><td>${escapeHtml(user.email)}</td><td>${escapeHtml(user.company_code || "Unassigned")}</td><td>${escapeHtml(user.role || "Safety")}</td><td><span class="tag">${user.banned_until ? "Disabled / Desactivada" : "Active / Activa"}</span></td></tr>`).join("") || `<tr><td colspan="5"><div class="empty-state">No accounts loaded.<span class="es">No hay cuentas cargadas.</span></div></td></tr>`}
+      <div class="table-wrap section-gap"><table><thead><tr><th>Name<span class="es">Nombre</span></th><th>Email<span class="es">Correo</span></th><th>Company<span class="es">Compania</span></th><th>Role<span class="es">Puesto</span></th><th>Status<span class="es">Estado</span></th><th>${t("Edit access", "Editar acceso")}</th></tr></thead><tbody>
+        ${users.map((user) => `<tr><td><strong>${escapeHtml(user.display_name || user.email)}</strong>${user.area ? `<small>${escapeHtml(areas[user.area]?.label || user.area)} · ${(user.job_ids || []).map((jobId) => escapeHtml(jobName(jobId) || jobId)).join(", ")}</small>` : ""}</td><td>${escapeHtml(user.email)}</td><td>${escapeHtml(user.company_code || "Unassigned")}</td><td>${escapeHtml(user.role || "Safety")}</td><td><span class="tag">${user.banned_until ? "Disabled / Desactivada" : "Active / Activa"}</span></td><td>${["Admin", "Safety", "Quality"].includes(user.role) ? `<div class="button-group"><select aria-label="Company role">${setOptions(["Admin", "Safety", "Quality"], user.role)}</select><button class="secondary-action table-action" type="button" data-owner-edit-access="${escapeHtml(user.id)}">${t("Save access", "Guardar acceso")}</button></div>` : t("Job-scoped role", "Rol limitado por trabajo")}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty-state">No accounts loaded.<span class="es">No hay cuentas cargadas.</span></div></td></tr>`}
       </tbody></table></div>
     </section>
   `;
@@ -3898,6 +3924,9 @@ function renderOwnerConsole() {
   `;
   $("ownerOpenWorkspace")?.addEventListener("click", openOwnerCompanyWorkspace);
   $("ownerConsoleLogout")?.addEventListener("click", changeCompany);
+  document.querySelectorAll("[data-owner-edit-access]").forEach((button) => {
+    button.addEventListener("click", () => editOwnerAccountAccess(button));
+  });
 }
 
 function renderActiveTab() {
@@ -4681,6 +4710,7 @@ function renderPriorTraining() {
     <section class="section-gap">
       <h3>${t("Prior Training", "Capacitacion previa")}</h3>
       ${canRecord && roster.length ? `<form id="priorTrainingForm" class="section-gap">
+        <input type="hidden" name="recordId" />
         <div class="form-grid">
           <label>${t("Employee", "Empleado")}<select name="employee" required><option value="">Select employee / Seleccione</option>${roster.map((person, index) => `<option value="${index}">${escapeHtml(person.name)}</option>`).join("")}</select></label>
           <label>${t("Record type", "Tipo de registro")}<select name="kind"><option value="training">Training completion / Capacitacion completada</option><option value="competency">Competency evaluation / Evaluacion de competencia</option></select></label>
@@ -4691,13 +4721,16 @@ function renderPriorTraining() {
           <label class="wide-field">${t("Supporting record or notes", "Documento de respaldo o notas")}<textarea name="note" maxlength="2000"></textarea></label>
         </div>
         <label class="checkbox-tile section-gap"><input name="verified" type="checkbox" required /><span>${t("I verified this prior training or evaluation.", "Verifique esta capacitacion o evaluacion previa.")}</span></label>
-        <button class="primary-action section-gap" type="submit">${t("Record prior training", "Registrar capacitacion previa")}</button>
+        <button id="savePriorTraining" class="primary-action section-gap" type="submit">${t("Record prior training", "Registrar capacitacion previa")}</button>
+        <button id="cancelPriorTrainingEdit" class="secondary-action section-gap hidden" type="button">${t("Cancel edit", "Cancelar edicion")}</button>
       </form>` : `<p class="sub">${canRecord ? t("Add employees in this department first.", "Primero agregue empleados a este departamento.") : t("Only Safety can record prior training.", "Solo Seguridad puede registrar capacitacion previa.")}</p>`}
       <div class="table-wrap section-gap"><table>
         <thead><tr><th>${t("Employee", "Empleado")}</th><th>${t("Training or equipment", "Capacitacion o equipo")}</th><th>${t("Original date", "Fecha original")}</th><th>${t("Evaluator", "Evaluador")}</th><th>${t("Signature", "Firma")}</th><th>${t("Certificate", "Certificado")}</th></tr></thead>
         <tbody>${records.map(({ person, index, record }) => `<tr><td>${escapeHtml(person.name)}</td><td>${escapeHtml(record.title || record.badgeId)}</td><td>${escapeHtml(record.qualificationDate)}</td><td>${escapeHtml(record.evaluator)}</td>
           <td>${record.employeeSignature || canRecord ? `<button class="secondary-action table-action" type="button" data-prior-signature="${escapeHtml(record.id)}">${record.employeeSignature ? t("View signature", "Ver firma") : t("Sign", "Firmar")}</button>` : t("Not signed", "Sin firma")}</td>
-          <td><button class="secondary-action table-action" type="button" data-prior-certificate="${escapeHtml(record.id)}" data-prior-employee="${index}">${t("Print / PDF", "Imprimir / PDF")}</button></td></tr>`).join("") || `<tr><td colspan="6">${t("No prior records in this department.", "No hay registros previos en este departamento.")}</td></tr>`}</tbody>
+          <td><button class="secondary-action table-action" type="button" data-prior-certificate="${escapeHtml(record.id)}" data-prior-employee="${index}">${t("Print / PDF", "Imprimir / PDF")}</button>
+            ${canRecord && !record.employeeSignature ? `<button class="secondary-action table-action" type="button" data-edit-prior="${escapeHtml(record.id)}">${t("Edit", "Editar")}</button>` : ""}
+            ${canRecord ? `<button class="danger-action table-action" type="button" data-delete-prior="${escapeHtml(record.id)}">${t("Delete", "Borrar")}</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6">${t("No prior records in this department.", "No hay registros previos en este departamento.")}</td></tr>`}</tbody>
       </table></div>
       <dialog id="priorSignatureDialog" class="prior-signature-dialog" aria-labelledby="priorSignatureHeading"></dialog>
     </section>
@@ -4710,7 +4743,10 @@ function recordPriorTraining(event) {
   const fields = new FormData(event.currentTarget);
   const value = (name) => String(fields.get(name) || "").trim();
   const employee = value("employee");
-  const person = /^\d+$/.test(employee) ? priorTrainingRoster()[Number(employee)] : null;
+  const recordId = value("recordId");
+  const existing = recordId ? priorSignatureRecord(recordId) : null;
+  if (recordId && (!existing || existing.record.employeeSignature)) return showToast("Signed or missing records cannot be edited.");
+  const person = existing?.person || (/^\d+$/.test(employee) ? priorTrainingRoster()[Number(employee)] : null);
   const title = value("title");
   const qualificationDate = value("date");
   const evaluator = value("evaluator");
@@ -4721,7 +4757,7 @@ function recordPriorTraining(event) {
   }
   const catalogBadge = kind === "competency" ? machineBadgeFor(title) : null;
   const duplicate = (person.manualBadges || []).some((entry) =>
-    (entry.kind || "competency") === kind && entry.qualificationDate === qualificationDate &&
+    entry.id !== recordId && (entry.kind || "competency") === kind && entry.qualificationDate === qualificationDate &&
     (entry.title?.toLowerCase() === title.toLowerCase() || (catalogBadge && entry.badgeId === catalogBadge.id))
   );
   if (duplicate) return showToast("That prior record already exists. / Ese registro ya existe.");
@@ -4729,11 +4765,44 @@ function recordPriorTraining(event) {
     id: crypto.randomUUID(), kind, title, badgeId: catalogBadge?.id || "", qualificationDate, evaluator,
     location: value("location"), note: value("note"), issuedBy: actorName(), issuedAt: timestamp(), issuedDate: localDateInputValue()
   };
-  person.manualBadges = [record, ...(person.manualBadges || [])];
-  logActivity("Prior training recorded", { employee: person.name, title, qualificationDate, evaluator, recordId: record.id });
+  if (existing) {
+    Object.assign(existing.record, { kind, title, badgeId: record.badgeId, qualificationDate, evaluator,
+      location: record.location, note: record.note, updatedBy: actorName(), updatedAt: timestamp() });
+  } else {
+    person.manualBadges = [record, ...(person.manualBadges || [])];
+  }
+  logActivity(existing ? "Prior training edited" : "Prior training recorded", { employee: person.name, title, qualificationDate, evaluator, recordId: recordId || record.id });
   saveState();
   render();
   showToast("Prior training recorded. / Capacitacion previa registrada.");
+}
+
+function editPriorTraining(recordId) {
+  const match = priorSignatureRecord(recordId);
+  const form = $("priorTrainingForm");
+  if (!canAccreditTraining() || !form || !match || match.record.employeeSignature) return;
+  const { person, record } = match;
+  const values = { recordId, employee: priorTrainingRoster().indexOf(person), kind: record.kind || "competency",
+    title: record.title || record.badgeId, date: record.qualificationDate, evaluator: record.evaluator,
+    location: record.location, note: record.note };
+  form.reset();
+  Object.entries(values).forEach(([name, value]) => { form.elements.namedItem(name).value = value ?? ""; });
+  form.elements.namedItem("employee").disabled = true;
+  $("savePriorTraining").innerHTML = t("Save changes", "Guardar cambios");
+  $("cancelPriorTrainingEdit").classList.remove("hidden");
+  form.elements.namedItem("title").focus();
+}
+
+function deletePriorTraining(recordId) {
+  const match = priorSignatureRecord(recordId);
+  if (!canAccreditTraining() || !match) return;
+  const { person, record } = match;
+  if (!confirm(`Delete "${record.title || record.badgeId}" for ${person.name}, including its saved signature? / Borrar este registro y su firma?`)) return;
+  person.manualBadges = person.manualBadges.filter((entry) => entry.id !== recordId);
+  logActivity("Prior training deleted", { employee: person.name, title: record.title, recordId });
+  saveState();
+  render();
+  showToast("Prior training deleted. / Registro previo borrado.");
 }
 
 function priorSignatureRecord(recordId) {
@@ -5259,6 +5328,9 @@ function bindTrainingEvents(publicMode = false) {
     button.addEventListener("click", () => printTrainingResultCertificate(button.dataset.trainingCertificate));
   });
   $("priorTrainingForm")?.addEventListener("submit", recordPriorTraining);
+  $("cancelPriorTrainingEdit")?.addEventListener("click", () => render());
+  document.querySelectorAll("[data-edit-prior]").forEach((button) => button.addEventListener("click", () => editPriorTraining(button.dataset.editPrior)));
+  document.querySelectorAll("[data-delete-prior]").forEach((button) => button.addEventListener("click", () => deletePriorTraining(button.dataset.deletePrior)));
   document.querySelectorAll("[data-prior-signature]").forEach((button) => {
     button.addEventListener("click", () => openPriorSignature(button.dataset.priorSignature));
   });
