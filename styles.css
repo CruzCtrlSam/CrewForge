@@ -1870,6 +1870,21 @@ textarea {
   padding-top: 4px;
 }
 
+.injury-type-grid .checkbox-tile {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+
+.injury-type-grid .checkbox-tile input {
+  margin: 0;
+}
+
+.injury-type-grid .checkbox-tile .es {
+  display: block;
+}
+
 .accident-body-clear {
   align-self: start;
 }
@@ -1931,6 +1946,32 @@ textarea {
 .accident-body-region:focus-visible {
   border-color: #0d6f98;
   outline: 3px solid rgba(13, 111, 152, 0.22);
+}
+
+.accident-hand-panel .accident-body-region {
+  width: clamp(12px, 7%, 30px);
+  height: auto;
+  aspect-ratio: 1;
+  border-width: 2px;
+}
+
+.accident-hand-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(115px, 100%), 1fr));
+  gap: 5px;
+  padding: 8px;
+}
+
+.accident-hand-options button {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.accident-hand-options button[aria-pressed="true"] {
+  background: #fbe5e5;
+  border-color: #a32626;
+  color: #811d1d;
 }
 
 .accident-body-region[aria-pressed="true"] {

@@ -196,6 +196,32 @@ const accidentBodyPartCatalog = {
   rightFingers: ["Right fingers", "Dedos derechos"],
   rightWrist: ["Right wrist", "Muneca derecha"]
 };
+const accidentHandDigits = [
+  ["Thumb", "thumb", "pulgar", [75, 48, 77, 36], [25, 47, 23, 35]],
+  ["Index", "index finger", "indice", [58, 25, 58, 13], [42, 25, 42, 13]],
+  ["Middle", "middle finger", "medio", [46, 21, 45, 8], [54, 21, 55, 8]],
+  ["Ring", "ring finger", "anular", [34, 26, 32, 13], [66, 26, 67, 13]],
+  ["Little", "little finger", "menique", [24, 32, 23, 21], [76, 32, 77, 21]]
+];
+
+function accidentHandRegions(side) {
+  const left = side === "left";
+  const sideEn = left ? "Left" : "Right";
+  const sideEs = left ? "izquierdo" : "derecho";
+  return [
+    ...accidentHandDigits.flatMap(([id, en, es, leftPoints, rightPoints]) => {
+      const [x, y, tipX, tipY] = left ? leftPoints : rightPoints;
+      const key = side + id;
+      accidentBodyPartCatalog[key] = [`${sideEn} ${en}`, `Dedo ${es} ${sideEs}`];
+      accidentBodyPartCatalog[key + "Tip"] = [`${sideEn} ${en} tip / nail area`, `Punta / una del dedo ${es} ${sideEs}`];
+      return [[key + "Tip", tipX, tipY], [key, x, y]];
+    }),
+    [side + "Fingers", 50, 45],
+    [side + "Palm", left ? 48 : 52, 56],
+    [side + "Wrist", left ? 48 : 52, 82]
+  ];
+}
+
 const accidentBodyDiagramViews = [
   {
     id: "front", label: "Front", labelEs: "Frente", image: "./assets/accident-body-front.png",
@@ -217,8 +243,8 @@ const accidentBodyDiagramViews = [
       ["leftFoot", 42, 94], ["rightFoot", 58, 94]
     ]
   },
-  { id: "left-hand", label: "Left hand", labelEs: "Mano izquierda", image: "./assets/accident-left-hand.png", regions: [["leftFingers", 49, 27], ["leftPalm", 48, 56], ["leftWrist", 48, 82]] },
-  { id: "right-hand", label: "Right hand", labelEs: "Mano derecha", image: "./assets/accident-right-hand.png", regions: [["rightFingers", 51, 27], ["rightPalm", 52, 56], ["rightWrist", 52, 82]] }
+  { id: "left-hand", label: "Left hand", labelEs: "Mano izquierda", image: "./assets/accident-left-hand.png", regions: accidentHandRegions("left") },
+  { id: "right-hand", label: "Right hand", labelEs: "Mano derecha", image: "./assets/accident-right-hand.png", regions: accidentHandRegions("right") }
 ];
 const qcMachineTypes = ["Bender", "Double Bender", "Shear Line", "Automatic Bender", "Radius Bender", "Spiral Bender"];
 const employeeCertOptions = ["Forklift", "Scissor lift", "Boom lift", "Skid steer", "Telehandler", "Rigging", "Signal person", "First aid/CPR", "Hot work", "Confined space"];
@@ -4430,7 +4456,6 @@ function trainingTabs(manageResources, reviewResults) {
   return [
     { id: "library", label: "Library", labelEs: "Biblioteca" },
     ...(manageResources ? [{ id: "builder", label: "Create training", labelEs: "Crear capacitacion" }] : []),
-    { id: "assessment", label: "Assessment", labelEs: "Evaluacion" },
     ...(reviewResults ? [{ id: "prior", label: "Prior Training", labelEs: "Capacitacion previa" }] : []),
     ...(manageResources ? [{ id: "certificateText", label: "Certificate Text", labelEs: "Texto del certificado" }] : []),
     ...(reviewResults ? [{ id: "results", label: "Results", labelEs: "Resultados" }] : [])
@@ -4451,7 +4476,7 @@ function renderTrainingTabNav(tabs, activeTab) {
 
 function renderTraining() {
   const courses = trainingCoursesForArea();
-  const selectedCourse = courses.find((course) => course.id === state.selectedTrainingCourse) || courses[0];
+  const selectedCourse = courses.find((course) => course.id === state.selectedTrainingCourse);
   const jobs = allJobsForArea();
   const manageResources = canManageTrainingResources();
   const reviewResults = canReviewTrainingResults();
@@ -4497,8 +4522,8 @@ function renderTraining() {
         <h3>Training library<span class="es">Biblioteca de capacitacion</span></h3>
         ${!manageResources ? `<p class="sub">Only Safety can upload or delete training resources.<span class="es">Solo Seguridad puede subir o borrar recursos de capacitacion.</span></p>` : ""}
         ${courses.length ? courses.map(trainingCourseCard).join("") : `<div class="empty-state">No training courses yet.<span class="es">Todavia no hay capacitaciones.</span></div>`}
+        ${selectedCourse ? `<section id="openTrainingCourse" class="section-gap" tabindex="-1" aria-label="${escapeHtml(selectedCourse.title)}">${renderTrainingRunner(selectedCourse, false)}</section>` : ""}
       </div>` : ""}
-      ${activeTrainingTab === "assessment" ? (selectedCourse ? renderTrainingRunner(selectedCourse, false) : `<div class="empty-state">Choose or create a training course first.<span class="es">Primero elija o cree una capacitacion.</span></div>`) : ""}
       ${activeTrainingTab === "results" && reviewResults ? renderTrainingResults() : ""}
       ${activeTrainingTab === "prior" && reviewResults ? renderPriorTraining() : ""}
       ${activeTrainingTab === "certificateText" && manageResources ? renderTrainingCertificateTextSettings() : ""}
@@ -4550,7 +4575,7 @@ function trainingCourseCard(course) {
         <button class="secondary-action table-action" data-copy-training="${course.id}" type="button">Copy link<span class="es">Copiar enlace</span></button>
         <button class="secondary-action table-action" data-qr-training="${course.id}" type="button">Show access<span class="es">Ver acceso</span></button>
         <button class="secondary-action table-action" data-print-training-access="${course.id}" type="button">Print access<span class="es">Imprimir acceso</span></button>
-        <button class="primary-action table-action" data-select-training="${course.id}" type="button">Open<span class="es">Abrir</span></button>
+        <button class="primary-action table-action" data-select-training="${escapeHtml(course.id)}" aria-expanded="${course.id === state.selectedTrainingCourse}" type="button">${course.id === state.selectedTrainingCourse ? t("Close", "Cerrar") : t("Open", "Abrir")}</button>
         ${canManageTrainingResources() ? `<button class="danger-action table-action" data-delete-training="${course.id}" type="button">Delete<span class="es">Borrar</span></button>` : ""}
       </div>
       ${course.files?.length ? `<div class="attachment-list">${course.files.map((file) => trainingAttachmentRow(course.id, file)).join("")}</div>` : ""}
@@ -5236,8 +5261,8 @@ async function saveTrainingCourse() {
     activityLog: [...(state.activityLog || [])]
   };
   state.trainingCourses = [course, ...(state.trainingCourses || [])];
-  state.selectedTrainingCourse = course.id;
-  state.selectedTrainingTab = "assessment";
+  state.selectedTrainingCourse = "";
+  state.selectedTrainingTab = "library";
   logActivity("Training course created", { title: course.title, area: area().label, files: files.length });
   try {
     saveState();
@@ -5254,10 +5279,10 @@ async function saveTrainingCourse() {
 }
 
 function selectTrainingCourse(courseId) {
-  state.selectedTrainingCourse = courseId;
-  state.selectedTrainingTab = "assessment";
-  saveState();
+  state.selectedTrainingCourse = state.selectedTrainingCourse === courseId ? "" : courseId;
+  state.selectedTrainingTab = "library";
   render();
+  if (state.selectedTrainingCourse) $("openTrainingCourse")?.focus();
 }
 
 async function copyTrainingLink(courseId) {
@@ -8747,6 +8772,7 @@ function renderSafetyForms() {
         </div>
         <span class="tag sync-tag">Offline draft ready<span class="es">Borrador sin conexion</span></span>
       </div>
+      ${editing ? `<div class="notice section-gap"><strong>${t("Editing saved accident report", "Editando reporte de accidente guardado")}</strong> &middot; ${escapeHtml(editing.accident?.employee || "")} &middot; ${escapeHtml(editing.date || "")}</div>` : ""}
       <div class="form-grid section-gap">
         <label>Department<span class="es">Departamento</span><input value="${escapeHtml(area().label)}" disabled /></label>
         <label class="wide-field">Location / address / GPS<span class="es">Ubicacion / direccion / GPS</span><input id="safetyLocation" list="safetyLocationSuggestions" placeholder="Start typing an address, site name, or use GPS" /><datalist id="safetyLocationSuggestions">${locationSuggestions.map((location) => `<option value="${escapeHtml(location)}"></option>`).join("")}</datalist></label>
@@ -8815,7 +8841,7 @@ function renderAccidentReportFields() {
         <h4>Type of injury / illness<span class="es">Tipo de lesion / enfermedad</span></h4>
         <div class="injury-type-grid">
           ${accidentInjuryTypes.map(([type, typeEs]) => `
-            <label class="checkbox-tile"><input type="checkbox" data-accident-injury="${escapeHtml(type)}" /> ${escapeHtml(type)}<span class="es">${escapeHtml(typeEs)}</span></label>
+            <label class="checkbox-tile"><input type="checkbox" data-accident-injury="${escapeHtml(type)}" /><span>${escapeHtml(type)}<span class="es">${escapeHtml(typeEs)}</span></span></label>
           `).join("")}
         </div>
       </div>
@@ -8851,7 +8877,7 @@ function renderAccidentBodySelector() {
       </div>
       <div class="accident-body-diagram-grid">
         ${accidentBodyDiagramViews.map((view) => `
-          <article class="accident-body-panel">
+          <article class="accident-body-panel${view.id.endsWith("-hand") ? " accident-hand-panel" : ""}">
             <div class="accident-body-panel-heading"><strong>${escapeHtml(view.label)}</strong><span class="es">${escapeHtml(view.labelEs)}</span></div>
             <div class="accident-body-canvas">
               <img src="${asset(view.image)}" alt="${escapeHtml(view.label)} body diagram" />
@@ -8860,6 +8886,10 @@ function renderAccidentBodySelector() {
                 return `<button class="accident-body-region" type="button" data-accident-body-region="${escapeHtml(key)}" style="left:${x}%;top:${y}%;" aria-pressed="false" title="${escapeHtml(`${en} / ${es}`)}"><span class="visually-hidden">${escapeHtml(`${en} / ${es}`)}</span></button>`;
               }).join("")}
             </div>
+            ${view.id.endsWith("-hand") ? `<div class="accident-hand-options">${view.regions.map(([key]) => {
+              const [en, es] = accidentBodyPartLabel(key);
+              return `<button class="secondary-action table-action" type="button" data-accident-body-region="${escapeHtml(key)}" aria-pressed="false">${t(escapeHtml(en), escapeHtml(es))}</button>`;
+            }).join("")}</div>` : ""}
           </article>
         `).join("")}
       </div>

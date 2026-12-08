@@ -6,6 +6,21 @@ const vm = require("node:vm");
 const app = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 
+test("courses open and close in Library without an Assessment tab", () => {
+  const state = { selectedTrainingTab: "assessment", selectedTrainingCourse: "" };
+  let focused = 0;
+  const context = vm.createContext({ state, render() {}, $: () => ({ focus() { focused++; } }) });
+  vm.runInContext(section("function trainingTabs", "function renderTrainingTabNav") +
+    section("function selectTrainingCourse", "async function copyTrainingLink"), context);
+  assert.equal(context.trainingTabs(true, true).some((tab) => tab.id === "assessment"), false);
+  context.selectTrainingCourse("test");
+  assert.equal(state.selectedTrainingTab, "library");
+  assert.equal(state.selectedTrainingCourse, "test");
+  assert.equal(focused, 1);
+  context.selectTrainingCourse("test");
+  assert.equal(state.selectedTrainingCourse, "");
+});
+
 test("certificate footers are optional, independent, and rendered as plain text", () => {
   const context = vm.createContext({
     state: { trainingCertificateText: { prior: { en: "<memo>", es: "   " }, byTopic: {
