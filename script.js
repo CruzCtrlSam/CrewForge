@@ -1972,7 +1972,7 @@ function upgradeState(next, resetToCurrentWeek = false) {
   next.trainingCourses = (next.trainingCourses || []).map((course) => ({
     ...course,
     files: course.files || [],
-    questions: course.questions?.length ? course.questions : defaultTrainingQuestions(),
+    questions: Array.isArray(course.questions) ? course.questions : [],
     passingScore: Number(course.passingScore) || 80,
     trainingType: course.trainingType || "Training",
     templateId: course.templateId || "",
@@ -4401,6 +4401,7 @@ function trainingTabs(manageResources, reviewResults) {
     { id: "library", label: "Library", labelEs: "Biblioteca" },
     ...(manageResources ? [{ id: "builder", label: "Create training", labelEs: "Crear capacitacion" }] : []),
     { id: "assessment", label: "Assessment", labelEs: "Evaluacion" },
+    ...(reviewResults ? [{ id: "prior", label: "Prior Training", labelEs: "Capacitacion previa" }] : []),
     ...(reviewResults ? [{ id: "results", label: "Results", labelEs: "Resultados" }] : [])
   ];
 }
@@ -4431,7 +4432,7 @@ function renderTraining() {
       <div class="split">
         <div>
           <h2>${t("Training & Competency", "Capacitacion y competencia")}</h2>
-          <p class="sub">Choose a machine or topic template, attach the training material, customize the questions, and keep the signed competency record.</p>
+          <p class="sub">Training materials, signed completion records, and competency evaluations.</p>
         </div>
         <span class="tag sync-tag">Offline capable<span class="es">Funciona sin conexion</span></span>
       </div>
@@ -4449,19 +4450,14 @@ function renderTraining() {
             <label>Training type<span class="es">Tipo</span><select id="trainingType">${setOptions(["Machine competency", "Safety training", "Company policy", "Client required", "Custom"], selectedTemplate?.category === "Machine operator" ? "Machine competency" : "Safety training")}</select></label>
             <label>Role / audience<span class="es">Rol / audiencia</span><input id="trainingRole" value="${escapeHtml(selectedTemplate?.role || "")}" placeholder="Operator, helper, all employees..." /></label>
             <label>Job / site<span class="es">Trabajo / sitio</span><select id="trainingJob">${setOptions([{ id: "", name: "General / all jobs" }, ...jobs], "", (job) => job.name, (job) => job.id)}</select></label>
-            <label>Passing score %<span class="es">Calificacion minima %</span><input id="trainingPassingScore" type="number" min="0" max="100" value="80" /></label>
             <label>Training files (online upload)<span class="es">Archivos de capacitacion (carga en linea)</span><input id="trainingFiles" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.mp4,.mov,.png,.jpg,.jpeg,.webp" multiple /></label>
-            <label class="wide-field">Description / instructions<span class="es">Descripcion / instrucciones</span><textarea id="trainingDescription" placeholder="What the worker should review before answering the quiz">${escapeHtml(selectedTemplate?.description || "")}</textarea></label>
+            <label class="wide-field">Description / instructions<span class="es">Descripcion / instrucciones</span><textarea id="trainingDescription" placeholder="Training materials or instructions">${escapeHtml(selectedTemplate?.description || "")}</textarea></label>
           </div>
           <div class="competency-rubric-preview">
             <h4>Fixed competency rubric<span class="es">Rubrica fija de competencia</span></h4>
             ${renderCompetencyRubric(selectedTemplate?.rubric || [])}
           </div>
-          <div class="training-question-list">
-            ${(selectedTemplate?.questions || defaultTrainingQuestions()).map(trainingQuestionBuilderRow).join("")}
-          </div>
           <div class="action-row">
-            <button class="secondary-action" id="addTrainingQuestion" type="button">${t("Add question", "Agregar pregunta")}</button>
             <button class="primary-action" id="saveTrainingCourse" type="button">${t("Save training", "Guardar capacitacion")}</button>
           </div>
         </div>
@@ -4473,6 +4469,7 @@ function renderTraining() {
       </div>` : ""}
       ${activeTrainingTab === "assessment" ? (selectedCourse ? renderTrainingRunner(selectedCourse, false) : `<div class="empty-state">Choose or create a training course first.<span class="es">Primero elija o cree una capacitacion.</span></div>`) : ""}
       ${activeTrainingTab === "results" && reviewResults ? renderTrainingResults() : ""}
+      ${activeTrainingTab === "prior" && reviewResults ? renderPriorTraining() : ""}
     </section>
   `;
 }
@@ -4492,34 +4489,6 @@ function renderCompetencyRubric(rubric = []) {
           `).join("") : `<tr><td colspan="3">No rubric stages yet.</td></tr>`}
         </tbody>
       </table>
-    </div>
-  `;
-}
-
-function trainingQuestionBuilderRow(question, index) {
-  const normalized = normalizeTrainingQuestion(question);
-  const letters = ["A", "B", "C", "D"];
-  const showOptions = normalized.type === "multiple_choice";
-  return `
-    <div class="training-question-row">
-      <div class="training-question-head">
-        <strong>Question ${index + 1}<span class="es">Pregunta ${index + 1}</span></strong>
-        <label>Answer type<span class="es">Tipo de respuesta</span><select data-training-question="type">${setOptions(trainingQuestionTypes, normalized.type, (type) => `${type.label} / ${type.es}`, (type) => type.id)}</select></label>
-        <label data-training-correct-wrap ${normalized.type === "text" ? "hidden" : ""}>Correct answer<span class="es">Respuesta correcta</span><select data-training-question="answer">${setOptions(normalized.type === "yes_no_na" ? ["Yes", "No", "N/A"] : letters, normalized.answer)}</select></label>
-      </div>
-      <div class="training-question-text-grid">
-        <label>Question in English<span class="es">Pregunta en ingles</span><textarea data-training-question="text" placeholder="Write the question or observation item">${escapeHtml(normalized.text)}</textarea></label>
-        <label>Question in Spanish<span class="es">Pregunta en espanol</span><textarea data-training-question="textEs" placeholder="Escriba la pregunta o punto de observacion">${escapeHtml(normalized.textEs)}</textarea></label>
-      </div>
-      <div class="training-answer-grid" ${showOptions ? "" : "hidden"}>
-        ${letters.map((letter, optionIndex) => `
-          <div class="training-option-pair">
-            <strong>${letter}</strong>
-            <label>English<span class="es">Ingles</span><input data-training-option="${optionIndex}" value="${escapeHtml(normalized.options[optionIndex] || "")}" placeholder="Answer ${letter}" /></label>
-            <label>Spanish<span class="es">Espanol</span><input data-training-option-es="${optionIndex}" value="${escapeHtml(normalized.optionsEs[optionIndex] || "")}" placeholder="Respuesta ${letter}" /></label>
-          </div>
-        `).join("")}
-      </div>
     </div>
   `;
 }
@@ -4549,7 +4518,6 @@ function trainingCourseCard(course) {
         <button class="secondary-action table-action" data-copy-training="${course.id}" type="button">Copy link<span class="es">Copiar enlace</span></button>
         <button class="secondary-action table-action" data-qr-training="${course.id}" type="button">Show access<span class="es">Ver acceso</span></button>
         <button class="secondary-action table-action" data-print-training-access="${course.id}" type="button">Print access<span class="es">Imprimir acceso</span></button>
-        <button class="secondary-action table-action" data-print-training-paper="${course.id}" type="button">Print paper quiz<span class="es">Imprimir examen</span></button>
         <button class="primary-action table-action" data-select-training="${course.id}" type="button">Open<span class="es">Abrir</span></button>
         ${canManageTrainingResources() ? `<button class="danger-action table-action" data-delete-training="${course.id}" type="button">Delete<span class="es">Borrar</span></button>` : ""}
       </div>
@@ -4571,16 +4539,14 @@ function trainingAttachmentRow(courseId, file) {
 }
 
 function renderTrainingRunner(course, publicMode) {
-  const questions = (course.questions || []).map(normalizeTrainingQuestion).filter((question) => question.text?.trim());
-  const evaluationChecklist = trainingEvaluationChecklistForCourse(course);
+  const evaluationChecklist = publicMode ? [] : trainingEvaluationChecklistForCourse(course);
   return `
     <div class="training-runner section-gap">
       <div class="split">
         <div>
           <h3>${escapeHtml(course.title)}</h3>
-          <p class="sub">${escapeHtml(course.description || "Review the material, answer the quiz, and sign your completion.")}</p>
+          <p class="sub">${escapeHtml(course.description || "Review the training material and sign to record completion.")}</p>
         </div>
-        <span class="tag">${course.passingScore || 80}% pass<span class="es">minimo</span></span>
       </div>
       ${course.rubric?.length ? `
         <div class="competency-rubric-preview">
@@ -4602,41 +4568,9 @@ function renderTrainingRunner(course, publicMode) {
         </label>
       </div>
       ${!publicMode && course.rubric?.length ? renderCompetencyStageSignoffs(course.rubric) : ""}
-      ${renderTrainingAssessmentTabs(evaluationChecklist, questions)}
+      ${evaluationChecklist.length ? renderTrainingEvaluationChecklist(evaluationChecklist) : ""}
       <div class="action-row section-gap">
-        <button class="primary-action" id="submitTrainingResult" data-course-id="${course.id}" data-public-training="${publicMode ? "true" : "false"}" type="button" ${questions.length ? "" : "disabled"}>${t("Submit training", "Enviar capacitacion")}</button>
-      </div>
-    </div>
-  `;
-}
-
-function renderTrainingAssessmentTabs(evaluationChecklist = [], questions = []) {
-  const quizContent = `
-    <div class="training-quiz">
-      ${questions.length ? questions.map((question, index) => `
-        <label class="training-question-card">
-          <span class="training-question-number">Question ${index + 1}<span class="es">Pregunta ${index + 1}</span></span>
-          <strong>${escapeHtml(question.text)}</strong>
-          ${question.textEs ? `<span class="training-question-es">${escapeHtml(question.textEs)}</span>` : ""}
-          ${renderTrainingAnswerControl(question)}
-        </label>
-      `).join("") : `<div class="empty-state">No quiz questions yet. Safety/Admin should add questions before using this course.<span class="es">Agregue preguntas primero.</span></div>`}
-    </div>
-  `;
-  if (!evaluationChecklist.length) return quizContent;
-  return `
-    <div class="assessment-tabs section-gap">
-      <input class="assessment-tab-radio" id="assessmentTabChecklist" name="assessmentTab" type="radio" checked />
-      <input class="assessment-tab-radio" id="assessmentTabQuiz" name="assessmentTab" type="radio" />
-      <div class="assessment-tab-nav" role="tablist" aria-label="Assessment sections">
-        <label class="assessment-tab-button" for="assessmentTabChecklist" role="tab">Evaluation list<span class="es">Lista de evaluacion</span></label>
-        <label class="assessment-tab-button" for="assessmentTabQuiz" role="tab">Quiz<span class="es">Examen</span></label>
-      </div>
-      <div class="assessment-tab-panel assessment-checklist-panel">
-        ${renderTrainingEvaluationChecklist(evaluationChecklist)}
-      </div>
-      <div class="assessment-tab-panel assessment-quiz-panel">
-        ${quizContent}
+        <button class="primary-action" id="submitTrainingResult" data-course-id="${course.id}" data-public-training="${publicMode ? "true" : "false"}" type="button">${t("Submit signed training", "Enviar capacitacion firmada")}</button>
       </div>
     </div>
   `;
@@ -4698,31 +4632,135 @@ function collectTrainingEvaluationResponses(checklist = []) {
   });
 }
 
-function renderTrainingAnswerControl(question) {
-  if (question.type === "text") {
-    return `<textarea data-training-answer="${question.id}" placeholder="Write response or evaluator notes / Escriba respuesta o notas"></textarea>`;
-  }
-  if (question.type === "yes_no_na") {
-    return `<select data-training-answer="${question.id}"><option value="">Choose answer / Elija respuesta</option>${setOptions(["Yes", "No", "N/A"], "", (option) => option === "Yes" ? "Yes / Si" : option)}</select>`;
-  }
+function priorTrainingRoster() {
+  return peopleForArea().slice().sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function renderPriorTraining() {
+  const roster = priorTrainingRoster();
+  const records = roster.flatMap((person, index) => (person.manualBadges || []).map((record) => ({ person, index, record })))
+    .sort((a, b) => String(b.record.qualificationDate || "").localeCompare(String(a.record.qualificationDate || "")));
+  const canRecord = canAccreditTraining();
   return `
-    <select data-training-answer="${question.id}">
-      <option value="">Choose answer / Elija respuesta</option>
-      ${setOptions(question.options
-        .map((option, optionIndex) => ({
-          letter: ["A", "B", "C", "D"][optionIndex],
-          label: option,
-          labelEs: question.optionsEs?.[optionIndex] || ""
-        }))
-        .filter((option) => option.label?.trim()), "", (option) => trainingOptionLabel(option), (option) => option.letter)}
-    </select>
+    <section class="section-gap">
+      <h3>${t("Prior Training", "Capacitacion previa")}</h3>
+      ${canRecord && roster.length ? `<form id="priorTrainingForm" class="section-gap">
+        <div class="form-grid">
+          <label>${t("Employee", "Empleado")}<select name="employee" required><option value="">Select employee / Seleccione</option>${roster.map((person, index) => `<option value="${index}">${escapeHtml(person.name)}</option>`).join("")}</select></label>
+          <label>${t("Record type", "Tipo de registro")}<select name="kind"><option value="training">Training completion / Capacitacion completada</option><option value="competency">Competency evaluation / Evaluacion de competencia</option></select></label>
+          <label>${t("Training topic or equipment", "Tema o equipo")}<input name="title" maxlength="160" required /></label>
+          <label>${t("Original completion or evaluation date", "Fecha original de capacitacion o evaluacion")}<input name="date" type="date" max="${localDateInputValue()}" required /></label>
+          <label>${t("Instructor or evaluator", "Instructor o evaluador")}<input name="evaluator" maxlength="160" required /></label>
+          <label>${t("Location", "Lugar")}<input name="location" maxlength="160" /></label>
+          <label class="wide-field">${t("Supporting record or notes", "Documento de respaldo o notas")}<textarea name="note" maxlength="2000"></textarea></label>
+        </div>
+        <label class="checkbox-tile section-gap"><input name="verified" type="checkbox" required /><span>${t("I verified this prior training or evaluation.", "Verifique esta capacitacion o evaluacion previa.")}</span></label>
+        <button class="primary-action section-gap" type="submit">${t("Record prior training", "Registrar capacitacion previa")}</button>
+      </form>` : `<p class="sub">${canRecord ? t("Add employees in this department first.", "Primero agregue empleados a este departamento.") : t("Only Safety can record prior training.", "Solo Seguridad puede registrar capacitacion previa.")}</p>`}
+      <div class="table-wrap section-gap"><table>
+        <thead><tr><th>${t("Employee", "Empleado")}</th><th>${t("Training or equipment", "Capacitacion o equipo")}</th><th>${t("Original date", "Fecha original")}</th><th>${t("Evaluator", "Evaluador")}</th><th>${t("Certificate", "Certificado")}</th></tr></thead>
+        <tbody>${records.map(({ person, index, record }) => `<tr><td>${escapeHtml(person.name)}</td><td>${escapeHtml(record.title || record.badgeId)}</td><td>${escapeHtml(record.qualificationDate)}</td><td>${escapeHtml(record.evaluator)}</td><td><button class="secondary-action table-action" type="button" data-prior-certificate="${escapeHtml(record.id)}" data-prior-employee="${index}">${t("Print / PDF", "Imprimir / PDF")}</button></td></tr>`).join("") || `<tr><td colspan="5">${t("No prior records in this department.", "No hay registros previos en este departamento.")}</td></tr>`}</tbody>
+      </table></div>
+    </section>
   `;
 }
 
-function trainingOptionLabel(option) {
-  const english = option.label || "";
-  const spanish = option.labelEs || "";
-  return `${option.letter}. ${english}${spanish ? ` / ${spanish}` : ""}`;
+function recordPriorTraining(event) {
+  event.preventDefault();
+  if (!canAccreditTraining()) return;
+  const fields = new FormData(event.currentTarget);
+  const value = (name) => String(fields.get(name) || "").trim();
+  const employee = value("employee");
+  const person = /^\d+$/.test(employee) ? priorTrainingRoster()[Number(employee)] : null;
+  const title = value("title");
+  const qualificationDate = value("date");
+  const evaluator = value("evaluator");
+  const kind = value("kind");
+  if (!person || !title || !evaluator || !["training", "competency"].includes(kind) || !fields.has("verified") ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(qualificationDate) || qualificationDate > localDateInputValue()) {
+    return showToast("Complete and verify the prior record. / Complete y verifique el registro.");
+  }
+  const catalogBadge = kind === "competency" ? machineBadgeFor(title) : null;
+  const duplicate = (person.manualBadges || []).some((entry) =>
+    (entry.kind || "competency") === kind && entry.qualificationDate === qualificationDate &&
+    (entry.title?.toLowerCase() === title.toLowerCase() || (catalogBadge && entry.badgeId === catalogBadge.id))
+  );
+  if (duplicate) return showToast("That prior record already exists. / Ese registro ya existe.");
+  const record = {
+    id: crypto.randomUUID(), kind, title, badgeId: catalogBadge?.id || "", qualificationDate, evaluator,
+    location: value("location"), note: value("note"), issuedBy: actorName(), issuedAt: timestamp(), issuedDate: localDateInputValue()
+  };
+  person.manualBadges = [record, ...(person.manualBadges || [])];
+  logActivity("Prior training recorded", { employee: person.name, title, qualificationDate, evaluator, recordId: record.id });
+  saveState();
+  render();
+  showToast("Prior training recorded. / Capacitacion previa registrada.");
+}
+
+function printPriorTrainingCertificate(employeeIndex, recordId) {
+  if (!canReviewTrainingResults()) return;
+  const person = priorTrainingRoster()[employeeIndex];
+  const record = person?.manualBadges?.find((entry) => entry.id === recordId);
+  if (!record) return;
+  const brand = currentCompanyPrintBrand();
+  const logo = new URL(brand.logo, window.location.href).href;
+  const heading = record.kind === "training" ? "Certificate of Training Completion" : "Certificate of Competency Evaluation";
+  const headingEs = record.kind === "training" ? "Certificado de capacitacion completada" : "Certificado de evaluacion de competencia";
+  writePrintDocument(heading, `
+    <header><img src="${escapeHtml(logo)}" alt="${escapeHtml(brand.name)}" style="max-width:190px;max-height:85px" /><p class="sub">${escapeHtml(brand.name)}</p></header>
+    <section class="box">
+      <p class="sub">Verified prior record / Registro previo verificado</p>
+      <h1>${heading}</h1><h2 lang="es">${headingEs}</h2>
+      <h2>${escapeHtml(person.name)}</h2>
+      <p><strong>${escapeHtml(record.title || record.badgeId)}</strong></p>
+      <dl class="grid">
+        <div><dt>Original completion or evaluation date / Fecha original</dt><dd>${escapeHtml(record.qualificationDate || "")}</dd></div>
+        <div><dt>Instructor or evaluator / Instructor o evaluador</dt><dd>${escapeHtml(record.evaluator || "")}</dd></div>
+        <div><dt>Department / Departamento</dt><dd>${escapeHtml(areas[person.area]?.label || "")}</dd></div>
+        ${record.location ? `<div><dt>Location / Lugar</dt><dd>${escapeHtml(record.location)}</dd></div>` : ""}
+        <div><dt>Recorded by / Registrado por</dt><dd>${escapeHtml(record.issuedBy || "")}</dd></div>
+        <div><dt>Record entry date / Fecha de registro</dt><dd>${escapeHtml(record.issuedDate || record.issuedAt || "")}</dd></div>
+      </dl>
+      <p class="sub">Company record of prior training or evaluation; no CrewForge quiz was taken for this record.<br />Registro de la empresa sobre capacitacion o evaluacion previa; no se realizo un examen en CrewForge para este registro.</p>
+      <small>Record ID / ID de registro: ${escapeHtml(record.id)}</small>
+    </section>
+  `);
+}
+
+function printTrainingResultCertificate(resultId) {
+  if (!canReviewTrainingResults()) return;
+  const result = (state.trainingResults || []).find((entry) => entry.id === resultId);
+  if (!result?.accredited) return;
+  const brand = currentCompanyPrintBrand();
+  const logo = new URL(brand.logo, window.location.href).href;
+  const outcome = result.completionOnly ? "Signed completion / Finalizacion firmada" : result.passed ? "Passed / Aprobado" : "Needs review / Requiere revision";
+  const numericScore = Number(result.score);
+  const score = result.score != null && result.score !== "" && Number.isFinite(numericScore) ? `${numericScore}%` : "";
+  const fields = [
+    ["Completed / Completado", result.completedAt],
+    ["Instructor / Instructor", result.instructorName],
+    ["Equipment or topic / Equipo o tema", result.equipment],
+    ["Location / Lugar", result.location],
+    ["Quiz score / Calificacion", score],
+    ["Assessment status / Estado de evaluacion", outcome],
+    ["Accredited by / Acreditado por", result.accreditedBy],
+    ["Accreditation date / Fecha de acreditacion", result.accreditedAt]
+  ];
+  writePrintDocument("Certificate of Training Completion", `
+    <section class="box" style="border-color:#ad8127;padding:28px;break-inside:avoid">
+      <header style="text-align:center">
+        <img src="${escapeHtml(logo)}" alt="${escapeHtml(brand.name)}" style="max-width:210px;max-height:100px" />
+        <p class="sub">${escapeHtml(brand.name)}</p>
+        <h1>Certificate of Training Completion</h1><h2 lang="es">Certificado de capacitacion completada</h2>
+        <p>Presented to / Otorgado a</p>
+        <h2>${escapeHtml(result.employeeName)}</h2>
+        <p><strong>${escapeHtml(result.courseTitle)}</strong></p>
+      </header>
+      <dl class="grid">${fields.filter(([, value]) => value).map(([label, value]) => `<div><dt><strong>${label}</strong></dt><dd style="margin:0">${escapeHtml(value)}</dd></div>`).join("")}</dl>
+      ${result.completionOnly ? "<p class='sub'>No quiz was administered. This certificate does not authorize equipment operation.<br />No se realizo un examen. Este certificado no autoriza la operacion de equipos.</p>" : result.passed ? "" : "<p class='sub'>This document records participation and completion, not a passing result or authorization to operate equipment.<br />Este documento registra la participacion y finalizacion; no acredita un resultado aprobatorio ni autoriza operar equipos.</p>"}
+      <small>Record ID / ID de registro: ${escapeHtml(result.id)}</small>
+    </section>
+  `);
 }
 
 function renderTrainingResults() {
@@ -4732,6 +4770,7 @@ function renderTrainingResults() {
       <div class="split">
         <h3>Training results<span class="es">Resultados de capacitacion</span></h3>
         <div class="button-group no-print">
+          ${canAccreditTraining() ? `<button class="secondary-action" data-training-tab="prior" type="button">${t("Record prior training", "Registrar capacitacion previa")}</button>` : ""}
           <button class="secondary-action" data-print="training-results" type="button">Export PDF<span class="es">Exportar PDF</span></button>
           <button class="primary-action" id="exportTrainingCsv" type="button">Export CSV<span class="es">Exportar CSV</span></button>
         </div>
@@ -4747,11 +4786,11 @@ function renderTrainingResults() {
                 <td>${escapeHtml(result.companyName || "")}</td>
                 <td>${escapeHtml(result.courseTitle)}</td>
                 <td>${escapeHtml(result.equipment || "")}</td>
-                <td>${result.score}%</td>
-                <td>${result.passed ? "Passed" : "Needs review"}</td>
+                <td>${result.completionOnly ? "N/A" : `${escapeHtml(result.score)}%`}</td>
+                <td>${result.completionOnly ? t("Signed completion", "Finalizacion firmada") : result.passed ? "Passed" : "Needs review"}</td>
                 <td>${result.accredited ? `Accredited by ${escapeHtml(result.accreditedBy || "Safety")}<span class="es">Acreditado</span>` : `Pending<span class="es">Pendiente</span>`}</td>
                 <td>${escapeHtml(result.completedAt)}</td>
-                <td>${canAccreditTraining() && !result.accredited ? `<button class="primary-action table-action" data-accredit-training="${result.id}" type="button">Accredit<span class="es">Acreditar</span></button>` : ""}</td>
+                <td>${result.accredited ? `<button class="secondary-action table-action" data-training-certificate="${escapeHtml(result.id)}" type="button">${t("Certificate / PDF", "Certificado / PDF")}</button>` : canAccreditTraining() ? `<button class="primary-action table-action" data-accredit-training="${escapeHtml(result.id)}" type="button">Accredit<span class="es">Acreditar</span></button>` : ""}</td>
               </tr>
             `).join("") : `<tr><td colspan="10">No training results yet.</td></tr>`}
           </tbody>
@@ -4763,7 +4802,7 @@ function renderTrainingResults() {
 
 function accreditedTrainingBadges(employeeName) {
   return (state.trainingResults || [])
-    .filter((result) => result.employeeName === employeeName && result.accredited)
+    .filter((result) => result.employeeName === employeeName && result.accredited && !result.completionOnly)
     .sort((a, b) => (b.accreditedAt || b.completedAt || "").localeCompare(a.accreditedAt || a.completedAt || ""))
     .map((result) => ({
       id: result.id,
@@ -4814,7 +4853,7 @@ function renderEmployeeBadgeCards(person, canManageManual = false) {
       ${badge.image ? `<img src="${asset(badge.image)}" alt="${escapeHtml(badge.title)} badge" />` : ""}
       <span>${escapeHtml(badge.title)}</span>
       <small>${escapeHtml(badge.qualificationDate || badge.accreditedAt || "")}</small>
-      <small>${badge.source === "manual" ? "Verified prior evaluation / Evaluacion previa verificada" : "CrewForge assessment / Evaluacion CrewForge"}</small>
+      <small>${badge.source === "manual" ? (badge.kind === "training" ? "Verified prior training / Capacitacion previa verificada" : "Verified prior evaluation / Evaluacion previa verificada") : "CrewForge assessment / Evaluacion CrewForge"}</small>
       ${badge.evaluator ? `<small>Evaluator / Evaluador: ${escapeHtml(badge.evaluator)}</small>` : ""}
       ${badge.note ? `<small>Note / Nota: ${escapeHtml(badge.note)}</small>` : ""}
       ${canManageManual && badge.source === "manual" ? `<button class="danger-action badge-remove" type="button" onclick="removeManualEmployeeBadge('${escapeHtml(person.name)}', '${escapeHtml(badge.id)}')">${t("Remove", "Quitar")}</button>` : ""}
@@ -4829,56 +4868,10 @@ function trainingShareUrl(courseId) {
   return url.toString();
 }
 
-function collectTrainingQuestions() {
-  return Array.from(document.querySelectorAll(".training-question-row"))
-    .map((row, index) => {
-      const type = row.querySelector('[data-training-question="type"]')?.value || "multiple_choice";
-      const options = type === "yes_no_na"
-        ? ["Yes", "No", "N/A", ""]
-        : Array.from(row.querySelectorAll("[data-training-option]"))
-        .sort((a, b) => Number(a.dataset.trainingOption) - Number(b.dataset.trainingOption))
-        .map((input) => input.value.trim());
-      const optionsEs = type === "yes_no_na"
-        ? ["Si", "No", "N/A", ""]
-        : Array.from(row.querySelectorAll("[data-training-option-es]"))
-        .sort((a, b) => Number(a.dataset.trainingOptionEs) - Number(b.dataset.trainingOptionEs))
-        .map((input) => input.value.trim());
-      return {
-        id: `q${index + 1}`,
-        type,
-        text: row.querySelector('[data-training-question="text"]')?.value.trim() || "",
-        textEs: row.querySelector('[data-training-question="textEs"]')?.value.trim() || "",
-        options,
-        optionsEs,
-        answer: type === "text" ? "" : (row.querySelector('[data-training-question="answer"]')?.value || (type === "yes_no_na" ? "Yes" : "A"))
-      };
-    })
-    .filter((question) => question.text);
-}
-
-function addTrainingQuestionRow() {
-  const list = document.querySelector(".training-question-list");
-  if (!list) return;
-  const count = list.querySelectorAll(".training-question-row").length;
-  list.insertAdjacentHTML("beforeend", trainingQuestionBuilderRow({ id: `q${count + 1}`, type: "multiple_choice", text: "", answer: "A" }, count));
-}
-
 function loadTrainingTemplate() {
   state.selectedTrainingTemplate = $("trainingTemplate")?.value || competencyTemplates[0]?.id || "";
   saveState();
   render();
-}
-
-function updateTrainingQuestionType(row) {
-  const type = row.querySelector('[data-training-question="type"]')?.value || "multiple_choice";
-  const answerSelect = row.querySelector('[data-training-question="answer"]');
-  const optionsGrid = row.querySelector(".training-answer-grid");
-  const correctWrap = row.querySelector("[data-training-correct-wrap]");
-  if (optionsGrid) optionsGrid.hidden = type !== "multiple_choice";
-  if (correctWrap) correctWrap.hidden = type === "text";
-  if (!answerSelect) return;
-  const choices = type === "yes_no_na" ? ["Yes", "No", "N/A"] : ["A", "B", "C", "D"];
-  answerSelect.innerHTML = setOptions(choices, choices[0]);
 }
 
 const trainingBucket = "crewforge-training";
@@ -4936,23 +4929,6 @@ async function saveTrainingCourse() {
     showToast("Training title required");
     return;
   }
-  const questions = collectTrainingQuestions();
-  if (!questions.length) {
-    showToast("Add at least one quiz question");
-    return;
-  }
-  if (questions.some((question) => question.type === "multiple_choice" && question.options.filter(Boolean).length < 2)) {
-    showToast("Each question needs at least two answer choices");
-    return;
-  }
-  if (questions.some((question) => {
-    if (question.type !== "multiple_choice") return false;
-    const correctIndex = ["A", "B", "C", "D"].indexOf(question.answer);
-    return correctIndex < 0 || !question.options[correctIndex];
-  })) {
-    showToast("The correct answer must have answer text");
-    return;
-  }
   const job = jobById($("trainingJob")?.value || "");
   const template = competencyTemplates.find((entry) => entry.id === ($("trainingTemplate")?.value || state.selectedTrainingTemplate)) || null;
   const course = {
@@ -4966,11 +4942,10 @@ async function saveTrainingCourse() {
     description: $("trainingDescription")?.value.trim() || "",
     jobId: job?.id || "",
     jobName: job?.name || "General",
-    passingScore: Number($("trainingPassingScore")?.value) || 80,
     files: [],
     rubric: template?.rubric || [],
     evaluationChecklist: template?.evaluationChecklist || [],
-    questions,
+    questions: [],
     createdBy: actorName(),
     createdAt: timestamp()
   };
@@ -4999,7 +4974,7 @@ async function saveTrainingCourse() {
   state.trainingCourses = [course, ...(state.trainingCourses || [])];
   state.selectedTrainingCourse = course.id;
   state.selectedTrainingTab = "assessment";
-  logActivity("Training course created", { title: course.title, area: area().label, files: files.length, questions: questions.length });
+  logActivity("Training course created", { title: course.title, area: area().label, files: files.length });
   try {
     saveState();
   } catch (error) {
@@ -5090,39 +5065,6 @@ function printTrainingAccessSheet(courseId) {
   showTrainingAccess(courseId);
 }
 
-function printTrainingPaperQuiz(courseId) {
-  const course = (state.trainingCourses || []).find((entry) => entry.id === courseId);
-  if (!course) return;
-  const questions = (course.questions || []).map(normalizeTrainingQuestion).filter((question) => question.text?.trim());
-  const evaluationChecklist = trainingEvaluationChecklistForCourse(course);
-  writePrintDocument(`Paper quiz - ${course.title}`, `
-    <h1>${escapeHtml(course.title)}</h1>
-    <p class="sub">${escapeHtml(course.description || "Review the material and answer the questions.")}</p>
-    <div class="box grid">
-      <div><strong>Employee / Empleado</strong><div class="line"></div></div>
-      <div><strong>Instructor / Instructor</strong><div class="line"></div></div>
-      <div><strong>Company / Compania</strong><div class="line"></div></div>
-      <div><strong>Address or location / Direccion o ubicacion</strong><div class="line"></div></div>
-      <div><strong>Date / Fecha</strong><div class="line"></div></div>
-      <div><strong>Employee signature / Firma del empleado</strong><div class="line"></div></div>
-    </div>
-    ${course.files?.length ? `<div class="box"><strong>Training files to review / Archivos para revisar</strong><ul>${course.files.map((file) => `<li>${escapeHtml(file.name)}</li>`).join("")}</ul></div>` : ""}
-    ${evaluationChecklist.length ? `<div class="box"><strong>Operator evaluation checklist / Lista de evaluacion del operador</strong><ol>${evaluationChecklist.map((item) => `<li>${escapeHtml(item.label)}${item.labelEs ? `<br />${escapeHtml(item.labelEs)}` : ""}<div class="option">Yes / Si ____ &nbsp;&nbsp; No ____ &nbsp;&nbsp; N/A ____ &nbsp;&nbsp; Notes / Notas ____________________</div></li>`).join("")}</ol></div>` : ""}
-    <ol>
-      ${questions.map((question) => `
-        <li>
-          <strong>${escapeHtml(question.text)}</strong>
-          ${question.textEs ? `<div>${escapeHtml(question.textEs)}</div>` : ""}
-          ${question.type === "multiple_choice" ? question.options.map((option, optionIndex) => option?.trim() ? `
-            <div class="option">${["A", "B", "C", "D"][optionIndex]}. ${escapeHtml(option)}${question.optionsEs?.[optionIndex] ? ` / ${escapeHtml(question.optionsEs[optionIndex])}` : ""}</div>
-          ` : "").join("") : question.type === "yes_no_na" ? `<div class="option">Yes / Si &nbsp;&nbsp; No &nbsp;&nbsp; N/A</div>` : `<div class="line"></div><div class="line"></div>`}
-          <div class="option">Answer / Respuesta: ____________________</div>
-        </li>
-      `).join("")}
-    </ol>
-  `);
-}
-
 async function deleteTrainingCourse(courseId) {
   if (!canManageTrainingResources()) {
     showToast("Only Safety can delete training resources");
@@ -5163,47 +5105,13 @@ function submitTrainingResult() {
     showToast("Employee, instructor, company, location, and signature required");
     return;
   }
-  const questions = (course.questions || []).map(normalizeTrainingQuestion).filter((question) => question.text?.trim());
   const stageResponses = Array.from(document.querySelectorAll("[data-competency-stage]")).map((select) => ({
     id: select.dataset.competencyStage,
     status: select.value,
     note: document.querySelector(`[data-competency-stage-note="${select.dataset.competencyStage}"]`)?.value.trim() || ""
   }));
-  const evaluationChecklist = trainingEvaluationChecklistForCourse(course);
+  const evaluationChecklist = button?.dataset.publicTraining === "true" ? [] : trainingEvaluationChecklistForCourse(course);
   const evaluationResponses = collectTrainingEvaluationResponses(evaluationChecklist);
-  if (evaluationChecklist.length && evaluationResponses.some((entry) => !entry.status)) {
-    showToast("Complete the operator evaluation checklist");
-    return;
-  }
-  const answers = questions.map((question) => {
-    const control = document.querySelector(`[data-training-answer="${question.id}"]`);
-    const answer = control?.value || "";
-    const correctIndex = ["A", "B", "C", "D"].indexOf(question.answer);
-    const answerIndex = ["A", "B", "C", "D"].indexOf(answer);
-    const gradable = question.type !== "text";
-    return {
-      id: question.id,
-      type: question.type,
-      question: question.text,
-      questionEs: question.textEs || "",
-      answer,
-      answerText: question.type === "text" ? answer : (answerIndex >= 0 ? question.options[answerIndex] || "" : answer),
-      answerTextEs: question.type === "yes_no_na" ? (answer === "Yes" ? "Si" : answer) : (answerIndex >= 0 ? question.optionsEs?.[answerIndex] || "" : ""),
-      correctAnswer: question.answer,
-      correctAnswerText: question.type === "yes_no_na" ? question.answer : (correctIndex >= 0 ? question.options[correctIndex] || "" : ""),
-      correctAnswerTextEs: question.type === "yes_no_na" ? (question.answer === "Yes" ? "Si" : question.answer) : (correctIndex >= 0 ? question.optionsEs?.[correctIndex] || "" : ""),
-      gradable,
-      correct: gradable ? answer === question.answer : null
-    };
-  });
-  if (answers.some((answer) => !answer.answer)) {
-    showToast("Answer every question before submitting");
-    return;
-  }
-  const gradableAnswers = answers.filter((answer) => answer.gradable);
-  const correctCount = gradableAnswers.filter((answer) => answer.correct).length;
-  const score = gradableAnswers.length ? Math.round((correctCount / gradableAnswers.length) * 100) : 0;
-  const passed = score >= (Number(course.passingScore) || 80);
   const result = {
     id: `training-result-${Date.now()}`,
     courseId: course.id,
@@ -5215,26 +5123,34 @@ function submitTrainingResult() {
     signature,
     equipment: course.equipment || "",
     role: course.role || "",
-    score,
-    passed: gradableAnswers.length ? passed : false,
+    score: null,
+    passed: false,
+    completionOnly: true,
     accredited: false,
     accreditedBy: "",
     accreditedAt: "",
-    answers,
+    answers: [],
     stageResponses,
     evaluationResponses,
     completedAt: timestamp(),
     createdBy: button?.dataset.publicTraining === "true" ? employeeName : actorName()
   };
   state.trainingResults = [result, ...(state.trainingResults || [])];
-  logActivity("Training completed", { course: course.title, employee: employeeName, score, passed });
+  logActivity("Signed training completed", { course: course.title, employee: employeeName });
   saveState();
-  showToast(passed ? `Training submitted: ${score}%` : `Submitted for review: ${score}%`);
+  showToast("Signed training submitted for review. / Capacitacion firmada enviada para revision.");
   if (publicTrainingId) renderPublicTraining();
   else render();
 }
 
 function bindTrainingEvents(publicMode = false) {
+  document.querySelectorAll("[data-training-certificate]").forEach((button) => {
+    button.addEventListener("click", () => printTrainingResultCertificate(button.dataset.trainingCertificate));
+  });
+  $("priorTrainingForm")?.addEventListener("submit", recordPriorTraining);
+  document.querySelectorAll("[data-prior-certificate]").forEach((button) => {
+    button.addEventListener("click", () => printPriorTrainingCertificate(Number(button.dataset.priorEmployee), button.dataset.priorCertificate));
+  });
   document.querySelectorAll("[data-training-tab]").forEach((button) => {
     button.addEventListener("click", () => {
       state.selectedTrainingTab = button.dataset.trainingTab || "library";
@@ -5242,15 +5158,11 @@ function bindTrainingEvents(publicMode = false) {
       render();
     });
   });
-  if ($("addTrainingQuestion")) $("addTrainingQuestion").addEventListener("click", addTrainingQuestionRow);
   if ($("loadTrainingTemplate")) $("loadTrainingTemplate").addEventListener("click", loadTrainingTemplate);
   if ($("trainingTemplate")) $("trainingTemplate").addEventListener("change", loadTrainingTemplate);
   if ($("saveTrainingCourse")) $("saveTrainingCourse").addEventListener("click", saveTrainingCourse);
   if ($("submitTrainingResult")) $("submitTrainingResult").addEventListener("click", submitTrainingResult);
   if ($("exportTrainingCsv")) $("exportTrainingCsv").addEventListener("click", exportTrainingCsv);
-  document.querySelectorAll('[data-training-question="type"]').forEach((select) => {
-    select.addEventListener("change", () => updateTrainingQuestionType(select.closest(".training-question-row")));
-  });
   document.querySelectorAll("[data-select-training]").forEach((button) => {
     button.addEventListener("click", () => selectTrainingCourse(button.dataset.selectTraining));
   });
@@ -5262,9 +5174,6 @@ function bindTrainingEvents(publicMode = false) {
   });
   document.querySelectorAll("[data-print-training-access]").forEach((button) => {
     button.addEventListener("click", () => printTrainingAccessSheet(button.dataset.printTrainingAccess));
-  });
-  document.querySelectorAll("[data-print-training-paper]").forEach((button) => {
-    button.addEventListener("click", () => printTrainingPaperQuiz(button.dataset.printTrainingPaper));
   });
   document.querySelectorAll("[data-delete-training]").forEach((button) => {
     button.addEventListener("click", () => deleteTrainingCourse(button.dataset.deleteTraining));
@@ -11299,7 +11208,7 @@ function exportTrainingCsv() {
       result.equipment || "",
       result.role || "",
       result.score,
-      result.passed ? "Yes" : "No",
+      result.completionOnly ? "N/A" : result.passed ? "Yes" : "No",
       result.accredited ? "Yes" : "No",
       result.accreditedBy || "",
       result.accreditedAt || "",
