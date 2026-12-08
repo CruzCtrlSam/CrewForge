@@ -3723,7 +3723,16 @@ async function ownerAdminRequest(action, payload = {}) {
   if (!isOwnerAccount()) throw new Error("Owner access required");
   if (!cloud || !navigator.onLine) throw new Error("Connect to the internet to manage companies and accounts");
   const { data, error } = await cloud.functions.invoke("owner-admin", { body: { action, ...payload } });
-  if (error) throw error;
+  if (error) {
+    const response = error.context;
+    if (typeof response?.status !== "number") throw error;
+    if (response.status === 401) {
+      throw new Error("Owner sign-in could not be verified. Sign out, sign in again through Owner sign in, and retry.");
+    }
+    const detail = typeof response.json === "function" ? await response.json().catch(() => null) : null;
+    const reason = response.status < 500 && typeof detail?.error === "string" ? detail.error : "";
+    throw new Error(reason || `Owner Console request failed (HTTP ${response.status}).`);
+  }
   if (!data?.ok) throw new Error(data?.error || "The owner request could not be completed");
   return data;
 }
