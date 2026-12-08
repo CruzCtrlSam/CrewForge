@@ -6,6 +6,17 @@ const vm = require("node:vm");
 const app = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 
+test("certificate footers are optional, independent, and rendered as plain text", () => {
+  const context = vm.createContext({
+    state: { trainingCertificateText: { prior: { en: "<memo>", es: "   " } } },
+    escapeHtml: (value) => value.replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  });
+  vm.runInContext(section("function renderTrainingCertificateFooter", "function printPriorTrainingCertificate"), context);
+  assert.equal(context.renderTrainingCertificateFooter("completion"), "");
+  assert.match(context.renderTrainingCertificateFooter("prior"), /&lt;memo&gt;/);
+  assert.doesNotMatch(context.renderTrainingCertificateFooter("prior"), /lang="es"|<memo>/);
+});
+
 test("Safety can correct unsigned prior records without changing their identity", () => {
   const record = { id: "record", title: "Original", qualificationDate: "2026-01-01", issuedBy: "Original Safety" };
   const person = { name: "Worker", manualBadges: [record] };
@@ -96,6 +107,7 @@ test("certificate records Safety's competence decision without rewriting a histo
     state: { trainingResults: [result] }, canReviewTrainingResults: () => true,
     currentCompanyPrintBrand: () => ({ name: "Valor Steel", logo: "./assets/valor-steel-logo.png" }),
     window: { location: { href: "https://crewforgeapp.com/" } }, URL, escapeHtml: String,
+    renderTrainingCertificateFooter: () => "",
     writePrintDocument(_title, body) { certificate = body; }
   });
   vm.runInContext(section("function printTrainingResultCertificate", "function renderTrainingResults"), context);

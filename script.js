@@ -1002,7 +1002,7 @@ const trialSeedWeek = "2026-07-03";
 
 const SUPABASE_URL = "https://ehexrdmtqoxjywahqjmh.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_6Nal5T6ZOVJpI-yzzvGOxw_Ypre8otF";
-const SHARED_STATE_KEYS = ["weeks", "people", "customDepartments", "workerPositions", "jobs", "foundationMaps", "sheets", "production", "jobLists", "bundlePlanner", "safetyForms", "employeeIncidents", "fieldAudits", "shopInspections", "qualityChecks", "trainingCourses", "trainingResults", "iraApprentices", "drugTestingRoster", "drugTestingDraws", "reimbursementRequests", "foremanAliases", "hiddenForemen", "activityLog", "deletedSeedIds", "employeeRosterClearedV126", "employeeDirectoryLinkedV141"];
+const SHARED_STATE_KEYS = ["weeks", "people", "customDepartments", "workerPositions", "jobs", "foundationMaps", "sheets", "production", "jobLists", "bundlePlanner", "safetyForms", "employeeIncidents", "fieldAudits", "shopInspections", "qualityChecks", "trainingCourses", "trainingResults", "trainingCertificateText", "iraApprentices", "drugTestingRoster", "drugTestingDraws", "reimbursementRequests", "foremanAliases", "hiddenForemen", "activityLog", "deletedSeedIds", "employeeRosterClearedV126", "employeeDirectoryLinkedV141"];
 const MAX_DEMO_DOCUMENT_BYTES = 25 * 1024 * 1024;
 const SYNC_STATUS_KEY = "crewforge-sync-status";
 const publicTrainingId = new URLSearchParams(window.location.search).get("training") || "";
@@ -1543,6 +1543,7 @@ const defaultState = {
   shopInspections: [],
   trainingCourses: [],
   trainingResults: [],
+  trainingCertificateText: {},
   iraApprentices: structuredClone(defaultIraApprentices),
   drugTestingRoster: [],
   drugTestingDraws: [],
@@ -4431,6 +4432,7 @@ function trainingTabs(manageResources, reviewResults) {
     ...(manageResources ? [{ id: "builder", label: "Create training", labelEs: "Crear capacitacion" }] : []),
     { id: "assessment", label: "Assessment", labelEs: "Evaluacion" },
     ...(reviewResults ? [{ id: "prior", label: "Prior Training", labelEs: "Capacitacion previa" }] : []),
+    ...(manageResources ? [{ id: "certificateText", label: "Certificate Text", labelEs: "Texto del certificado" }] : []),
     ...(reviewResults ? [{ id: "results", label: "Results", labelEs: "Resultados" }] : [])
   ];
 }
@@ -4499,6 +4501,7 @@ function renderTraining() {
       ${activeTrainingTab === "assessment" ? (selectedCourse ? renderTrainingRunner(selectedCourse, false) : `<div class="empty-state">Choose or create a training course first.<span class="es">Primero elija o cree una capacitacion.</span></div>`) : ""}
       ${activeTrainingTab === "results" && reviewResults ? renderTrainingResults() : ""}
       ${activeTrainingTab === "prior" && reviewResults ? renderPriorTraining() : ""}
+      ${activeTrainingTab === "certificateText" && manageResources ? renderTrainingCertificateTextSettings() : ""}
     </section>
   `;
 }
@@ -4865,6 +4868,47 @@ function openPriorSignature(recordId) {
   });
 }
 
+const trainingCertificateTextSections = [
+  ["completion", "Training completion certificate", "Certificado de capacitacion completada"],
+  ["prior", "Prior training certificate", "Certificado de capacitacion previa"]
+];
+
+function renderTrainingCertificateTextSettings() {
+  const settings = state.trainingCertificateText || {};
+  return `<form id="trainingCertificateTextForm" class="section-gap">
+    <h3>${t("Certificate memo or disclaimer", "Nota o aviso del certificado")}</h3>
+    ${trainingCertificateTextSections.map(([key, en, es]) => `
+      <section class="section-gap">
+        <h4>${t(en, es)}</h4>
+        <div class="form-grid">
+          <label>${t("Footer in English", "Texto al pie en ingles")}<textarea name="${key}-en" rows="4" maxlength="1000">${escapeHtml(settings[key]?.en || "")}</textarea></label>
+          <label>${t("Footer in Spanish", "Texto al pie en espanol")}<textarea name="${key}-es" rows="4" maxlength="1000">${escapeHtml(settings[key]?.es || "")}</textarea></label>
+        </div>
+      </section>`).join("")}
+    <button class="primary-action section-gap" type="submit">${t("Save certificate text", "Guardar texto del certificado")}</button>
+  </form>`;
+}
+
+function saveTrainingCertificateText(event) {
+  event.preventDefault();
+  if (!canManageTrainingResources()) return;
+  const data = new FormData(event.currentTarget);
+  const read = (key) => String(data.get(key) || "").trim().slice(0, 1000);
+  state.trainingCertificateText = Object.fromEntries(trainingCertificateTextSections.map(([key]) =>
+    [key, { en: read(`${key}-en`), es: read(`${key}-es`) }]));
+  logActivity("Training certificate text updated");
+  saveState();
+  showToast("Certificate text saved. / Texto del certificado guardado.");
+}
+
+function renderTrainingCertificateFooter(kind) {
+  const text = state.trainingCertificateText?.[kind];
+  return ["en", "es"].map((lang) => {
+    const value = typeof text?.[lang] === "string" ? text[lang].trim() : "";
+    return value ? `<p lang="${lang}" style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(value)}</p>` : "";
+  }).join("");
+}
+
 function printPriorTrainingCertificate(employeeIndex, recordId) {
   if (!canReviewTrainingResults()) return;
   const person = priorTrainingRoster()[employeeIndex];
@@ -4890,7 +4934,7 @@ function printPriorTrainingCertificate(employeeIndex, recordId) {
         <div><dt>Record entry date / Fecha de registro</dt><dd>${escapeHtml(record.issuedDate || record.issuedAt || "")}</dd></div>
       </dl>
       ${/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(record.employeeSignature || "") ? `<p><strong>Employee signature / Firma del empleado</strong><br /><img src="${escapeHtml(record.employeeSignature)}" alt="Employee signature" style="max-width:100%;max-height:90px" /><br />${escapeHtml(record.employeeSignedAt || "")}</p>` : ""}
-      <p class="sub">Company record of prior training or evaluation; no CrewForge quiz was taken for this record.<br />Registro de la empresa sobre capacitacion o evaluacion previa; no se realizo un examen en CrewForge para este registro.</p>
+      ${renderTrainingCertificateFooter("prior")}
       <small>Record ID / ID de registro: ${escapeHtml(record.id)}</small>
     </section>
   `);
@@ -4922,6 +4966,7 @@ function printTrainingResultCertificate(resultId) {
         <p><strong>${escapeHtml(result.courseTitle)}</strong></p>
       </header>
       <dl class="grid">${fields.filter(([, value]) => value).map(([label, value]) => `<div><dt><strong>${label}</strong></dt><dd style="margin:0">${escapeHtml(value)}</dd></div>`).join("")}</dl>
+      ${renderTrainingCertificateFooter("completion")}
       <small>Record ID / ID de registro: ${escapeHtml(result.id)}</small>
     </section>
   `);
@@ -5308,6 +5353,7 @@ function submitTrainingResult() {
 }
 
 function bindTrainingEvents(publicMode = false) {
+  $("trainingCertificateTextForm")?.addEventListener("submit", saveTrainingCertificateText);
   ["trainingEmployeeName", "trainingInstructorName"].forEach((id) => {
     const select = $(id);
     const field = $(`${id}ManualField`);
