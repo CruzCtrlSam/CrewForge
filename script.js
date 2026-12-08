@@ -4873,19 +4873,66 @@ const trainingCertificateTextSections = [
   ["prior", "Prior training certificate", "Certificado de capacitacion previa"]
 ];
 
+function trainingCertificateTopic(value) {
+  const key = String(value || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  if (["bender", "press-brake", "bender-press-brake", "bending-machine", "bending-machines"].includes(key)) return "rebar-bender";
+  if (["crane", "crane-operator", "crane-operator-competency"].includes(key)) return "overhead-crane";
+  if (["skytrak", "telehandler"].includes(key)) return "skytrak-telehandler";
+  if (key === "general") return "";
+  const template = competencyTemplates.find((entry) => entry.title.toLowerCase() === String(value || "").trim().toLowerCase());
+  return template && template.equipment.toLowerCase() !== template.title.toLowerCase()
+    ? trainingCertificateTopic(template.equipment) : key === "forklift-operator" ? "forklift" : key;
+}
+
+function trainingCompletionCertificateTopic(result) {
+  return trainingCertificateTopic(result.equipment) || trainingCertificateTopic(result.courseTitle || result.title);
+}
+
+function trainingCertificateTopics() {
+  const topics = new Map();
+  const add = (label) => {
+    const key = trainingCertificateTopic(label);
+    if (key && !topics.has(key)) topics.set(key, label.trim());
+  };
+  machineBadgeCatalog.forEach((badge) => add(badge.title));
+  competencyTemplates.forEach((template) => add(template.equipment));
+  for (const entry of [...(state.trainingCourses || []), ...(state.trainingResults || [])]) {
+    const key = trainingCompletionCertificateTopic(entry);
+    if (key && !topics.has(key)) topics.set(key, trainingCertificateTopic(entry.equipment) ? entry.equipment.trim() : String(entry.courseTitle || entry.title).trim());
+  }
+  (state.people || []).forEach((person) => (person.manualBadges || []).forEach((record) => add(record.title)));
+  Object.entries(state.trainingCertificateText?.byTopic || {}).forEach(([key, entry]) => {
+    if (!topics.has(key)) topics.set(key, entry.label || key);
+  });
+  return new Map([...topics].sort((a, b) => a[1].localeCompare(b[1])));
+}
+
+function trainingCertificateTextFor(kind, topic) {
+  const settings = state.trainingCertificateText;
+  const topics = settings?.byTopic || {};
+  return (topic && Object.hasOwn(topics, topic) ? topics[topic]?.[kind] : undefined) ?? settings?.[kind];
+}
+
 function renderTrainingCertificateTextSettings() {
-  const settings = state.trainingCertificateText || {};
+  const topic = state.selectedTrainingCertificateTopic || "";
   return `<form id="trainingCertificateTextForm" class="section-gap">
     <h3>${t("Certificate memo or disclaimer", "Nota o aviso del certificado")}</h3>
+    <label class="section-gap">${t("Certificate type", "Tipo de certificado")}
+      <select name="topic" id="trainingCertificateTopicSelect">
+        <option value="">Default / Predeterminado</option>
+        ${[...trainingCertificateTopics()].map(([key, label]) => `<option value="${escapeHtml(key)}" ${key === topic ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
+      </select>
+    </label>
     ${trainingCertificateTextSections.map(([key, en, es]) => `
       <section class="section-gap">
         <h4>${t(en, es)}</h4>
         <div class="form-grid">
-          <label>${t("Footer in English", "Texto al pie en ingles")}<textarea name="${key}-en" rows="4" maxlength="1000">${escapeHtml(settings[key]?.en || "")}</textarea></label>
-          <label>${t("Footer in Spanish", "Texto al pie en espanol")}<textarea name="${key}-es" rows="4" maxlength="1000">${escapeHtml(settings[key]?.es || "")}</textarea></label>
+          <label>${t("Footer in English", "Texto al pie en ingles")}<textarea name="${key}-en" rows="4" maxlength="1000">${escapeHtml(trainingCertificateTextFor(key, topic)?.en || "")}</textarea></label>
+          <label>${t("Footer in Spanish", "Texto al pie en espanol")}<textarea name="${key}-es" rows="4" maxlength="1000">${escapeHtml(trainingCertificateTextFor(key, topic)?.es || "")}</textarea></label>
         </div>
       </section>`).join("")}
     <button class="primary-action section-gap" type="submit">${t("Save certificate text", "Guardar texto del certificado")}</button>
+    ${topic && Object.hasOwn(state.trainingCertificateText?.byTopic || {}, topic) ? `<button class="secondary-action section-gap" id="resetTrainingCertificateTopic" type="button">${t("Use default text", "Usar texto predeterminado")}</button>` : ""}
   </form>`;
 }
 
@@ -4893,16 +4940,24 @@ function saveTrainingCertificateText(event) {
   event.preventDefault();
   if (!canManageTrainingResources()) return;
   const data = new FormData(event.currentTarget);
+  const topic = String(data.get("topic") || "");
+  const label = topic && trainingCertificateTopics().get(topic);
+  if (topic && !label) return;
   const read = (key) => String(data.get(key) || "").trim().slice(0, 1000);
-  state.trainingCertificateText = Object.fromEntries(trainingCertificateTextSections.map(([key]) =>
+  const text = Object.fromEntries(trainingCertificateTextSections.map(([key]) =>
     [key, { en: read(`${key}-en`), es: read(`${key}-es`) }]));
-  logActivity("Training certificate text updated");
+  const settings = state.trainingCertificateText || {};
+  state.trainingCertificateText = topic
+    ? { ...settings, byTopic: { ...settings.byTopic, [topic]: { label, ...text } } }
+    : { ...settings, ...text };
+  logActivity("Training certificate text updated", { certificateType: label || "Default" });
   saveState();
+  render();
   showToast("Certificate text saved. / Texto del certificado guardado.");
 }
 
-function renderTrainingCertificateFooter(kind) {
-  const text = state.trainingCertificateText?.[kind];
+function renderTrainingCertificateFooter(kind, topic) {
+  const text = trainingCertificateTextFor(kind, topic);
   return ["en", "es"].map((lang) => {
     const value = typeof text?.[lang] === "string" ? text[lang].trim() : "";
     return value ? `<p lang="${lang}" style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(value)}</p>` : "";
@@ -4934,7 +4989,7 @@ function printPriorTrainingCertificate(employeeIndex, recordId) {
         <div><dt>Record entry date / Fecha de registro</dt><dd>${escapeHtml(record.issuedDate || record.issuedAt || "")}</dd></div>
       </dl>
       ${/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(record.employeeSignature || "") ? `<p><strong>Employee signature / Firma del empleado</strong><br /><img src="${escapeHtml(record.employeeSignature)}" alt="Employee signature" style="max-width:100%;max-height:90px" /><br />${escapeHtml(record.employeeSignedAt || "")}</p>` : ""}
-      ${renderTrainingCertificateFooter("prior")}
+      ${renderTrainingCertificateFooter("prior", trainingCertificateTopic(record.badgeId || record.title))}
       <small>Record ID / ID de registro: ${escapeHtml(record.id)}</small>
     </section>
   `);
@@ -4966,7 +5021,7 @@ function printTrainingResultCertificate(resultId) {
         <p><strong>${escapeHtml(result.courseTitle)}</strong></p>
       </header>
       <dl class="grid">${fields.filter(([, value]) => value).map(([label, value]) => `<div><dt><strong>${label}</strong></dt><dd style="margin:0">${escapeHtml(value)}</dd></div>`).join("")}</dl>
-      ${renderTrainingCertificateFooter("completion")}
+      ${renderTrainingCertificateFooter("completion", trainingCompletionCertificateTopic(result))}
       <small>Record ID / ID de registro: ${escapeHtml(result.id)}</small>
     </section>
   `);
@@ -5353,7 +5408,27 @@ function submitTrainingResult() {
 }
 
 function bindTrainingEvents(publicMode = false) {
-  $("trainingCertificateTextForm")?.addEventListener("submit", saveTrainingCertificateText);
+  const certificateForm = $("trainingCertificateTextForm");
+  certificateForm?.addEventListener("submit", saveTrainingCertificateText);
+  certificateForm?.addEventListener("input", (event) => {
+    if (event.target.matches("textarea")) certificateForm.dataset.dirty = "true";
+  });
+  $("trainingCertificateTopicSelect")?.addEventListener("change", (event) => {
+    if (certificateForm.dataset.dirty && !confirm("Discard unsaved certificate text? / Desechar cambios sin guardar?")) {
+      event.target.value = state.selectedTrainingCertificateTopic || "";
+      return;
+    }
+    state.selectedTrainingCertificateTopic = event.target.value;
+    render();
+  });
+  $("resetTrainingCertificateTopic")?.addEventListener("click", () => {
+    const topic = state.selectedTrainingCertificateTopic;
+    if (!canManageTrainingResources() || !topic || !confirm("Use the default text for this certificate type? / Usar el texto predeterminado?")) return;
+    delete state.trainingCertificateText.byTopic[topic];
+    logActivity("Training certificate text reset", { certificateType: topic });
+    saveState();
+    render();
+  });
   ["trainingEmployeeName", "trainingInstructorName"].forEach((id) => {
     const select = $(id);
     const field = $(`${id}ManualField`);

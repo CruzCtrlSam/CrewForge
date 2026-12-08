@@ -8,13 +8,20 @@ const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 
 test("certificate footers are optional, independent, and rendered as plain text", () => {
   const context = vm.createContext({
-    state: { trainingCertificateText: { prior: { en: "<memo>", es: "   " } } },
+    state: { trainingCertificateText: { prior: { en: "<memo>", es: "   " }, byTopic: {
+      forklift: { prior: { en: "Forklift wording", es: "" } },
+      "rebar-bender": { prior: { en: "", es: "" } }
+    } } },
     escapeHtml: (value) => value.replace(/</g, "&lt;").replace(/>/g, "&gt;")
   });
-  vm.runInContext(section("function renderTrainingCertificateFooter", "function printPriorTrainingCertificate"), context);
+  vm.runInContext(section("function trainingCertificateTextFor", "function renderTrainingCertificateTextSettings") +
+    section("function renderTrainingCertificateFooter", "function printPriorTrainingCertificate"), context);
   assert.equal(context.renderTrainingCertificateFooter("completion"), "");
   assert.match(context.renderTrainingCertificateFooter("prior"), /&lt;memo&gt;/);
   assert.doesNotMatch(context.renderTrainingCertificateFooter("prior"), /lang="es"|<memo>/);
+  assert.match(context.renderTrainingCertificateFooter("prior", "forklift"), /Forklift wording/);
+  assert.equal(context.renderTrainingCertificateFooter("prior", "rebar-bender"), "");
+  assert.match(context.renderTrainingCertificateFooter("prior", "unknown"), /&lt;memo&gt;/);
 });
 
 test("Safety can correct unsigned prior records without changing their identity", () => {
@@ -108,6 +115,7 @@ test("certificate records Safety's competence decision without rewriting a histo
     currentCompanyPrintBrand: () => ({ name: "Valor Steel", logo: "./assets/valor-steel-logo.png" }),
     window: { location: { href: "https://crewforgeapp.com/" } }, URL, escapeHtml: String,
     renderTrainingCertificateFooter: () => "",
+    trainingCompletionCertificateTopic: () => "forklift",
     writePrintDocument(_title, body) { certificate = body; }
   });
   vm.runInContext(section("function printTrainingResultCertificate", "function renderTrainingResults"), context);
