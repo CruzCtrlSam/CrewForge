@@ -2722,7 +2722,7 @@ function availableTabs() {
       ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
       ["audits", "Field Audits", "Auditorias de campo"],
       ["documents", "Documents", "Documentos"],
-      ["setup", "People / Departments", "Personas / Departamentos"]
+      ["setup", "Employees / Departments", "Empleados / Departamentos"]
     ];
   }
   if (state.selectedRole === "Safety") {
@@ -2735,7 +2735,7 @@ function availableTabs() {
       ["employeeIncidents", "Employee Incidents", "Incidentes de empleados"],
       ["drugTesting", "Drug Testing", "Pruebas antidopaje"],
       ["documents", "Documents", "Documentos"],
-      ["setup", "People / Departments", "Personas / Departamentos"]
+      ["setup", "Employees / Departments", "Empleados / Departamentos"]
     ];
   }
   if (state.selectedRole === "Foreman") {
@@ -2752,7 +2752,7 @@ function availableTabs() {
     ["documents", "Documents", "Documentos"],
     ...(canUseQualityControl() ? [["qualityControl", "Quality Control", "Control de calidad"]] : []),
     ["jobs", "Jobs / Sites", "Trabajos / sitios"],
-    ["setup", "People / Departments", "Personas / Departamentos"]
+    ["setup", "Employees / Departments", "Empleados / Departamentos"]
   ];
 }
 
@@ -4056,10 +4056,16 @@ function renderDrugTesting() {
         <span class="tag">${roster.filter((employee) => employee.active).length} active / activos</span>
       </div>
 
+      ${state.companyCode === "VALOR" ? `<div class="notice section-gap drug-testing-policy">
+        <strong>${t("Valor Steel Employee Handbook: Substance Abuse &amp; Zero-Impairment Policy", "Manual del empleado de Valor Steel: Politica de abuso de sustancias y cero tolerancia al deterioro de facultades")}</strong>
+        <p>The handbook prohibits working under the influence of alcohol, illegal drugs, marijuana, or misused prescription medication. The handbook section covers reasonable suspicion; it does not establish a random-testing program.</p>
+        <p lang="es">El manual proh&iacute;be trabajar bajo los efectos del alcohol, drogas ilegales, marihuana o medicamentos recetados usados indebidamente. Esta secci&oacute;n del manual trata la sospecha razonable; no establece un programa de pruebas aleatorias.</p>
+      </div>` : ""}
+
       <div class="drug-testing-grid section-gap">
         <div class="drug-testing-section">
           <h3>${t("Employee roster", "Lista de empleados")}</h3>
-          <div class="notice">This roster is linked to People / Departments. Adding or updating an employee here also updates the matching department and shift there.<span class="es">Esta lista esta conectada con Personas / Departamentos. Agregar o actualizar un empleado aqui tambien actualiza su departamento y turno alla.</span></div>
+          <div class="notice">This roster is linked to Employees / Departments. Adding or updating an employee here also updates the matching department and shift there.<span class="es">Esta lista esta conectada con Empleados / Departamentos. Agregar o actualizar un empleado aqui tambien actualiza su departamento y turno alla.</span></div>
           <div class="form-grid drug-roster-controls">
             <label>Department<span class="es">Departamento</span><select id="drugRosterDepartment" onchange="selectDrugTestingDepartment(this.value)">${drugTestingDepartmentOptions(selectedDepartment)}</select></label>
             <label>Find employee<span class="es">Buscar empleado</span><input id="drugRosterSearch" type="search" placeholder="Name / Nombre" oninput="filterDrugTestingRoster(this.value)" /></label>
@@ -8365,10 +8371,27 @@ function selectedAreaJobsWithFallback(selectedId) {
   return { jobs, selectedJob };
 }
 
+let accidentReportEdit = null;
+
+function canManageSafetyForms() {
+  return ["Admin", "Quality", "Safety"].includes(state.selectedRole);
+}
+
+function editableAccidentReport(id) {
+  if (!id || !canManageSafetyForms()) return null;
+  return state.safetyForms.find((form) => form.id === id && form.area === state.selectedArea && form.type === "Accident Report") || null;
+}
+
+function currentAccidentReportEdit() {
+  if (accidentReportEdit?.company !== state.companyCode || accidentReportEdit?.user !== state.auth?.uid) return null;
+  return editableAccidentReport(accidentReportEdit?.id);
+}
+
 function renderSafetyForms() {
-  const canSubmit = ["Admin", "Quality", "Safety"].includes(state.selectedRole);
+  const canSubmit = canManageSafetyForms();
+  const editing = currentAccidentReportEdit();
   const forms = state.safetyForms.filter((form) => form.area === state.selectedArea);
-  const selectedType = state.selectedSafetyFormType || "JHA";
+  const selectedType = editing?.type || state.selectedSafetyFormType || "JHA";
   const locationSuggestions = safetyLocationSuggestions();
   return `
     <section class="panel">
@@ -8383,13 +8406,17 @@ function renderSafetyForms() {
         <label>Department<span class="es">Departamento</span><input value="${escapeHtml(area().label)}" disabled /></label>
         <label class="wide-field">Location / address / GPS<span class="es">Ubicacion / direccion / GPS</span><input id="safetyLocation" list="safetyLocationSuggestions" placeholder="Start typing an address, site name, or use GPS" /><datalist id="safetyLocationSuggestions">${locationSuggestions.map((location) => `<option value="${escapeHtml(location)}"></option>`).join("")}</datalist></label>
         <button class="secondary-action form-button" id="useSafetyGps" type="button">${t("Use GPS", "Usar GPS")}</button>
-        <label>Form type<span class="es">Tipo de forma</span><select id="safetyTypeSelect">${setOptions(safetyFormTypes, selectedType)}</select></label>
+        <label>Form type<span class="es">Tipo de forma</span><select id="safetyTypeSelect" ${editing ? "disabled" : ""}>${setOptions(safetyFormTypes, selectedType)}</select></label>
         <label>Date<span class="es">Fecha</span><input id="safetyDate" type="date" value="${dateInputValue(state.selectedWeek, state.selectedWeek)}" /></label>
         <label>Notes<span class="es">Notas</span><input id="safetyNotes" placeholder="Topic, hazard, permit number, or inspection note" /></label>
         <label>Evidence / completed form<span class="es">Evidencia / forma completa</span><input id="safetyFiles" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" multiple /></label>
-        <button class="primary-action form-button" id="addSafetyForm" type="button" ${canSubmit ? "" : "disabled"}>${t("Save safety record", "Guardar seguridad")}</button>
+        ${selectedType !== "Accident Report" ? `<button class="primary-action form-button" id="addSafetyForm" type="button" ${canSubmit ? "" : "disabled"}>${t("Save safety record", "Guardar registro")}</button>` : ""}
       </div>
       ${selectedType === "Accident Report" ? renderAccidentReportFields() : ""}
+      ${selectedType === "Accident Report" ? `<div class="action-row section-gap">
+        <button class="primary-action" id="addSafetyForm" type="button" ${canSubmit ? "" : "disabled"}>${editing ? t("Save changes", "Guardar cambios") : t("Save accident report", "Guardar reporte de accidente")}</button>
+        ${editing ? `<button class="secondary-action" id="cancelAccidentEdit" type="button">${t("Cancel edit", "Cancelar edicion")}</button>` : ""}
+      </div>` : ""}
       <div class="offline-note section-gap">
         <strong>Offline use:</strong> records can be filled out in the browser and will stay on the device until sync is available.
         <span class="es">Uso sin conexion: se guarda en el equipo hasta sincronizar.</span>
@@ -8512,6 +8539,7 @@ function safetyFormCard(form) {
         ${files.length ? `<p class="sub">${files.length} attachment${files.length === 1 ? "" : "s"}</p>` : ""}
       </div>
       <div class="document-actions">
+        ${form.type === "Accident Report" && canManageSafetyForms() ? `<button class="secondary-action table-action" data-edit-accident="${escapeHtml(form.id)}" type="button">${t("Edit report", "Editar reporte")}</button>` : ""}
         <button class="primary-action table-action" data-print-safety="${form.id}" type="button">Print<span class="es">Imprimir</span></button>
       </div>
       ${files.length ? `<div class="attachment-list">${files.map((file) => attachmentRow("safety", form.id, file)).join("")}</div>` : ""}
@@ -10285,6 +10313,7 @@ function bindTabEvents() {
       render();
     });
   }
+  bindAccidentReportEdit();
   bindAccidentBodySelector();
   if ($("useSafetyGps")) $("useSafetyGps").addEventListener("click", useSafetyGpsLocation);
   if ($("addSafetyForm")) $("addSafetyForm").addEventListener("click", addSafetyFormRecord);
@@ -12062,14 +12091,70 @@ function saveQualityCheck() {
   showToast("QC check saved");
 }
 
+function bindAccidentReportEdit() {
+  document.querySelectorAll("[data-edit-accident]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const report = editableAccidentReport(button.dataset.editAccident);
+      if (!report) return;
+      if (currentAccidentReportEdit() && !confirm("Discard unsaved edits? / Desechar cambios sin guardar?")) return;
+      accidentReportEdit = { id: report.id, company: state.companyCode, user: state.auth?.uid };
+      render();
+      $("safetyLocation")?.focus();
+    });
+  });
+  $("cancelAccidentEdit")?.addEventListener("click", () => {
+    accidentReportEdit = null;
+    render();
+  });
+  const report = currentAccidentReportEdit();
+  if (!report) return;
+  const accident = report.accident || {};
+  const employeeSelect = $("accidentEmployee");
+  const employee = accident.employee || "";
+  const listedEmployee = Array.from(employeeSelect?.options || []).some((option) => option.value === employee);
+  const values = {
+    safetyLocation: report.location || accident.location || "",
+    safetyDate: report.date,
+    safetyNotes: report.notes,
+    accidentEmployee: listedEmployee ? employee : "",
+    accidentManualEmployee: listedEmployee ? "" : employee,
+    accidentSex: accident.sex,
+    accidentTime: accident.time,
+    accidentDepartment: accident.department ?? areas[report.area]?.label,
+    accidentLocation: accident.location,
+    accidentOtherPeople: accident.otherPeople,
+    accidentStatus: accident.status || report.status || "Draft",
+    accidentBodyParts: accident.bodyParts,
+    accidentTreatment: accident.treatment,
+    accidentWhatHappened: accident.whatHappened,
+    accidentCause: accident.cause,
+    accidentCorrectiveAction: accident.correctiveAction,
+    accidentWitnesses: accident.witnesses
+  };
+  Object.entries(values).forEach(([id, value]) => { if ($(id)) $(id).value = value ?? ""; });
+  if (!$("accidentStatus")?.value && $("accidentStatus")) $("accidentStatus").value = "Draft";
+  document.querySelectorAll("[data-accident-yn]").forEach((input) => {
+    input.value = accident.yesNo?.[input.dataset.accidentYn] || "N/A";
+  });
+  document.querySelectorAll("[data-accident-injury]").forEach((input) => {
+    input.checked = (accident.injuryTypes || []).includes(input.dataset.accidentInjury);
+  });
+  document.querySelectorAll("[data-accident-body-region]").forEach((button) => {
+    button.setAttribute("aria-pressed", String((accident.bodyPartSelections || []).includes(button.dataset.accidentBodyRegion)));
+  });
+}
+
 async function addSafetyFormRecord() {
+  if (!canManageSafetyForms()) return;
+  const editing = currentAccidentReportEdit();
+  const company = state.companyCode;
+  const user = state.auth?.uid;
+  const areaId = state.selectedArea;
   const location = $("safetyLocation")?.value.trim() || "";
   if (!location) return showToast("Enter a location or GPS coordinate");
   const type = $("safetyTypeSelect")?.value || "JHA";
   const accident = type === "Accident Report" ? collectAccidentReportData(location) : null;
   if (type === "Accident Report" && !accident.employee) return showToast("Choose or type the injured employee");
-  const files = await filesToStoredAttachments($("safetyFiles")?.files);
-  if (!files) return;
   const record = {
     id: `safety-${Date.now()}`,
     area: state.selectedArea,
@@ -12079,22 +12164,46 @@ async function addSafetyFormRecord() {
     date: $("safetyDate")?.value || dateInputValue(state.selectedWeek, state.selectedWeek),
     notes: $("safetyNotes")?.value.trim() || "",
     accident,
-    files,
     createdAt: timestamp(),
     createdBy: actorName(),
     status: accident?.status || "Saved"
   };
-  state.safetyForms.unshift(record);
-  state.selectedSafetyFormType = record.type;
-  logActivity(record.type === "Accident Report" ? "Accident report saved" : "Safety record saved", {
-    area: state.selectedArea,
-    location,
-    field: record.type,
-    employee: accident?.employee || ""
-  });
-  saveState();
-  render();
-  showToast(record.type === "Accident Report" ? "Accident report saved" : "Safety record saved");
+  const saveButton = $("addSafetyForm");
+  if (saveButton) saveButton.disabled = true;
+  try {
+    const files = await filesToStoredAttachments($("safetyFiles")?.files);
+    if (!files || state.companyCode !== company || state.auth?.uid !== user || state.selectedArea !== areaId || !canManageSafetyForms()) return;
+    if (editing) {
+      if (currentAccidentReportEdit() !== editing) return showToast("Report changed. Reopen it before saving / Vuelva a abrir el reporte antes de guardar");
+      const index = state.safetyForms.indexOf(editing);
+      state.safetyForms[index] = {
+        ...editing,
+        location: record.location,
+        date: record.date,
+        notes: record.notes,
+        accident: { ...editing.accident, ...accident },
+        status: record.status,
+        files: [...(editing.files || []), ...files]
+      };
+      setLastEdited(state.safetyForms[index], "Accident report edited");
+      accidentReportEdit = null;
+    } else {
+      state.safetyForms.unshift({ ...record, files });
+    }
+    state.selectedSafetyFormType = record.type;
+    logActivity(editing ? "Accident report edited" : record.type === "Accident Report" ? "Accident report saved" : "Safety record saved", {
+      area: state.selectedArea,
+      location,
+      field: record.type,
+      recordId: editing?.id || record.id,
+      employee: accident?.employee || ""
+    });
+    saveState();
+    render();
+    showToast(editing ? "Accident report updated / Reporte actualizado" : record.type === "Accident Report" ? "Accident report saved" : "Safety record saved");
+  } finally {
+    if (saveButton) saveButton.disabled = false;
+  }
 }
 
 function useSafetyGpsLocation() {
