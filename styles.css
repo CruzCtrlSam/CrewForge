@@ -1431,6 +1431,25 @@ textarea {
   gap: 14px;
 }
 
+.prior-signature-dialog {
+  width: min(640px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: auto;
+}
+
+.prior-signature-dialog::backdrop {
+  background: rgb(7 20 38 / 68%);
+}
+
+.prior-signature-image {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+}
+
 .training-results .table-wrap {
   max-width: 100%;
 }

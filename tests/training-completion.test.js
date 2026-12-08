@@ -6,6 +6,31 @@ const vm = require("node:vm");
 const app = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 
+test("prior signatures are saved only on the selected record and cannot be overwritten", () => {
+  const first = { id: "first" };
+  const second = { id: "second" };
+  let allowed = false;
+  let saves = 0;
+  const context = vm.createContext({
+    peopleForArea: () => [{ manualBadges: [first, second] }],
+    canAccreditTraining: () => allowed,
+    timestamp: () => "Signed today",
+    saveState() { saves++; }
+  });
+  vm.runInContext(section("function priorSignatureRecord", "function openPriorSignature"), context);
+  const png = "data:image/png;base64,AAAA";
+  assert.equal(context.savePriorSignature("second", png), false);
+  allowed = true;
+  assert.equal(context.savePriorSignature("missing", png), false);
+  assert.equal(context.savePriorSignature("second", ""), false);
+  assert.equal(context.savePriorSignature("second", png), true);
+  assert.equal(context.savePriorSignature("second", "data:image/png;base64,BBBB"), false);
+  assert.equal(first.employeeSignature, undefined);
+  assert.equal(second.employeeSignature, png);
+  assert.equal(second.employeeSignedAt, "Signed today");
+  assert.equal(saves, 1);
+});
+
 test("signed completion uses the selected company's address without a quiz score", () => {
   const fields = {
     submitTrainingResult: { dataset: { courseId: "test", publicTraining: "true" } },

@@ -4694,9 +4694,12 @@ function renderPriorTraining() {
         <button class="primary-action section-gap" type="submit">${t("Record prior training", "Registrar capacitacion previa")}</button>
       </form>` : `<p class="sub">${canRecord ? t("Add employees in this department first.", "Primero agregue empleados a este departamento.") : t("Only Safety can record prior training.", "Solo Seguridad puede registrar capacitacion previa.")}</p>`}
       <div class="table-wrap section-gap"><table>
-        <thead><tr><th>${t("Employee", "Empleado")}</th><th>${t("Training or equipment", "Capacitacion o equipo")}</th><th>${t("Original date", "Fecha original")}</th><th>${t("Evaluator", "Evaluador")}</th><th>${t("Certificate", "Certificado")}</th></tr></thead>
-        <tbody>${records.map(({ person, index, record }) => `<tr><td>${escapeHtml(person.name)}</td><td>${escapeHtml(record.title || record.badgeId)}</td><td>${escapeHtml(record.qualificationDate)}</td><td>${escapeHtml(record.evaluator)}</td><td><button class="secondary-action table-action" type="button" data-prior-certificate="${escapeHtml(record.id)}" data-prior-employee="${index}">${t("Print / PDF", "Imprimir / PDF")}</button></td></tr>`).join("") || `<tr><td colspan="5">${t("No prior records in this department.", "No hay registros previos en este departamento.")}</td></tr>`}</tbody>
+        <thead><tr><th>${t("Employee", "Empleado")}</th><th>${t("Training or equipment", "Capacitacion o equipo")}</th><th>${t("Original date", "Fecha original")}</th><th>${t("Evaluator", "Evaluador")}</th><th>${t("Signature", "Firma")}</th><th>${t("Certificate", "Certificado")}</th></tr></thead>
+        <tbody>${records.map(({ person, index, record }) => `<tr><td>${escapeHtml(person.name)}</td><td>${escapeHtml(record.title || record.badgeId)}</td><td>${escapeHtml(record.qualificationDate)}</td><td>${escapeHtml(record.evaluator)}</td>
+          <td>${record.employeeSignature || canRecord ? `<button class="secondary-action table-action" type="button" data-prior-signature="${escapeHtml(record.id)}">${record.employeeSignature ? t("View signature", "Ver firma") : t("Sign", "Firmar")}</button>` : t("Not signed", "Sin firma")}</td>
+          <td><button class="secondary-action table-action" type="button" data-prior-certificate="${escapeHtml(record.id)}" data-prior-employee="${index}">${t("Print / PDF", "Imprimir / PDF")}</button></td></tr>`).join("") || `<tr><td colspan="6">${t("No prior records in this department.", "No hay registros previos en este departamento.")}</td></tr>`}</tbody>
       </table></div>
+      <dialog id="priorSignatureDialog" class="prior-signature-dialog" aria-labelledby="priorSignatureHeading"></dialog>
     </section>
   `;
 }
@@ -4733,6 +4736,66 @@ function recordPriorTraining(event) {
   showToast("Prior training recorded. / Capacitacion previa registrada.");
 }
 
+function priorSignatureRecord(recordId) {
+  for (const person of peopleForArea()) {
+    const record = person.manualBadges?.find((entry) => entry.id === recordId);
+    if (record) return { person, record };
+  }
+  return null;
+}
+
+function savePriorSignature(recordId, signature) {
+  if (!canAccreditTraining() || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(signature)) return false;
+  const match = priorSignatureRecord(recordId);
+  if (!match || match.record.employeeSignature) return false;
+  match.record.employeeSignature = signature;
+  match.record.employeeSignedAt = timestamp();
+  try {
+    saveState();
+  } catch {
+    delete match.record.employeeSignature;
+    delete match.record.employeeSignedAt;
+    showToast("Signature could not be saved. / No se pudo guardar la firma.");
+    return false;
+  }
+  return true;
+}
+
+function openPriorSignature(recordId) {
+  if (!canReviewTrainingResults()) return;
+  const dialog = $("priorSignatureDialog");
+  const match = priorSignatureRecord(recordId);
+  if (!dialog || !match) return;
+  const { person, record } = match;
+  const signed = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(record.employeeSignature || "");
+  if (!signed && !canAccreditTraining()) return;
+  const company = state.companyCode;
+  const user = state.auth?.uid;
+  const department = state.selectedArea;
+  dialog.innerHTML = `
+    <h3 id="priorSignatureHeading">${t("Employee signature", "Firma del empleado")}</h3>
+    <p><strong>${escapeHtml(person.name)}</strong> &middot; ${escapeHtml(record.title || record.badgeId)} &middot; ${escapeHtml(record.qualificationDate)}</p>
+    ${signed ? `<img class="prior-signature-image" src="${escapeHtml(record.employeeSignature)}" alt="Employee signature / Firma del empleado" /><p>${escapeHtml(record.employeeSignedAt || "")}</p>` :
+      `<canvas id="priorSignaturePad" class="signature-pad" aria-label="Sign here / Firme aqui"></canvas>`}
+    <div class="action-row section-gap">
+      ${signed ? "" : `<button id="savePriorSignature" class="primary-action" type="button">${t("Save signature", "Guardar firma")}</button>
+        <button id="clearPriorSignature" class="secondary-action" type="button">${t("Clear", "Borrar")}</button>`}
+      <button id="closePriorSignature" class="secondary-action" type="button">${signed ? t("Close", "Cerrar") : t("Cancel", "Cancelar")}</button>
+    </div>`;
+  $("closePriorSignature").addEventListener("click", () => dialog.close());
+  dialog.showModal();
+  if (signed) return;
+  bindSignaturePad("priorSignaturePad", "clearPriorSignature", 1);
+  $("savePriorSignature").addEventListener("click", () => {
+    if (!signaturePadHasInk("priorSignaturePad")) return showToast("Sign before saving. / Firme antes de guardar.");
+    if (state.companyCode !== company || state.auth?.uid !== user || state.selectedArea !== department) return;
+    if (!savePriorSignature(recordId, $("priorSignaturePad").toDataURL("image/png"))) return;
+    dialog.close();
+    render();
+    showToast("Signature saved. / Firma guardada.");
+  });
+}
+
 function printPriorTrainingCertificate(employeeIndex, recordId) {
   if (!canReviewTrainingResults()) return;
   const person = priorTrainingRoster()[employeeIndex];
@@ -4757,6 +4820,7 @@ function printPriorTrainingCertificate(employeeIndex, recordId) {
         <div><dt>Recorded by / Registrado por</dt><dd>${escapeHtml(record.issuedBy || "")}</dd></div>
         <div><dt>Record entry date / Fecha de registro</dt><dd>${escapeHtml(record.issuedDate || record.issuedAt || "")}</dd></div>
       </dl>
+      ${/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(record.employeeSignature || "") ? `<p><strong>Employee signature / Firma del empleado</strong><br /><img src="${escapeHtml(record.employeeSignature)}" alt="Employee signature" style="max-width:100%;max-height:90px" /><br />${escapeHtml(record.employeeSignedAt || "")}</p>` : ""}
       <p class="sub">Company record of prior training or evaluation; no CrewForge quiz was taken for this record.<br />Registro de la empresa sobre capacitacion o evaluacion previa; no se realizo un examen en CrewForge para este registro.</p>
       <small>Record ID / ID de registro: ${escapeHtml(record.id)}</small>
     </section>
@@ -5195,6 +5259,9 @@ function bindTrainingEvents(publicMode = false) {
     button.addEventListener("click", () => printTrainingResultCertificate(button.dataset.trainingCertificate));
   });
   $("priorTrainingForm")?.addEventListener("submit", recordPriorTraining);
+  document.querySelectorAll("[data-prior-signature]").forEach((button) => {
+    button.addEventListener("click", () => openPriorSignature(button.dataset.priorSignature));
+  });
   document.querySelectorAll("[data-prior-certificate]").forEach((button) => {
     button.addEventListener("click", () => printPriorTrainingCertificate(Number(button.dataset.priorEmployee), button.dataset.priorCertificate));
   });
@@ -5304,7 +5371,7 @@ function signaturePadHasInk(canvasId) {
   return canvas.dataset.hasInk === "true";
 }
 
-function bindSignaturePad(canvasId, clearButtonId) {
+function bindSignaturePad(canvasId, clearButtonId, maxScale = Infinity) {
   const canvas = $(canvasId);
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
@@ -5312,7 +5379,7 @@ function bindSignaturePad(canvasId, clearButtonId) {
   let last = null;
   const resize = () => {
     const rect = canvas.getBoundingClientRect();
-    const scale = window.devicePixelRatio || 1;
+    const scale = Math.min(window.devicePixelRatio || 1, maxScale);
     const existing = canvas.dataset.hasInk === "true" ? canvas.toDataURL("image/png") : "";
     canvas.width = Math.max(1, Math.floor(rect.width * scale));
     canvas.height = Math.max(1, Math.floor(rect.height * scale));
