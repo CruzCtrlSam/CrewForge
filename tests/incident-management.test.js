@@ -1,0 +1,66 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const app = fs.readFileSync(require.resolve("../script.js"), "utf8");
+const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
+
+test("shops and installation share incident navigation, while foremen retain progress-only access", () => {
+  const state = { activeTab: "safetyCases" };
+  const context = vm.createContext({ state, hasWindFarmJobsForArea: () => true, canUseQualityControl: () => true });
+  vm.runInContext(section("function canUseTimesheets", "function canEditSheet"), context);
+  for (const department of ["rebarFab", "solarPiles", "skids", "rebarInstall"]) {
+    state.selectedArea = department;
+    state.selectedRole = "Admin";
+    let tabs = context.availableTabs();
+    assert.ok(tabs.some(([id]) => id === "timesheet"));
+    assert.ok(tabs.some(([id]) => id === "safetyCases"));
+    assert.match(context.renderWorkspaceNavigation(tabs), /data-tab="safetyCases"[^>]*aria-current="page"/);
+    state.selectedRole = "Safety";
+    tabs = context.availableTabs();
+    assert.ok(tabs.some(([id]) => id === "safetyCases"));
+    assert.ok(!tabs.some(([id]) => id === "timesheet"));
+    state.selectedRole = "Foreman";
+    assert.equal(JSON.stringify(context.availableTabs().map(([id]) => id)), '["foundationProgress"]');
+  }
+});
+
+test("shop timesheets retain the legacy shift and keep the other shift separate", () => {
+  const day = { group: "Day Shift", status: "Submitted", weekStart: "2026-12-07", rows: [{ employee: "Day Worker", mon: 8 }] };
+  const state = { selectedArea: "skids", activeTab: "timesheet", sheets: { legacy: day } };
+  const context = vm.createContext({ state, area: () => ({ mode: "shift" }), sheetKey: () => "legacy",
+    ensureAreaForeman() {}, groupOptions: () => ["Day Shift", "Night Shift"], foremenForArea: () => [],
+    seedSheet: () => ({ status: "Draft", weekStart: "2026-12-07", rows: [] }),
+    peopleForArea: () => [{ name: "Night Worker", group: "Night Shift" }],
+    blankRow: (person) => ({ employee: person.name, mon: 0 }), syncSheetCrewRows: () => false, rowHasEnteredData: (row) => Boolean(row.mon) });
+  vm.runInContext(section("function shopTimesheetKey", "function blankRow") + section("function currentSheet", "function rowHours"), context);
+  assert.equal(context.currentSheet(), day);
+  state.selectedTimesheetShift = "Night Shift";
+  const night = context.currentSheet();
+  assert.equal(night.group, "Night Shift");
+  assert.equal(night.rows[0].employee, "Night Worker");
+  night.rows[0].mon = 10;
+  state.selectedTimesheetShift = "Day Shift";
+  assert.equal(context.currentSheet().rows[0].mon, 8);
+  state.selectedTimesheetShift = "Night Shift";
+  assert.equal(context.currentSheet().rows[0].mon, 10);
+});
+
+test("the incident list reuses accident records and excludes other forms and areas", () => {
+  const state = { selectedRole: "Safety", selectedArea: "rebarFab", safetyForms: [
+    { id: "existing", area: "rebarFab", type: "Accident Report" },
+    { id: "near", area: "rebarFab", type: "Near Miss" },
+    { id: "permit", area: "rebarFab", type: "JHA" },
+    { id: "other", area: "skids", type: "Accident Report" }
+  ] };
+  const context = vm.createContext({ state });
+  vm.runInContext(section("function canManageSafetyCases", "const workspaceNavGroups") +
+    section("const safetyCaseTypes", "function renderSafetyCases"), context);
+  assert.deepEqual(context.safetyCasesForArea().map(({ id }) => id), ["existing", "near"]);
+  assert.equal(context.safetyCaseStatus(state.safetyForms[0]), "Open");
+  assert.equal(context.safetyCaseActionOverdue({ dueDate: "2026-12-08" }, "2026-12-09"), true);
+  assert.equal(context.safetyCaseActionOverdue({ dueDate: "2026-12-08", completedAt: "done" }, "2026-12-09"), false);
+  state.selectedRole = "Foreman";
+  assert.equal(context.safetyCasesForArea().length, 0);
+});

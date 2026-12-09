@@ -2737,6 +2737,34 @@ function isFieldEntryMode() {
   return isForemanMode() || isApproverMode();
 }
 
+function canUseTimesheets() {
+  return ["Admin", "Payroll"].includes(state.selectedRole);
+}
+
+function canManageSafetyCases() {
+  return ["Admin", "Safety"].includes(state.selectedRole);
+}
+
+const workspaceNavGroups = [
+  ["Safety", "Seguridad", ["safetyCases", "safety", "audits", "employeeIncidents", "drugTesting"]],
+  ["Training", "Capacitacion", ["training"]],
+  ["Projects", "Proyectos", ["foundationProgress", "jobs", "iraCompliance", "documents", "bundlePlanner"]],
+  ["Quality", "Calidad", ["qualityControl"]],
+  ["People", "Personas", ["setup", "timesheet"]]
+];
+
+function renderWorkspaceNavigation(tabs) {
+  return workspaceNavGroups.map(([en, es, ids]) => {
+    const options = tabs.filter(([id]) => ids.includes(id));
+    if (!options.length) return "";
+    const buttons = options.map(([id, label, labelEs]) => `<button class="nav-tab ${state.activeTab === id ? "active" : ""}" data-tab="${id}" type="button" ${state.activeTab === id ? 'aria-current="page"' : ""}>${label}<span class="es">${labelEs}</span></button>`).join("");
+    if (options.length === 1 && options[0][1] === en) return buttons;
+    return `<details class="workspace-nav-group" ${options.some(([id]) => id === state.activeTab) ? "open" : ""}>
+      <summary>${en}<span class="es">${es}</span></summary>${buttons}
+    </details>`;
+  }).join("");
+}
+
 function availableTabs() {
   if (state.selectedArea === "bundleLab") {
     return [
@@ -2754,6 +2782,7 @@ function availableTabs() {
   }
   if (state.selectedRole === "Safety") {
     return [
+      ["safetyCases", "Incident Management", "Gestion de incidentes"],
       ["training", "Training & Competency", "Capacitacion"],
       ...(state.selectedArea === "rebarInstall" ? [["iraCompliance", "IRA Compliance", "Cumplimiento IRA"]] : []),
       ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
@@ -2770,6 +2799,8 @@ function availableTabs() {
   }
   return [
     ["training", "Training & Competency", "Capacitacion"],
+    ...(canManageSafetyCases() ? [["safetyCases", "Incident Management", "Gestion de incidentes"]] : []),
+    ...(canUseTimesheets() ? [["timesheet", "Timesheets", "Registro de horas"]] : []),
     ...(state.selectedRole === "Admin" && state.selectedArea === "rebarInstall" ? [["iraCompliance", "IRA Compliance", "Cumplimiento IRA"]] : []),
     ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
     ["audits", "Field Audits", "Auditorias de campo"],
@@ -2785,6 +2816,7 @@ function availableTabs() {
 
 function canEditSheet(sheet) {
   if (state.selectedRole === "Management") return false;
+  if (canUseTimesheets()) return true;
   if (roleIsElevated()) return true;
   if (!sheetIsInFieldEntryEditWindow(sheet)) return false;
   if (isApproverMode()) return sheet.area === "rebarInstall" && sheet.status !== "Approved";
@@ -2930,6 +2962,10 @@ function sheetKey(week = state.selectedWeek, areaId = state.selectedArea, forema
   return `${areaId}:${week}:${normalizeForemanName(foreman || "")}`;
 }
 
+function shopTimesheetKey(key, shift, legacy) {
+  return legacy?.group === shift ? key : `${key}:${shift}`;
+}
+
 function blankRow(person) {
   return {
     employee: person.name,
@@ -3041,15 +3077,28 @@ function setSheetForeman(sheet, foreman) {
 
 function currentSheet() {
   ensureAreaForeman();
-  const key = sheetKey();
-  if (!state.sheets[key]) state.sheets[key] = seedSheet();
+  let key = sheetKey();
+  if (area().mode === "shift" && state.activeTab === "timesheet") {
+    const legacy = state.sheets[key];
+    const shift = groupOptions().includes(state.selectedTimesheetShift)
+      ? state.selectedTimesheetShift : legacy?.group || groupOptions()[0];
+    key = shopTimesheetKey(key, shift, legacy);
+    if (!state.sheets[key]) {
+      const sheet = seedSheet();
+      sheet.group = shift;
+      sheet.rows = peopleForArea().filter((person) => person.group === shift).map(blankRow);
+      state.sheets[key] = sheet;
+    }
+  } else if (!state.sheets[key]) {
+    state.sheets[key] = seedSheet();
+  }
   const sheet = state.sheets[key];
   const validForemen = foremenForArea().map((person) => person.name);
-  if (validForemen.length && !validForemen.includes(sheet.foreman)) {
+  if (sheet.status === "Draft" && !sheet.rows.some(rowHasEnteredData) && validForemen.length && !validForemen.includes(sheet.foreman)) {
     setSheetForeman(sheet, validForemen[0]);
   }
   if (!sheet.weekStart) sheet.weekStart = weekRangeDates(sheet.week || state.selectedWeek).start;
-  if (syncSheetCrewRows(sheet)) saveState();
+  if (sheet.status === "Draft" && syncSheetCrewRows(sheet)) saveState();
   return sheet;
 }
 
@@ -3641,7 +3690,7 @@ function renderShell() {
           <span class="es">${area().es}</span>
         </div>
         <nav class="nav-tabs">
-          ${tabs.map(([id, en, es]) => `<button class="nav-tab ${state.activeTab === id ? "active" : ""}" data-tab="${id}" type="button">${en}<span class="es">${es}</span></button>`).join("")}
+          ${renderWorkspaceNavigation(tabs)}
         </nav>
         <div class="sidebar-footer">
           <div class="signed-in">
@@ -3967,6 +4016,7 @@ function renderActiveTab() {
   if (state.activeTab === "training") return renderTraining();
   if (state.activeTab === "iraCompliance") return renderIraCompliance();
   if (state.activeTab === "safety") return renderSafetyForms();
+  if (state.activeTab === "safetyCases") return renderSafetyCases();
   if (state.activeTab === "employeeIncidents") return renderEmployeeIncidents();
   if (state.activeTab === "drugTesting") return renderDrugTesting();
   if (state.activeTab === "audits") return renderFieldAudits();
@@ -6630,17 +6680,15 @@ function setSelectedWeekStart(value) {
   const fallbackStart = selectedWeekStart();
   const start = dateInputValue(value, fallbackStart);
   const weekEnding = addDays(start, 4);
-  const targetForeman = currentSheet().foreman || state.currentForeman;
   state.selectedWeek = weekEnding;
-  state.currentForeman = targetForeman;
   if (!state.weeks.includes(weekEnding)) {
     state.weeks.push(weekEnding);
     state.weeks.sort();
   }
-  const key = sheetKey(weekEnding, state.selectedArea, targetForeman);
-  if (!state.sheets[key]) state.sheets[key] = seedSheet();
-  state.sheets[key].week = weekEnding;
-  state.sheets[key].weekStart = start;
+  if (state.activeTab === "timesheet") {
+    const sheet = currentSheet();
+    sheet.weekStart = start;
+  }
   saveState();
   render();
 }
@@ -6901,6 +6949,7 @@ function renderTimesheet() {
   const showTimesheetJob = state.selectedArea === "rebarInstall";
   const isCrewArea = area().mode === "crew";
   const showPayrollAdjustments = canManagePayrollAdjustments();
+  const foremen = [...new Set([...foremenForArea().map((person) => person.name), sheet.foreman].filter(Boolean))];
   const helperText =
     isCrewArea
       ? t("Choose a foreman and that foreman's crew fills in automatically.", "Escoja un capataz y se llena su cuadrilla automaticamente.")
@@ -6917,9 +6966,9 @@ function renderTimesheet() {
         ${showTimesheetJob ? `<label>Job<span class="es">Trabajo</span><select id="sheetJob" ${!editable ? "disabled" : ""}>${setOptions(selectedJobs(), sheet.jobId, (job) => job.name, (job) => job.id)}</select></label>` : ""}
         <label>Week starting<span class="es">Semana empieza</span><input id="sheetWeekStart" type="date" value="${sheet.weekStart || weekRangeDates(sheet.week).start}" ${!editable ? "disabled" : ""} /></label>
         <label>Week ending<span class="es">Semana termina</span><input value="${sheet.week}" disabled /></label>
-        <label>Foreman<span class="es">Capataz</span><select id="sheetForeman" ${!editable || state.selectedRole === "Foreman" ? "disabled" : ""}>${setOptions(foremenForArea().map((person) => person.name), sheet.foreman)}</select></label>
+        <label>Foreman<span class="es">Capataz</span><select id="sheetForeman" ${!editable || !foremen.length ? "disabled" : ""}>${foremen.length ? setOptions(foremen, sheet.foreman, escapeHtml, escapeHtml) : '<option>No foreman assigned</option>'}</select></label>
         ${isCrewArea ? `<label>Crew<span class="es">Cuadrilla</span><input value="${sheet.group || crewNameForForeman(sheet.foreman)}" disabled /></label>` : `<label>Shift<span class="es">Turno</span><select id="sheetGroup" ${!editable ? "disabled" : ""}>${setOptions(groupOptions(), sheet.group)}</select></label>`}
-        <label>Status<span class="es">Estado</span><select id="sheetStatus" ${!roleIsElevated() ? "disabled" : ""}>${setOptions(["Draft", "Submitted", "Approved"], sheet.status)}</select></label>
+        <label>Status<span class="es">Estado</span><select id="sheetStatus" ${!canUseTimesheets() ? "disabled" : ""}>${setOptions(["Draft", "Submitted", "Approved"], sheet.status)}</select></label>
       </div>
       ${overlapNotice(sheet)}
       ${renderWorkerAdder(editable)}
@@ -6944,6 +6993,7 @@ function renderTimesheet() {
         ${showPayrollAdjustments ? `<strong>Reimbursements: ${money(totalReimbursement(sheet))}</strong>` : ""}
         <button class="secondary-action" id="duplicateWeek" type="button" ${!editable ? "disabled" : ""}>${t("Duplicate Week", "Duplicar semana")}</button>
         <button class="secondary-action" data-print="timesheet" type="button">${t("Export PDF", "Exportar PDF")}</button>
+        ${canUseTimesheets() ? `<button class="secondary-action" id="exportPayrollCsv" type="button">${t("Export Payroll CSV", "Exportar CSV nomina")}</button>` : ""}
         <button class="primary-action" id="submitSheet" type="button" ${!editable ? "disabled" : ""}>${t("Submit Week", "Enviar semana")}</button>
       </div>
     </section>
@@ -8747,6 +8797,240 @@ function canManageSafetyForms() {
   return ["Admin", "Quality", "Safety"].includes(state.selectedRole);
 }
 
+const safetyCaseTypes = [
+  ["Accident Report", "Injury or illness", "Lesion o enfermedad"],
+  ["Near Miss", "Near miss", "Casi accidente"],
+  ["Property / Vehicle Damage", "Property or vehicle damage", "Dano material o vehicular"]
+];
+const safetyCaseStatuses = ["Open", "Investigating", "Closed"];
+const safetyCasePages = [
+  ["cases", "Cases", "Casos"],
+  ["actions", "Corrective Actions", "Acciones correctivas"]
+];
+let safetyCasePage = "cases";
+let selectedSafetyCaseId = "";
+
+function isSafetyCase(record) {
+  return safetyCaseTypes.some(([type]) => record.type === type);
+}
+
+function safetyCasesForArea() {
+  if (!canManageSafetyCases()) return [];
+  return state.safetyForms.filter((record) => record.area === state.selectedArea && isSafetyCase(record));
+}
+
+function safetyCaseStatus(record) {
+  return record.caseReview?.status || "Open";
+}
+
+function safetyCaseActionOverdue(action, today) {
+  return !action.completedAt && Boolean(action.dueDate && action.dueDate < today);
+}
+
+function renderSafetyCases() {
+  if (!canManageSafetyCases()) return "";
+  const cases = safetyCasesForArea();
+  const today = localDateInputValue();
+  const actions = cases.flatMap((record) => (record.caseActions || []).map((action) => ({ record, action })));
+  const selected = cases.find((record) => record.id === selectedSafetyCaseId);
+  return `
+    <section class="panel">
+      <div class="split">
+        <h2>${t("Incident Management", "Gestion de incidentes")}</h2>
+        <button class="primary-action" id="reportSafetyCase" type="button">${t("Report Incident", "Reportar incidente")}</button>
+      </div>
+      <div class="metric-grid section-gap">
+        <article class="metric"><span>${t("Open", "Abiertos")}</span><strong>${cases.filter((record) => safetyCaseStatus(record) === "Open").length}</strong></article>
+        <article class="metric"><span>${t("Investigating", "En investigacion")}</span><strong>${cases.filter((record) => safetyCaseStatus(record) === "Investigating").length}</strong></article>
+        <article class="metric"><span>${t("Overdue actions", "Acciones vencidas")}</span><strong>${actions.filter(({ action }) => safetyCaseActionOverdue(action, today)).length}</strong></article>
+      </div>
+      <div class="training-tabs section-gap" aria-label="Incident Management / Gestion de incidentes">
+        ${safetyCasePages.map(([id, en, es]) => `<button type="button" class="training-tab ${safetyCasePage === id ? "active" : ""}" aria-pressed="${safetyCasePage === id}" data-safety-case-page="${id}">${t(en, es)}</button>`).join("")}
+      </div>
+      ${safetyCasePage === "actions" ? renderSafetyCaseActions(actions, today) : `
+        <div class="document-grid section-gap">
+          ${cases.map((record) => `
+            <article class="document-card">
+              <div><span class="tag">${escapeHtml(safetyCaseStatus(record))}</span>
+              <h3>${escapeHtml(record.accident?.employee || record.location)}</h3>
+              <p class="sub">${escapeHtml(record.type)} &middot; ${escapeHtml(record.date)} &middot; ${escapeHtml(record.location)}</p></div>
+              <div class="document-actions">
+                <button class="primary-action table-action" data-open-safety-case="${escapeHtml(record.id)}" type="button">${t("Open case", "Abrir caso")}</button>
+              </div>
+            </article>`).join("") || `<p class="empty-state">${t("No incidents for this department.", "No hay incidentes para este departamento.")}</p>`}
+        </div>
+        ${selected ? renderSafetyCaseDetail(selected, today) : ""}`}
+      <dialog id="safetyCaseIntake" class="safety-case-dialog" aria-labelledby="safetyCaseIntakeHeading">
+        <form id="safetyCaseIntakeForm">
+          <h3 id="safetyCaseIntakeHeading">${t("Report Incident", "Reportar incidente")}</h3>
+          <label>${t("Incident type", "Tipo de incidente")}<select id="safetyCaseType">${setOptions(safetyCaseTypes, "Accident Report", ([, en, es]) => `${en} / ${es}`, ([type]) => type)}</select></label>
+          <div id="safetyCaseQuickFields" hidden>
+            <label>${t("Date", "Fecha")}<input id="safetyCaseDate" type="date" value="${today}" /></label>
+            <label>${t("Location", "Ubicacion")}<input id="safetyCaseLocation" /></label>
+            <label>${t("What happened", "Que paso")}<textarea id="safetyCaseNarrative" rows="4"></textarea></label>
+            <label>${t("Photos", "Fotos")}<input id="safetyCasePhotos" type="file" accept="image/*" multiple /></label>
+          </div>
+          <div class="action-row section-gap">
+            <button class="primary-action" type="submit">${t("Continue", "Continuar")}</button>
+            <button class="secondary-action" type="button" id="cancelSafetyCaseIntake">${t("Cancel", "Cancelar")}</button>
+          </div>
+        </form>
+      </dialog>
+    </section>`;
+}
+
+function renderSafetyCaseActions(entries, today) {
+  return entries.length ? `<div class="document-grid section-gap">${entries.map(({ record, action }) => `
+    <article class="document-card">
+      <div>
+        <h4>${escapeHtml(action.title)}</h4>
+        <p class="sub">${escapeHtml(record.date)} &middot; ${escapeHtml(record.location)} &middot; ${escapeHtml(action.owner)} &middot; ${escapeHtml(action.dueDate)}</p>
+        <span class="tag">${action.completedAt ? t("Complete", "Terminada") : safetyCaseActionOverdue(action, today) ? t("Overdue", "Vencida") : t("Open", "Abierta")}</span>
+      </div>
+      <div class="document-actions">
+        <button class="secondary-action table-action" data-open-safety-case="${escapeHtml(record.id)}" type="button">${t("Open case", "Abrir caso")}</button>
+        <button class="secondary-action table-action" data-toggle-safety-action="${escapeHtml(action.id)}" data-case-id="${escapeHtml(record.id)}" type="button">${action.completedAt ? t("Reopen action", "Reabrir accion") : t("Mark complete", "Marcar terminada")}</button>
+      </div>
+    </article>`).join("")}</div>` : `<p class="empty-state section-gap">${t("No corrective actions.", "No hay acciones correctivas.")}</p>`;
+}
+
+function renderSafetyCaseDetail(record, today) {
+  const review = record.caseReview || {};
+  const entries = (record.caseActions || []).map((action) => ({ record, action }));
+  return `<section class="section-gap safety-case-detail" id="safetyCaseDetail" tabindex="-1">
+    <div class="split"><h3>${escapeHtml(record.accident?.employee || record.location)}</h3>
+      <button class="secondary-action" id="closeSafetyCaseDetail" type="button">${t("Close details", "Cerrar detalles")}</button></div>
+    <p class="safety-case-narrative">${escapeHtml(record.accident?.whatHappened || record.notes || "")}</p>
+    ${record.type === "Accident Report" ? safetyFormCard(record) : `<div class="attachment-list">${(record.files || []).map((file) => attachmentRow("safety", record.id, file)).join("")}</div>`}
+    <form id="safetyCaseReviewForm" data-case-id="${escapeHtml(record.id)}" class="section-gap">
+      <div class="form-grid">
+        <label>${t("Case status", "Estado del caso")}<select id="safetyCaseStatus">${setOptions(safetyCaseStatuses, safetyCaseStatus(record))}</select></label>
+        <label>${t("Investigator", "Investigador")}<input id="safetyCaseInvestigator" value="${escapeHtml(review.investigator || "")}" /></label>
+        <label class="wide-field">${t("Investigation notes", "Notas de investigacion")}<textarea id="safetyCaseNotes" rows="3">${escapeHtml(review.notes || "")}</textarea></label>
+      </div>
+      <button class="primary-action" type="submit">${t("Save investigation", "Guardar investigacion")}</button>
+    </form>
+    <h4 class="section-gap">${t("Corrective Actions", "Acciones correctivas")}</h4>
+    ${renderSafetyCaseActions(entries, today)}
+    <form id="safetyCaseActionForm" data-case-id="${escapeHtml(record.id)}" class="form-grid section-gap">
+      <label>${t("Action", "Accion")}<input id="safetyCaseActionTitle" required /></label>
+      <label>${t("Assigned to", "Asignado a")}<input id="safetyCaseActionOwner" required /></label>
+      <label>${t("Due date", "Vencimiento")}<input id="safetyCaseActionDue" type="date" required /></label>
+      <button class="primary-action form-button" type="submit">${t("Add action", "Agregar accion")}</button>
+    </form>
+    <h4 class="section-gap">${t("Case history", "Historial del caso")}</h4>
+    <ul>${[...(record.caseHistory || [])].reverse().map((event) => `<li>${escapeHtml(event.at)} &middot; ${escapeHtml(event.by)} &middot; ${escapeHtml(event.label)}</li>`).join("")}
+      <li>${escapeHtml(record.createdAt || record.date)} &middot; ${escapeHtml(record.createdBy || "")} &middot; ${t("Incident recorded", "Incidente registrado")}</li>
+    </ul>
+  </section>`;
+}
+
+function recordSafetyCaseEvent(record, label) {
+  record.caseHistory = [...(record.caseHistory || []), { at: timestamp(), by: actorName(), label }];
+  setLastEdited(record, label);
+  saveState();
+  render();
+}
+
+function bindSafetyCaseEvents() {
+  const intake = $("safetyCaseIntake");
+  if (!intake || !canManageSafetyCases()) return;
+  const findCase = (id) => safetyCasesForArea().find((entry) => entry.id === id);
+  $("reportSafetyCase").addEventListener("click", () => intake.showModal());
+  $("cancelSafetyCaseIntake").addEventListener("click", () => intake.close());
+  $("safetyCaseType").addEventListener("change", () => {
+    const quick = $("safetyCaseType").value !== "Accident Report";
+    $("safetyCaseQuickFields").hidden = !quick;
+    ["safetyCaseDate", "safetyCaseLocation", "safetyCaseNarrative"].forEach((id) => { $(id).required = quick; });
+  });
+  $("safetyCaseIntakeForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!canManageSafetyCases()) return;
+    const type = $("safetyCaseType").value;
+    if (!isSafetyCase({ type })) return;
+    if (type === "Accident Report") {
+      if (currentAccidentReportEdit() && !confirm("Discard unsaved edits? / Desechar cambios sin guardar?")) return;
+      accidentReportEdit = null;
+      state.selectedSafetyFormType = type;
+      changeTab("safety");
+      $("safetyDate").value = localDateInputValue();
+      $("safetyLocation")?.focus();
+      return;
+    }
+    const date = $("safetyCaseDate").value;
+    const location = $("safetyCaseLocation").value.trim();
+    const notes = $("safetyCaseNarrative").value.trim();
+    if (!date || !location || !notes) return showToast("Enter the date, location, and description / Ingrese fecha, ubicacion y descripcion");
+    const area = state.selectedArea;
+    const company = state.companyCode;
+    const user = state.auth?.uid;
+    const submit = event.currentTarget.querySelector('[type="submit"]');
+    submit.disabled = true;
+    try {
+      const files = await filesToStoredAttachments($("safetyCasePhotos").files);
+      if (!files || !intake.open || !intake.isConnected || !canManageSafetyCases() || state.companyCode !== company || state.auth?.uid !== user || state.selectedArea !== area) return;
+      const record = { id: `safety-${crypto.randomUUID()}`, type, date, location, notes, files, area,
+        createdAt: timestamp(), createdBy: actorName(), status: "Saved" };
+      state.safetyForms.unshift(record);
+      selectedSafetyCaseId = record.id;
+      safetyCasePage = "cases";
+      saveState();
+      render();
+      $("safetyCaseDetail")?.focus();
+    } catch {
+      showToast("Could not save incident / No se pudo guardar el incidente");
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  document.querySelectorAll("[data-safety-case-page]").forEach((button) => button.addEventListener("click", () => {
+    safetyCasePage = button.dataset.safetyCasePage;
+    render();
+    document.querySelector(`[data-safety-case-page="${safetyCasePage}"]`)?.focus();
+  }));
+  document.querySelectorAll("[data-open-safety-case]").forEach((button) => button.addEventListener("click", () => {
+    if (!findCase(button.dataset.openSafetyCase)) return;
+    selectedSafetyCaseId = button.dataset.openSafetyCase;
+    safetyCasePage = "cases";
+    render();
+    $("safetyCaseDetail")?.focus();
+  }));
+  $("closeSafetyCaseDetail")?.addEventListener("click", () => {
+    selectedSafetyCaseId = "";
+    render();
+  });
+  $("safetyCaseReviewForm")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const record = findCase(event.currentTarget.dataset.caseId);
+    const status = $("safetyCaseStatus").value;
+    if (!record || !safetyCaseStatuses.includes(status)) return;
+    if (status === "Closed" && (record.caseActions || []).some((action) => !action.completedAt)) {
+      return showToast("Complete open actions before closing the case / Termine las acciones antes de cerrar el caso");
+    }
+    record.caseReview = { status, investigator: $("safetyCaseInvestigator").value.trim(), notes: $("safetyCaseNotes").value.trim() };
+    recordSafetyCaseEvent(record, `Investigation saved: ${status}`);
+  });
+  $("safetyCaseActionForm")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const record = findCase(event.currentTarget.dataset.caseId);
+    const title = $("safetyCaseActionTitle").value.trim();
+    const owner = $("safetyCaseActionOwner").value.trim();
+    const dueDate = $("safetyCaseActionDue").value;
+    if (!record || !title || !owner || !dueDate) return;
+    if (safetyCaseStatus(record) === "Closed") return showToast("Reopen the case before adding actions / Reabra el caso antes de agregar acciones");
+    (record.caseActions ||= []).push({ id: crypto.randomUUID(), title, owner, dueDate, completedAt: "" });
+    recordSafetyCaseEvent(record, `Action added: ${title}`);
+  });
+  document.querySelectorAll("[data-toggle-safety-action]").forEach((button) => button.addEventListener("click", () => {
+    const record = findCase(button.dataset.caseId);
+    const action = record?.caseActions?.find((entry) => entry.id === button.dataset.toggleSafetyAction);
+    if (!action) return;
+    if (safetyCaseStatus(record) === "Closed") return showToast("Reopen the case before changing actions / Reabra el caso antes de cambiar acciones");
+    action.completedAt = action.completedAt ? "" : timestamp();
+    recordSafetyCaseEvent(record, `Action ${action.completedAt ? "completed" : "reopened"}: ${action.title}`);
+  }));
+}
+
 function editableAccidentReport(id) {
   if (!id || !canManageSafetyForms()) return null;
   return state.safetyForms.find((form) => form.id === id && form.area === state.selectedArea && form.type === "Accident Report") || null;
@@ -10448,6 +10732,7 @@ function bindFoundationProgressEvents() {
 
 function bindTabEvents() {
   bindFoundationProgressEvents();
+  bindSafetyCaseEvents();
   document.querySelectorAll("[data-print]").forEach((button) => button.addEventListener("click", () => window.print()));
   document.querySelectorAll("[data-date-shift]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -10462,8 +10747,8 @@ function bindTabEvents() {
     button.addEventListener("click", () => toggleBundlePanel(button.dataset.toggleBundlePanel));
   });
 
-  const sheet = currentSheet();
-  const editable = canEditSheet(sheet);
+  const sheet = state.activeTab === "timesheet" ? currentSheet() : null;
+  const editable = Boolean(sheet && canEditSheet(sheet));
 
   ["bundleJobName", "bundleCustomer", "bundleJobNumber", "bundleDetailer", "bundlePackageType", "bundleSource", "bundleMaxBundleWeight", "bundleMaxBundleLength", "bundleTagRule", "bundleScanCodeSearch", "bundleMaxWeight"].forEach((id) => {
     if ($(id)) $(id).addEventListener("change", updateBundlePlannerSettings);
@@ -10569,8 +10854,8 @@ function bindTabEvents() {
     $("sheetGroup").addEventListener("change", (event) => {
       if (!editable) return;
       if (area().mode === "crew") return;
-      sheet.group = event.target.value;
-      setSheetForeman(sheet, sheet.foreman);
+      if (!groupOptions().includes(event.target.value)) return;
+      state.selectedTimesheetShift = event.target.value;
       saveState();
       render();
     });
@@ -11445,6 +11730,7 @@ function submitProduction() {
 }
 
 function exportPayrollCsv() {
+  if (!canUseTimesheets()) return;
   const sheets = state.activeTab === "deliverables" ? deliverableSheets() : [currentSheet()];
   const range = state.activeTab === "deliverables" ? deliverableDateRange() : weekRangeDates(state.selectedWeek);
   const headers = ["Area", "Period starting", "Period ending", "Employee", "Normal crew", "Worked crew(s)", "Foreman(s)", "Job(s)", "Role(s)", "Regular hours", "PTO", "Sick", "Total paid hours", "Hourly rate", "Gross wages", "Per diem", "Reimbursement", "Reimbursement note", "Total payable estimate", "Notes"];
@@ -11763,7 +12049,8 @@ function renameSelectedForeman() {
     });
     if (wasForeman) {
       delete state.sheets[key];
-      state.sheets[sheetKey(sheet.week, sheet.area, newName)] = sheet;
+      const newKey = sheetKey(sheet.week, sheet.area, newName);
+      state.sheets[key.split(":").length > 3 ? `${newKey}:${sheet.group}` : newKey] = sheet;
     }
   });
 
@@ -12484,7 +12771,8 @@ function bindAccidentReportEdit() {
       if (!report) return;
       if (currentAccidentReportEdit() && !confirm("Discard unsaved edits? / Desechar cambios sin guardar?")) return;
       accidentReportEdit = { id: report.id, company: state.companyCode, user: state.auth?.uid };
-      render();
+      if (state.activeTab === "safetyCases") changeTab("safety");
+      else render();
       $("safetyLocation")?.focus();
     });
   });
@@ -13596,15 +13884,23 @@ function deleteJob(jobId) {
 }
 
 function duplicateWeek() {
+  if (!canUseTimesheets()) return;
   const nextStart = addDays(selectedWeekStart(), 7);
   const weekStart = dateInputValue(prompt("Duplicate to week starting:", nextStart), "");
   if (!weekStart) return;
   const week = addDays(weekStart, 4);
   const copy = structuredClone(currentSheet());
+  let key = sheetKey(week, state.selectedArea, copy.foreman);
+  if (area().mode === "shift") key = shopTimesheetKey(key, copy.group, state.sheets[key]);
+  if (state.sheets[key]?.status !== "Draft" && state.sheets[key]) return showToast("The destination week is already submitted or approved");
+  if (state.sheets[key]?.rows.some(rowHasEnteredData)) return showToast("The destination week already contains hours or notes");
   copy.week = week;
   copy.weekStart = weekStart;
   copy.status = "Draft";
-  state.sheets[sheetKey(week, state.selectedArea, copy.foreman)] = copy;
+  copy.submittedBy = "";
+  copy.submittedAt = "";
+  setLastEdited(copy, "Timesheet duplicated");
+  state.sheets[key] = copy;
   if (!state.weeks.includes(week)) state.weeks.push(week);
   state.weeks.sort();
   state.selectedWeek = week;
