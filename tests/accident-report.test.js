@@ -20,7 +20,7 @@ function renderReport(record, summaryOnly = false) {
   });
   vm.runInContext(section("const accidentBodyPartCatalog", "const qcMachineTypes") +
     section("function accidentBodyPartLabel", "function renderAccidentBodySelector") +
-    section("function printAccidentReport", "function findJobDocument") +
+    section("function accidentSummaryFields", "function findJobDocument") +
     "\nprintAccidentReport(record, { summaryOnly })", context);
   return html;
 }
@@ -70,6 +70,24 @@ test("both hand diagrams offer individual fingers and nail areas", () => {
       assert.match(data.labels[side + digit + "Tip"][0], /nail area/);
     }
   }
+});
+
+test("email drafts contain only summary facts in editable plain text", () => {
+  const record = { date: "2026-12-09", location: "Private location", notes: "Investigation notes",
+    files: [{ name: "evidence.png" }],
+    accident: { employee: "Worker", department: "Skids", treatment: "First aid",
+      yesNo: { continuedWork: "Yes", fatality: "No" }, bodyPartSelections: ["rightIndexTip"],
+      whatHappened: "First line\nSecond <line>", witnesses: "Witness name", cause: "Investigated cause" } };
+  const { subject, body } = vm.runInNewContext(section("const accidentBodyPartCatalog", "const qcMachineTypes") +
+    section("function accidentBodyPartLabel", "function renderAccidentBodySelector") +
+    section("function accidentSummaryFields", "function openAccidentEmailDraft") +
+    "\naccidentEmailDraft(record)", { record });
+  assert.equal(subject, "Accident summary | Skids | 2026-12-09");
+  assert.match(body, /Name: Worker\nDate \/ Time: 2026-12-09\nDepartment: Skids/);
+  assert.match(body, /Treatment \/ doctor \/ hospital: First aid\nEmployee able to continue work: Yes/);
+  assert.match(body, /nail area/);
+  assert.match(body, /What happened: First line\nSecond <line>/);
+  assert.doesNotMatch(body, /Private location|Investigation notes|evidence.png|Witness name|Investigated cause|Fatality/);
 });
 
 test("editing a submitted report preserves its status, identity, and existing evidence", async () => {

@@ -8795,6 +8795,7 @@ function renderSafetyForms() {
       <div class="document-grid section-gap">
         ${forms.length ? forms.map(safetyFormCard).join("") : `<div class="empty-state">No safety records for this department yet.<span class="es">Todavia no hay registros de seguridad en este departamento.</span></div>`}
       </div>
+      <dialog id="accidentEmailDialog" class="accident-email-dialog" aria-labelledby="accidentEmailHeading"></dialog>
     </section>
   `;
 }
@@ -8916,6 +8917,7 @@ function safetyFormCard(form) {
       <div class="document-actions">
         ${form.type === "Accident Report" && canManageSafetyForms() ? `<button class="secondary-action table-action" data-edit-accident="${escapeHtml(form.id)}" type="button">${t("Edit report", "Editar reporte")}</button>` : ""}
         ${form.type === "Accident Report" ? `<button class="secondary-action table-action" data-print-accident-summary="${escapeHtml(form.id)}" type="button">${t("Management Summary", "Resumen para gerencia")}</button>` : ""}
+        ${form.type === "Accident Report" ? `<button class="secondary-action table-action" data-accident-email="${escapeHtml(form.id)}" type="button">${t("Email Summary", "Resumen por correo")}</button>` : ""}
         <button class="primary-action table-action" data-print-safety="${form.id}" type="button">Print<span class="es">Imprimir</span></button>
       </div>
       ${files.length ? `<div class="attachment-list">${files.map((file) => attachmentRow("safety", form.id, file)).join("")}</div>` : ""}
@@ -10704,6 +10706,9 @@ function bindTabEvents() {
   });
   document.querySelectorAll("[data-print-accident-summary]").forEach((button) => {
     button.addEventListener("click", () => printSafetyRecord(button.dataset.printAccidentSummary, { summaryOnly: true }));
+  });
+  document.querySelectorAll("[data-accident-email]").forEach((button) => {
+    button.addEventListener("click", () => openAccidentEmailDraft(button.dataset.accidentEmail));
   });
   if ($("saveEmployeeIncident")) $("saveEmployeeIncident").addEventListener("click", saveEmployeeIncident);
   document.querySelectorAll("[data-incident-status]").forEach((select) => {
@@ -13051,6 +13056,69 @@ function printSafetyRecord(recordId, { summaryOnly = false } = {}) {
   win.document.close();
 }
 
+function accidentSummaryFields(record) {
+  const accident = record.accident || {};
+  const bodyParts = [...new Set(accident.bodyPartSelections || [])]
+    .map((key) => accidentBodyPartLabel(key).join(" / "));
+  return [
+    ["Name", accident.employee],
+    ["Date / Time", [record.date, accident.time].filter(Boolean).join(" ")],
+    ["Department", accident.department],
+    ["Treatment / doctor / hospital", accident.treatment],
+    ["Employee able to continue work", accident.yesNo?.continuedWork],
+    ["Affected body part(s) / Partes del cuerpo afectadas", [...bodyParts, accident.bodyParts].filter(Boolean).join("; ")],
+    ["What happened", accident.whatHappened]
+  ].map(([label, value]) => [label, String(value ?? "").trim() || "Not recorded"]);
+}
+
+function accidentEmailDraft(record) {
+  const subject = ["Accident summary", record.accident?.department, record.date]
+    .filter(Boolean).join(" | ").replace(/\s+/g, " ").trim();
+  const body = "Hello,\n\nHere is the accident summary:\n\n" +
+    accidentSummaryFields(record).map(([label, value]) => `${label}: ${value}`).join("\n");
+  return { subject, body };
+}
+
+function openAccidentEmailDraft(recordId) {
+  const dialog = $("accidentEmailDialog");
+  const record = state.safetyForms.find((entry) => entry.id === recordId &&
+    entry.area === state.selectedArea && entry.type === "Accident Report");
+  if (!dialog || dialog.open || !record) return;
+  const draft = accidentEmailDraft(record);
+  dialog.innerHTML = `
+    <h3 id="accidentEmailHeading">${t("Accident email draft", "Borrador de correo del accidente")}</h3>
+    <label>${t("Subject", "Asunto")}<input id="accidentEmailSubject" type="text" /></label>
+    <label>${t("Message", "Mensaje")}<textarea id="accidentEmailBody" rows="12"></textarea></label>
+    <div class="action-row section-gap">
+      <button id="copyAccidentSubject" class="secondary-action" type="button">${t("Copy subject", "Copiar asunto")}</button>
+      <button id="copyAccidentBody" class="primary-action" type="button">${t("Copy message", "Copiar mensaje")}</button>
+      <button id="closeAccidentEmail" class="secondary-action" type="button">${t("Close", "Cerrar")}</button>
+    </div>
+    <p id="accidentEmailStatus" class="sub" role="status"></p>`;
+  const subject = $("accidentEmailSubject");
+  const body = $("accidentEmailBody");
+  const status = $("accidentEmailStatus");
+  subject.value = draft.subject;
+  body.value = draft.body;
+  const copyField = async (field, confirmation) => {
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = confirmation;
+    } catch {
+      field.focus();
+      field.select();
+      status.textContent = "Text selected. Copy it manually. / Texto seleccionado. Copielo manualmente.";
+    }
+  };
+  $("copyAccidentSubject").addEventListener("click", () => copyField(subject, "Subject copied. / Asunto copiado."));
+  $("copyAccidentBody").addEventListener("click", () => copyField(body, "Message copied. / Mensaje copiado."));
+  $("closeAccidentEmail").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => {
+    if (!dialog.open) dialog.replaceChildren();
+  }, { once: true });
+  dialog.showModal();
+}
+
 function printAccidentReport(record, { summaryOnly = false } = {}) {
   const accident = record.accident || {};
   const win = window.open("", "_blank");
@@ -13074,8 +13142,6 @@ function printAccidentReport(record, { summaryOnly = false } = {}) {
     return match ? `${match[0]} / ${match[1]}` : type;
   });
   const selected = new Set(accident.bodyPartSelections || []);
-  const selectedBodyParts = [...selected].map((key) => accidentBodyPartLabel(key).join(" / "));
-  const bodyDetails = [...selectedBodyParts, accident.bodyParts].filter(Boolean).join("; ");
   const diagrams = summaryOnly || !selected.size ? [] : accidentBodyDiagramViews.flatMap((view) => {
     const markers = view.regions.filter(([key]) => selected.has(key));
     if (!markers.length) return [];
@@ -13089,14 +13155,8 @@ function printAccidentReport(record, { summaryOnly = false } = {}) {
     </figure>`;
   });
   const title = summaryOnly ? "Accident Management Summary" : "Accident Report";
-  const summaryRows = [
-    ["Name", accident.employee],
-    ["Date / Time", [record.date, accident.time].filter(Boolean).join(" ")],
-    ["Department", accident.department],
-    ["Treatment / doctor / hospital", accident.treatment],
-    ["Employee able to continue work", accident.yesNo?.continuedWork],
-    ["Affected body part(s) / Partes del cuerpo afectadas", bodyDetails]
-  ];
+  const summaryFields = accidentSummaryFields(record);
+  const [narrativeLabel, narrativeValue] = summaryFields.pop();
   win.document.write(`
     <!doctype html>
     <html>
@@ -13146,9 +13206,9 @@ function printAccidentReport(record, { summaryOnly = false } = {}) {
         </header>
         ${summaryOnly ? "" : "<h2>Management Summary / Resumen para gerencia</h2>"}
         <div class="grid">
-          ${summaryRows.map(([label, value]) => `<div class="box"><strong>${label}</strong><br>${escapeHtml(value || "Not recorded")}</div>`).join("")}
+          ${summaryFields.map(([label, value]) => `<div class="box"><strong>${label}</strong><br>${escapeHtml(value)}</div>`).join("")}
         </div>
-        <dl><div class="line-box"><dt>What happened</dt><dd>${escapeHtml(accident.whatHappened || "Not recorded")}</dd></div></dl>
+        <dl><div class="line-box"><dt>${narrativeLabel}</dt><dd>${escapeHtml(narrativeValue)}</dd></div></dl>
         ${summaryOnly ? "" : `
         <h2 class="investigation-heading">Investigation Details / Detalles de la investigacion</h2>
         <div class="grid">

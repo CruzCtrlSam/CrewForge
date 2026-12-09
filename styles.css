@@ -1431,7 +1431,8 @@ textarea {
   gap: 14px;
 }
 
-.prior-signature-dialog {
+.prior-signature-dialog,
+.accident-email-dialog {
   width: min(640px, calc(100% - 24px));
   max-height: calc(100dvh - 24px);
   padding: 16px;
@@ -1440,8 +1441,20 @@ textarea {
   overflow: auto;
 }
 
-.prior-signature-dialog::backdrop {
+.prior-signature-dialog::backdrop,
+.accident-email-dialog::backdrop {
   background: rgb(7 20 38 / 68%);
+}
+
+.accident-email-dialog label {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.accident-email-dialog textarea {
+  min-width: 0;
+  resize: vertical;
 }
 
 .prior-signature-image {
