@@ -601,6 +601,29 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+.safety-dashboard-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 20px;
+}
+
+.safety-dashboard-bars {
+  padding: 0;
+  list-style: none;
+}
+
+.safety-dashboard-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(50px, 1fr) 3ch;
+  align-items: center;
+  gap: 8px;
+  margin-block: 8px;
+}
+
+.safety-dashboard-bars meter {
+  width: 100%;
+}
+
 .nav-tab {
   border: 0;
   border-radius: 8px;

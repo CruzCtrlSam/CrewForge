@@ -86,3 +86,15 @@ test("timesheets omit the job and crew fields but still distinguish shop shifts"
   assert.match(shop, /id="sheetGroup"/);
   assert.doesNotMatch(shop, /id="sheetJob"|Cuadrilla/);
 });
+
+test("Valor dashboard aggregates across shops but excludes installation and other years", () => {
+  const context = vm.createContext({});
+  vm.runInContext(section("const safetyCaseTypes", "function renderValorSafetyDashboard"), context);
+  const departments = { rebarFab: { mode: "shift" }, solarPiles: { mode: "shift" },
+    skids: { mode: "shift" }, rebarInstall: { mode: "crew" }, customShop: { mode: "shift" } };
+  const records = Object.keys(departments).map((area) => ({ area, date: "2026-12-09", type: "Accident Report" }));
+  records.push({ area: "skids", date: "2025-12-09", type: "Accident Report" },
+    { area: "skids", date: "2026-12-09", type: "JHA" });
+  assert.deepEqual(context.valorSafetyDashboardCases(records, departments, "2026").map(({ area }) => area),
+    ["rebarFab", "solarPiles", "skids", "customShop"]);
+});

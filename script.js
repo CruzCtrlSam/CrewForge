@@ -8802,11 +8802,13 @@ const safetyCaseTypes = [
 ];
 const safetyCaseStatuses = ["Open", "Investigating", "Closed"];
 const safetyCasePages = [
+  ["dashboard", "Dashboard", "Panel"],
   ["cases", "Cases", "Casos"],
   ["actions", "Corrective Actions", "Acciones correctivas"]
 ];
 let safetyCasePage = "cases";
 let selectedSafetyCaseId = "";
+let safetyDashboardYear = "";
 
 function isSafetyCase(record) {
   return safetyCaseTypes.some(([type]) => record.type === type);
@@ -8825,27 +8827,70 @@ function safetyCaseActionOverdue(action, today) {
   return !action.completedAt && Boolean(action.dueDate && action.dueDate < today);
 }
 
+function valorSafetyDashboardCases(records, departments, year) {
+  return records.filter((record) => record.area !== "rebarInstall" &&
+    ["crew", "shift"].includes(departments[record.area]?.mode) &&
+    isSafetyCase(record) && String(record.date || "").startsWith(`${year}-`));
+}
+
+function renderValorSafetyDashboard(today) {
+  const currentYear = today.slice(0, 4);
+  const years = [...new Set([currentYear, ...state.safetyForms
+    .filter((record) => record.area !== "rebarInstall" && isSafetyCase(record))
+    .map((record) => String(record.date || "").slice(0, 4)).filter((year) => /^\d{4}$/.test(year))])].sort().reverse();
+  const year = years.includes(safetyDashboardYear) ? safetyDashboardYear : currentYear;
+  const cases = valorSafetyDashboardCases(state.safetyForms, areas, year);
+  const actions = cases.flatMap((record) => record.caseActions || []);
+  const departments = Object.entries(areas).filter(([id, department]) =>
+    id !== "rebarInstall" && ["crew", "shift"].includes(department.mode) &&
+    (!department.archived || cases.some((record) => record.area === id)));
+  const chart = (label, rows) => {
+    const max = Math.max(1, ...rows.map(([, count]) => count));
+    return `<section><h3>${label}</h3><ul class="safety-dashboard-bars">${rows.map(([name, count]) =>
+      `<li><span>${name}</span><meter min="0" max="${max}" value="${count}" aria-label="${name}"></meter><strong>${count}</strong></li>`).join("")}</ul></section>`;
+  };
+  return `<div class="section-gap">
+    <div class="split">
+      <h3>${t("Valor shops (excludes Installation)", "Talleres Valor (sin Instalacion)")}</h3>
+      <label>${t("Year", "Ano")}<select id="safetyDashboardYear">${setOptions(years, year)}</select></label>
+    </div>
+    <div class="metric-grid section-gap">
+      <article class="metric"><span>${t("Reported incidents", "Incidentes reportados")}</span><strong>${cases.length}</strong></article>
+      <article class="metric"><span>${t("Open cases", "Casos abiertos")}</span><strong>${cases.filter((record) => safetyCaseStatus(record) !== "Closed").length}</strong></article>
+      <article class="metric"><span>${t("Overdue actions", "Acciones vencidas")}</span><strong>${actions.filter((action) => safetyCaseActionOverdue(action, today)).length}</strong></article>
+    </div>
+    <div class="safety-dashboard-charts section-gap">
+      ${chart(t("Incidents by department", "Incidentes por departamento"), departments.map(([id, department]) =>
+        [escapeHtml(department.label), cases.filter((record) => record.area === id).length]))}
+      ${chart(t("Incidents by type", "Incidentes por tipo"), safetyCaseTypes.map(([type, en]) =>
+        [en, cases.filter((record) => record.type === type).length]))}
+    </div>
+  </div>`;
+}
+
 function renderSafetyCases() {
   if (!canManageSafetyCases()) return "";
   const cases = safetyCasesForArea();
   const today = localDateInputValue();
   const actions = cases.flatMap((record) => (record.caseActions || []).map((action) => ({ record, action })));
   const selected = cases.find((record) => record.id === selectedSafetyCaseId);
+  const pages = safetyCasePages.filter(([id]) => id !== "dashboard" || state.companyCode === "VALOR");
+  const page = pages.some(([id]) => id === safetyCasePage) ? safetyCasePage : "cases";
   return `
     <section class="panel">
       <div class="split">
         <h2>${t("Incident Management", "Gestion de incidentes")}</h2>
         <button class="primary-action" id="reportSafetyCase" type="button">${t("Report Incident", "Reportar incidente")}</button>
       </div>
-      <div class="metric-grid section-gap">
+      ${page === "dashboard" ? "" : `<div class="metric-grid section-gap">
         <article class="metric"><span>${t("Open", "Abiertos")}</span><strong>${cases.filter((record) => safetyCaseStatus(record) === "Open").length}</strong></article>
         <article class="metric"><span>${t("Investigating", "En investigacion")}</span><strong>${cases.filter((record) => safetyCaseStatus(record) === "Investigating").length}</strong></article>
         <article class="metric"><span>${t("Overdue actions", "Acciones vencidas")}</span><strong>${actions.filter(({ action }) => safetyCaseActionOverdue(action, today)).length}</strong></article>
-      </div>
+      </div>`}
       <div class="training-tabs section-gap" aria-label="Incident Management / Gestion de incidentes">
-        ${safetyCasePages.map(([id, en, es]) => `<button type="button" class="training-tab ${safetyCasePage === id ? "active" : ""}" aria-pressed="${safetyCasePage === id}" data-safety-case-page="${id}">${t(en, es)}</button>`).join("")}
+        ${pages.map(([id, en, es]) => `<button type="button" class="training-tab ${page === id ? "active" : ""}" aria-pressed="${page === id}" data-safety-case-page="${id}">${t(en, es)}</button>`).join("")}
       </div>
-      ${safetyCasePage === "actions" ? renderSafetyCaseActions(actions, today) : `
+      ${page === "dashboard" ? renderValorSafetyDashboard(today) : page === "actions" ? renderSafetyCaseActions(actions, today) : `
         <div class="document-grid section-gap">
           ${cases.map((record) => `
             <article class="document-card">
@@ -8933,6 +8978,11 @@ function recordSafetyCaseEvent(record, label) {
 function bindSafetyCaseEvents() {
   const intake = $("safetyCaseIntake");
   if (!intake || !canManageSafetyCases()) return;
+  $("safetyDashboardYear")?.addEventListener("change", (event) => {
+    safetyDashboardYear = event.target.value;
+    render();
+    $("safetyDashboardYear")?.focus();
+  });
   const findCase = (id) => safetyCasesForArea().find((entry) => entry.id === id);
   $("reportSafetyCase").addEventListener("click", () => intake.showModal());
   $("cancelSafetyCaseIntake").addEventListener("click", () => intake.close());
