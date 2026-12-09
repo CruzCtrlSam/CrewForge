@@ -72,22 +72,26 @@ test("both hand diagrams offer individual fingers and nail areas", () => {
   }
 });
 
-test("email drafts contain only summary facts in editable plain text", () => {
+test("email drafts present only summary facts in paragraphs", () => {
   const record = { date: "2026-12-09", location: "Private location", notes: "Investigation notes",
     files: [{ name: "evidence.png" }],
     accident: { employee: "Worker", department: "Skids", treatment: "First aid",
       yesNo: { continuedWork: "Yes", fatality: "No" }, bodyPartSelections: ["rightIndexTip"],
       whatHappened: "First line\nSecond <line>", witnesses: "Witness name", cause: "Investigated cause" } };
-  const { subject, body } = vm.runInNewContext(section("const accidentBodyPartCatalog", "const qcMachineTypes") +
+  const draft = vm.runInNewContext(section("const accidentBodyPartCatalog", "const qcMachineTypes") +
     section("function accidentBodyPartLabel", "function renderAccidentBodySelector") +
     section("function accidentSummaryFields", "function openAccidentEmailDraft") +
-    "\naccidentEmailDraft(record)", { record });
+    "\naccidentEmailDraft");
+  const { subject, body } = draft(record);
   assert.equal(subject, "Accident summary | Skids | 2026-12-09");
-  assert.match(body, /Name: Worker\nDate \/ Time: 2026-12-09\nDepartment: Skids/);
-  assert.match(body, /Treatment \/ doctor \/ hospital: First aid\nEmployee able to continue work: Yes/);
+  assert.match(body, /2026-12-09\. The report identifies the employee as Worker\. The department was recorded as Skids\./);
+  assert.match(body, /treatment as First aid\. The employee was able to continue working\./);
   assert.match(body, /nail area/);
-  assert.match(body, /What happened: First line\nSecond <line>/);
+  assert.match(body, /\n\nThe report describes what happened as follows: "First line\nSecond <line>"/);
   assert.doesNotMatch(body, /Private location|Investigation notes|evidence.png|Witness name|Investigated cause|Fatality/);
+  assert.match(draft({}).body, /does not say whether the employee could continue working/);
+  assert.match(draft({ accident: { yesNo: { continuedWork: "No" } } }).body, /was not able to continue working/);
+  assert.match(draft({ accident: { yesNo: { continuedWork: "N/A" } } }).body, /was marked not applicable/);
 });
 
 test("editing a submitted report preserves its status, identity, and existing evidence", async () => {

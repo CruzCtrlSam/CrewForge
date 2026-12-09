@@ -13074,8 +13074,28 @@ function accidentSummaryFields(record) {
 function accidentEmailDraft(record) {
   const subject = ["Accident summary", record.accident?.department, record.date]
     .filter(Boolean).join(" | ").replace(/\s+/g, " ").trim();
-  const body = "Hello,\n\nHere is the accident summary:\n\n" +
-    accidentSummaryFields(record).map(([label, value]) => `${label}: ${value}`).join("\n");
+  const [employee, date, department, treatment, continuedWork, bodyParts, narrative] =
+    accidentSummaryFields(record).map(([, value]) => value);
+  const incident = [
+    date === "Not recorded" ? "An accident was reported, but the date was not recorded." : `An accident was reported for ${date}.`,
+    employee === "Not recorded" ? "The employee's name was not recorded." : `The report identifies the employee as ${employee}.`,
+    department === "Not recorded" ? "The department was not recorded." : `The department was recorded as ${department}.`
+  ].join(" ");
+  const workStatus = {
+    yes: "The employee was able to continue working.",
+    no: "The employee was not able to continue working.",
+    "n/a": "Whether the employee could continue working was marked not applicable.",
+    "not recorded": "The report does not say whether the employee could continue working."
+  };
+  const outcome = [
+    treatment === "Not recorded" ? "Treatment was not recorded." : `The report lists the treatment as ${treatment}.`,
+    Object.hasOwn(workStatus, continuedWork.toLowerCase()) ? workStatus[continuedWork.toLowerCase()] :
+      `The report records the employee's ability to continue working as "${continuedWork}".`,
+    bodyParts === "Not recorded" ? "No affected body parts were recorded." : `The report lists the affected areas as ${bodyParts}.`
+  ].join(" ");
+  const description = narrative === "Not recorded" ? "The report does not include a description of what happened." :
+    `The report describes what happened as follows: "${narrative}"`;
+  const body = ["Hello,", incident, description, outcome].join("\n\n");
   return { subject, body };
 }
 
