@@ -8915,6 +8915,7 @@ function safetyFormCard(form) {
       </div>
       <div class="document-actions">
         ${form.type === "Accident Report" && canManageSafetyForms() ? `<button class="secondary-action table-action" data-edit-accident="${escapeHtml(form.id)}" type="button">${t("Edit report", "Editar reporte")}</button>` : ""}
+        ${form.type === "Accident Report" ? `<button class="secondary-action table-action" data-print-accident-summary="${escapeHtml(form.id)}" type="button">${t("Management Summary", "Resumen para gerencia")}</button>` : ""}
         <button class="primary-action table-action" data-print-safety="${form.id}" type="button">Print<span class="es">Imprimir</span></button>
       </div>
       ${files.length ? `<div class="attachment-list">${files.map((file) => attachmentRow("safety", form.id, file)).join("")}</div>` : ""}
@@ -10700,6 +10701,9 @@ function bindTabEvents() {
   });
   document.querySelectorAll("[data-print-safety]").forEach((button) => {
     button.addEventListener("click", () => printSafetyRecord(button.dataset.printSafety));
+  });
+  document.querySelectorAll("[data-print-accident-summary]").forEach((button) => {
+    button.addEventListener("click", () => printSafetyRecord(button.dataset.printAccidentSummary, { summaryOnly: true }));
   });
   if ($("saveEmployeeIncident")) $("saveEmployeeIncident").addEventListener("click", saveEmployeeIncident);
   document.querySelectorAll("[data-incident-status]").forEach((select) => {
@@ -13008,10 +13012,11 @@ function deleteRecordFile(collectionName, recordId, fileId) {
   showToast("Attachment deleted");
 }
 
-function printSafetyRecord(recordId) {
+function printSafetyRecord(recordId, { summaryOnly = false } = {}) {
   const record = state.safetyForms.find((entry) => entry.id === recordId);
   if (!record) return;
-  if (record.type === "Accident Report") return printAccidentReport(record);
+  if (record.type === "Accident Report") return printAccidentReport(record, { summaryOnly });
+  if (summaryOnly) return;
   const win = window.open("", "_blank");
   if (!win) return showToast("Allow popups to print this record");
   const files = record.files?.map((file) => `<li>${escapeHtml(file.name)} · ${fileSize(file.size)}</li>`).join("") || "<li>No attachments</li>";
@@ -13046,7 +13051,7 @@ function printSafetyRecord(recordId) {
   win.document.close();
 }
 
-function printAccidentReport(record) {
+function printAccidentReport(record, { summaryOnly = false } = {}) {
   const accident = record.accident || {};
   const win = window.open("", "_blank");
   if (!win) return showToast("Allow popups to print this accident report");
@@ -13054,11 +13059,10 @@ function printAccidentReport(record) {
   const companyLogoUrl = new URL(companyBrand.logo, window.location.href).href;
   const files = record.files?.map((file) => `<li>${escapeHtml(file.name)} &middot; ${fileSize(file.size)}</li>`).join("");
   const location = record.location || accident.location || jobName(record.jobId);
-  const ynRows = accidentYesNoFields.map(([key, en, es]) => `
+  const ynRows = accidentYesNoFields.filter(([key]) => key !== "continuedWork").map(([key, en, es]) => `
     <div class="response"><dt>${escapeHtml(en)}<small lang="es">${escapeHtml(es)}</small></dt><dd>${escapeHtml(accident.yesNo?.[key] || "N/A")}</dd></div>
   `).join("");
   const details = [
-    ["What happened", accident.whatHappened],
     ["What directly caused the accident", accident.cause],
     ["Other people injured / involved", accident.otherPeople],
     ["Witnesses", accident.witnesses],
@@ -13069,12 +13073,35 @@ function printAccidentReport(record) {
     const match = accidentInjuryTypes.find(([en]) => en === type);
     return match ? `${match[0]} / ${match[1]}` : type;
   });
-  const selectedBodyParts = (accident.bodyPartSelections || []).map((key) => accidentBodyPartLabel(key).join(" / "));
+  const selected = new Set(accident.bodyPartSelections || []);
+  const selectedBodyParts = [...selected].map((key) => accidentBodyPartLabel(key).join(" / "));
+  const bodyDetails = [...selectedBodyParts, accident.bodyParts].filter(Boolean).join("; ");
+  const diagrams = summaryOnly || !selected.size ? [] : accidentBodyDiagramViews.flatMap((view) => {
+    const markers = view.regions.filter(([key]) => selected.has(key));
+    if (!markers.length) return [];
+    const imageUrl = new URL(view.image, window.location.href).href;
+    return `<figure>
+      <figcaption>${escapeHtml(view.label)} / ${escapeHtml(view.labelEs)}</figcaption>
+      <div class="injury-diagram">
+        <img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(markers.map(([key]) => accidentBodyPartLabel(key)[0]).join(", "))}" />
+        ${markers.map(([, x, y]) => `<span class="injury-marker" style="left:${x}%;top:${y}%"></span>`).join("")}
+      </div>
+    </figure>`;
+  });
+  const title = summaryOnly ? "Accident Management Summary" : "Accident Report";
+  const summaryRows = [
+    ["Name", accident.employee],
+    ["Date / Time", [record.date, accident.time].filter(Boolean).join(" ")],
+    ["Department", accident.department],
+    ["Treatment / doctor / hospital", accident.treatment],
+    ["Employee able to continue work", accident.yesNo?.continuedWork],
+    ["Affected body part(s) / Partes del cuerpo afectadas", bodyDetails]
+  ];
   win.document.write(`
     <!doctype html>
     <html>
       <head>
-        <title>Accident Report - ${escapeHtml(accident.employee || location)}</title>
+        <title>${title} - ${escapeHtml(accident.employee || (summaryOnly ? record.date || "" : location))}</title>
         <style>
           @page { size: letter portrait; margin: 0.45in; }
           body { font: 10pt/1.3 Arial, sans-serif; margin: 24px; color: #0b1828; overflow-wrap: anywhere; }
@@ -13083,7 +13110,8 @@ function printAccidentReport(record) {
           .company-name { margin: 0 0 3px; font-size: 9pt; font-weight: 700; text-transform: uppercase; }
           .company-logo { display: block; width: 138px; max-width: 30%; max-height: 54px; object-fit: contain; object-position: right top; }
           h1 { margin: 0; font-size: 18pt; }
-          h2 { margin: 10px 0 4px; font-size: 11pt; break-after: avoid; }
+          h2, h3 { margin: 8px 0 4px; font-size: 11pt; break-after: avoid; }
+          h3 { font-size: 10pt; }
           p, dl, dd, ul { margin: 0; }
           ul { padding-left: 20px; }
           .grid, .responses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 6px; }
@@ -13096,6 +13124,15 @@ function printAccidentReport(record) {
           .line-box dt { break-after: avoid; }
           .record-footer { margin-top: 8px; break-inside: avoid; }
           .muted { color: #53606a; font-weight: 700; }
+          .investigation-heading { border-top: 2px solid #0b1828; padding-top: 6px; }
+          .investigation-overview.single-diagram { display: grid; grid-template-columns: minmax(0, 1fr) 1.5in; gap: 10px; }
+          .injury-diagrams { display: flex; flex-wrap: wrap; gap: 6px; break-inside: avoid; }
+          .injury-diagrams figure { margin: 0; width: 1.25in; text-align: center; }
+          .injury-diagrams figcaption { font-size: 8pt; font-weight: 700; }
+          .injury-diagram { position: relative; }
+          .injury-diagram img { display: block; width: 100%; height: auto; }
+          .injury-marker { position: absolute; width: 6pt; height: 6pt; border: 1.5pt solid #b42318; border-radius: 50%; transform: translate(-50%, -50%); }
+          @media screen and (max-width: 600px) { .investigation-overview.single-diagram { display: block; } }
           @media print { body { margin: 0; } }
         </style>
       </head>
@@ -13103,30 +13140,35 @@ function printAccidentReport(record) {
         <header>
           <div class="report-heading">
             <p class="company-name">${escapeHtml(companyBrand.name)}</p>
-            <h1>Injury / Accident Report</h1>
-            <p class="muted">${escapeHtml(location)} · ${escapeHtml(record.date)} · ${escapeHtml(accident.status || "Draft")}</p>
+            <h1>${title}</h1>
           </div>
           <img class="company-logo" src="${escapeHtml(companyLogoUrl)}" alt="${escapeHtml(companyBrand.name)} logo" />
         </header>
-        <h2>Worker Information</h2>
+        ${summaryOnly ? "" : "<h2>Management Summary / Resumen para gerencia</h2>"}
         <div class="grid">
-          <div class="box"><strong>Name</strong><br>${escapeHtml(accident.employee || "")}</div>
-          <div class="box"><strong>Sex</strong><br>${escapeHtml(accident.sex || "")}</div>
-          <div class="box"><strong>Date / Time</strong><br>${escapeHtml(record.date)} ${escapeHtml(accident.time || "")}</div>
-          <div class="box"><strong>Department</strong><br>${escapeHtml(accident.department || "")}</div>
-          <div class="box"><strong>Location</strong><br>${escapeHtml(accident.location || location)}</div>
-          <div class="box"><strong>Treatment / doctor / hospital</strong><br>${escapeHtml(accident.treatment || "")}</div>
+          ${summaryRows.map(([label, value]) => `<div class="box"><strong>${label}</strong><br>${escapeHtml(value || "Not recorded")}</div>`).join("")}
         </div>
-        <h2>Incident Checks</h2>
-        <dl class="responses">${ynRows}</dl>
-        <h2>Injury Information</h2>
-        <div class="box"><strong>Type of injury / illness</strong><br>${injuryTypes.map(escapeHtml).join(", ") || "None selected"}</div>
-        <div class="box"><strong>Affected body part(s) / Partes del cuerpo afectadas</strong><br>${selectedBodyParts.map(escapeHtml).join(", ") || "None selected / Ninguna seleccionada"}</div>
-        ${accident.bodyParts ? `<div class="box"><strong>Other body-part details / Otros detalles</strong><br>${escapeHtml(accident.bodyParts)}</div>` : ""}
-        ${details.length ? `<h2>Incident Details</h2><dl>${details.map(([label, value]) => `
+        <dl><div class="line-box"><dt>What happened</dt><dd>${escapeHtml(accident.whatHappened || "Not recorded")}</dd></div></dl>
+        ${summaryOnly ? "" : `
+        <h2 class="investigation-heading">Investigation Details / Detalles de la investigacion</h2>
+        <div class="grid">
+          <div class="box"><strong>Sex</strong><br>${escapeHtml(accident.sex || "")}</div>
+          <div class="box"><strong>Location</strong><br>${escapeHtml(accident.location || location)}</div>
+        </div>
+        <div class="investigation-overview${diagrams.length === 1 ? " single-diagram" : ""}">
+          <div>
+            <h3>Incident Checks</h3>
+            <dl class="responses">${ynRows}</dl>
+            <h3>Injury Information</h3>
+            <div class="box"><strong>Type of injury / illness</strong><br>${injuryTypes.map(escapeHtml).join(", ") || "None selected"}</div>
+          </div>
+          ${diagrams.length ? `<div><h3>Injury Diagram / Diagrama de lesiones</h3><div class="injury-diagrams">${diagrams.join("")}</div></div>` : ""}
+        </div>
+        ${details.length ? `<h3>Incident Details</h3><dl>${details.map(([label, value]) => `
           <div class="line-box"><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>` : ""}
-        ${files ? `<h2>Attachments</h2><ul>${files}</ul>` : ""}
+        ${files ? `<h3>Attachments</h3><ul>${files}</ul>` : ""}
         <p class="muted record-footer">Created by ${escapeHtml(record.createdBy || "")} on ${escapeHtml(record.createdAt || "")}</p>
+        `}
         <script>window.onload = () => window.print();<\/script>
       </body>
     </html>

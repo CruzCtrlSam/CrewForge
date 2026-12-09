@@ -6,25 +6,56 @@ const vm = require("node:vm");
 const app = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 
-test("accident printing uses compact rows and preserves narrative text", () => {
+function renderReport(record, summaryOnly = false) {
   let html = "";
-  const record = { date: "2026-12-08", location: "Shop", notes: "", files: [],
-    accident: { employee: "Worker", whatHappened: "First line\nSecond <line>", witnesses: "None" } };
   const context = vm.createContext({
-    record, URL,
+    record, summaryOnly, URL,
     window: { location: { href: "https://crewforgeapp.com/" }, open: () => ({
       document: { write(value) { html = value; }, close() {} }
     }) },
     currentCompanyPrintBrand: () => ({ name: "Valor Steel", logo: "./assets/valor-steel-logo.png" }),
-    accidentYesNoFields: [["called", "911 called", "Se llamo al 911"]],
+    accidentYesNoFields: [["called", "911 called", "Se llamo al 911"], ["continuedWork", "Employee able to continue work", "Empleado pudo seguir trabajando"]],
+    fileSize: () => "1 KB",
     escapeHtml: (value) => String(value).replace(/</g, "&lt;").replace(/>/g, "&gt;")
   });
-  vm.runInContext(section("function printAccidentReport", "function findJobDocument") + "\nprintAccidentReport(record)", context);
+  vm.runInContext(section("const accidentBodyPartCatalog", "const qcMachineTypes") +
+    section("function accidentBodyPartLabel", "function renderAccidentBodySelector") +
+    section("function printAccidentReport", "function findJobDocument") +
+    "\nprintAccidentReport(record, { summaryOnly })", context);
+  return html;
+}
+
+test("accident printing uses compact rows and preserves narrative text", () => {
+  const html = renderReport({ date: "2026-12-08", location: "Shop", notes: "", files: [],
+    accident: { employee: "Worker", whatHappened: "First line\nSecond <line>", witnesses: "None" } });
   assert.match(html, /@page\s*\{ size: letter portrait/);
   assert.match(html, /First line\nSecond &lt;line&gt;/);
   assert.match(html, /911 called/);
   assert.match(html, /valor-steel-logo\.png/);
-  assert.doesNotMatch(html, /<dt>Notes|<h2>Attachments|min-height/);
+  assert.doesNotMatch(html, /<dt>Notes|>Attachments<|min-height/);
+});
+
+test("printed summary comes first, and the standalone summary excludes investigation data", () => {
+  const record = { date: "2026-12-08", location: "Private incident location", notes: "Investigator notes",
+    files: [{ name: "evidence.png", size: 1024 }],
+    accident: { status: "Draft", employee: "Worker", department: "Skids", treatment: "First aid",
+      yesNo: { continuedWork: "Yes" }, bodyPartSelections: ["rightIndexTip"],
+      whatHappened: "Worker reported a cut.", cause: "Investigated cause", witnesses: "Witness name" } };
+  const full = renderReport(record);
+  const summary = renderReport(record, true);
+  for (const html of [full, summary]) {
+    assert.match(html, /First aid/);
+    assert.match(html, /Employee able to continue work<\/strong><br>Yes/);
+    assert.match(html, /nail area/);
+    assert.match(html, /Worker reported a cut/);
+    assert.doesNotMatch(html, /Draft/);
+  }
+  assert.ok(full.indexOf("Worker reported a cut") < full.indexOf("Investigation Details"));
+  assert.match(full, /accident-right-hand\.png/);
+  assert.match(full, /class="injury-marker" style="left:/);
+  assert.doesNotMatch(full, /accident-left-hand\.png/);
+  assert.match(full, /evidence\.png/);
+  assert.doesNotMatch(summary, /Investigation Details|Investigated cause|Investigator notes|Witness name|Private incident location|evidence\.png|<figure>/);
 });
 
 test("both hand diagrams offer individual fingers and nail areas", () => {
