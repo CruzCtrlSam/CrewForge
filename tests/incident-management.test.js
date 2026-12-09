@@ -64,3 +64,25 @@ test("the incident list reuses accident records and excludes other forms and are
   state.selectedRole = "Foreman";
   assert.equal(context.safetyCasesForArea().length, 0);
 });
+
+test("timesheets omit the job and crew fields but still distinguish shop shifts", () => {
+  const sheet = { weekStart: "2026-12-07", week: "2026-12-11", foreman: "Foreman", group: "Day Shift", status: "Draft", rows: [] };
+  let mode = "crew";
+  const context = vm.createContext({
+    currentSheet: () => sheet, area: () => ({ mode }), canEditSheet: () => true,
+    isFieldEntryMode: () => false, canManagePayrollAdjustments: () => false,
+    foremenForArea: () => [], peopleForArea: () => [], roleOptionsForArea: () => ["Helper"],
+    groupOptions: () => ["Day Shift", "Night Shift"], reportHeader: () => "", overlapNotice: () => "",
+    setOptions: () => "", escapeHtml: String, t: (english) => english, totalHours: () => 0,
+    number: String, canUseTimesheets: () => true
+  });
+  vm.runInContext(section("function renderTimesheet()", "function renderForemanTimeCards") +
+    section("function renderWorkerAdder", "function renderTimesheetRow"), context);
+  const installation = context.renderTimesheet();
+  assert.match(installation, /id="sheetForeman"/);
+  assert.doesNotMatch(installation, /id="(?:sheetJob|sheetGroup|manualGroup)"|Cuadrilla/);
+  mode = "shift";
+  const shop = context.renderTimesheet();
+  assert.match(shop, /id="sheetGroup"/);
+  assert.doesNotMatch(shop, /id="sheetJob"|Cuadrilla/);
+});

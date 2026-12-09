@@ -3057,7 +3057,7 @@ function seedSheet() {
     area: state.selectedArea,
     week: state.selectedWeek,
     weekStart: weekRangeDates(state.selectedWeek).start,
-    jobId: selectedJobs()[0]?.id || "",
+    jobId: "",
     foreman,
     group,
     status: "Draft",
@@ -6946,7 +6946,6 @@ function renderTimesheet() {
   const sheet = currentSheet();
   const editable = canEditSheet(sheet);
   const useCards = isFieldEntryMode();
-  const showTimesheetJob = state.selectedArea === "rebarInstall";
   const isCrewArea = area().mode === "crew";
   const showPayrollAdjustments = canManagePayrollAdjustments();
   const foremen = [...new Set([...foremenForArea().map((person) => person.name), sheet.foreman].filter(Boolean))];
@@ -6963,11 +6962,10 @@ function renderTimesheet() {
         <span class="tag">${sheet.status}</span>
       </div>
       <div class="form-grid section-gap">
-        ${showTimesheetJob ? `<label>Job<span class="es">Trabajo</span><select id="sheetJob" ${!editable ? "disabled" : ""}>${setOptions(selectedJobs(), sheet.jobId, (job) => job.name, (job) => job.id)}</select></label>` : ""}
         <label>Week starting<span class="es">Semana empieza</span><input id="sheetWeekStart" type="date" value="${sheet.weekStart || weekRangeDates(sheet.week).start}" ${!editable ? "disabled" : ""} /></label>
         <label>Week ending<span class="es">Semana termina</span><input value="${sheet.week}" disabled /></label>
         <label>Foreman<span class="es">Capataz</span><select id="sheetForeman" ${!editable || !foremen.length ? "disabled" : ""}>${foremen.length ? setOptions(foremen, sheet.foreman, escapeHtml, escapeHtml) : '<option>No foreman assigned</option>'}</select></label>
-        ${isCrewArea ? `<label>Crew<span class="es">Cuadrilla</span><input value="${sheet.group || crewNameForForeman(sheet.foreman)}" disabled /></label>` : `<label>Shift<span class="es">Turno</span><select id="sheetGroup" ${!editable ? "disabled" : ""}>${setOptions(groupOptions(), sheet.group)}</select></label>`}
+        ${isCrewArea ? "" : `<label>Shift<span class="es">Turno</span><select id="sheetGroup" ${!editable ? "disabled" : ""}>${setOptions(groupOptions(), sheet.group)}</select></label>`}
         <label>Status<span class="es">Estado</span><select id="sheetStatus" ${!canUseTimesheets() ? "disabled" : ""}>${setOptions(["Draft", "Submitted", "Approved"], sheet.status)}</select></label>
       </div>
       ${overlapNotice(sheet)}
@@ -7088,7 +7086,7 @@ function renderWorkerAdder(editable) {
       <label class="worker-add-existing">Add existing worker<span class="es">Agregar trabajador existente</span><select id="borrowWorker"><option value="">Select worker</option>${setOptions(allWorkers, "")}</select></label>
       <label class="worker-add-name">Or type new name<span class="es">O escriba nombre nuevo</span><input id="manualWorker" placeholder="Name" /></label>
       <label class="worker-add-role">Role<span class="es">Puesto</span><select id="manualRole">${setOptions(roleOptionsForArea(), roleOptionsForArea()[1] || roleOptionsForArea()[0])}</select></label>
-      ${isCrewArea ? `<label class="worker-add-group">Crew<span class="es">Cuadrilla</span><input id="manualGroup" value="${currentSheet().group}" disabled /></label>` : `<label class="worker-add-group">Shift<span class="es">Turno</span><select id="manualGroup">${setOptions(groupOptions(), currentSheet().group)}</select></label>`}
+      ${isCrewArea ? "" : `<label class="worker-add-group">Shift<span class="es">Turno</span><select id="manualGroup">${setOptions(groupOptions(), currentSheet().group)}</select></label>`}
       <label class="check-label worker-add-dol ${area().dol ? "" : "hidden"}"><input id="manualDol" type="checkbox" /> DOL apprentice</label>
       <button class="secondary-action compact-add worker-add-button" id="addWorker" type="button">${t("Add", "Agregar")}</button>
     </div>
@@ -10791,7 +10789,6 @@ function bindTabEvents() {
     input.addEventListener("change", updateBundleItem);
   });
 
-  if ($("sheetJob")) $("sheetJob").addEventListener("change", (event) => updateSheet({ jobId: event.target.value }));
   if ($("sheetWeekStart")) $("sheetWeekStart").addEventListener("change", (event) => setSelectedWeekStart(event.target.value));
   if ($("sheetForeman")) {
     $("sheetForeman").addEventListener("change", (event) => {
@@ -13722,9 +13719,6 @@ function saveJob() {
     setLastEdited(productionItem, "Production setup added");
     state.production.push(productionItem);
     logActivity("Production setup added", { area: areaId, foreman: productionItem.foreman, job: name, field: productionCode });
-  }
-  if (areaId === state.selectedArea && !currentSheet().jobId) {
-    currentSheet().jobId = id;
   }
   if (areaId === state.selectedArea) {
     state.selectedProductionJob = id;
