@@ -624,6 +624,26 @@ h3 {
   width: 100%;
 }
 
+.annual-checklist h4 { margin-block: 16px 8px; }
+.annual-question {
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.annual-question legend { max-width: 100%; padding-inline: 4px; }
+.annual-options { display: flex; gap: 8px; flex-wrap: wrap; }
+.annual-options .check-label { min-height: 36px; }
+.annual-signatures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 12px;
+}
+.annual-signature { min-width: 0; }
+.annual-signature img { max-width: 100%; display: block; }
+.annual-signature canvas[hidden] { display: none; }
+
 .nav-tab {
   border: 0;
   border-radius: 8px;

@@ -105,7 +105,7 @@ const fabricationProcessSteps = [
 const qualityRejectReasons = ["None", "Missed bend", "Wrong size", "Wrong quantity", "Bad steel quality", "Damaged", "Other"];
 const jobStatuses = ["Active", "In Progress", "On Hold", "Complete"];
 const documentTypes = ["Site Safety Plan", "JHA", "Hot Work Permit", "Fire Extinguisher Inspection", "Rigging Form", "Equipment Inspection", "Client Form", "Other"];
-const safetyFormTypes = ["JHA", "Accident Report", "Hot Work Permit", "Fire Extinguisher Inspection", "Rigging Form", "Equipment Inspection", "Client Safety Inspection", "Other"];
+const safetyFormTypes = ["JHA", "Accident Report", "Annual Evaluation", "Hot Work Permit", "Fire Extinguisher Inspection", "Rigging Form", "Equipment Inspection", "Client Safety Inspection", "Other"];
 const employeeIncidentCategories = [
   ["SOP deviation", "Incumplimiento del SOP"],
   ["Unsafe operation", "Operacion insegura"],
@@ -9252,6 +9252,10 @@ function renderSafetyForms() {
         <span class="tag sync-tag">Offline draft ready<span class="es">Borrador sin conexion</span></span>
       </div>
       ${editing ? `<div class="notice section-gap"><strong>${t("Editing saved accident report", "Editando reporte de accidente guardado")}</strong> &middot; ${escapeHtml(editing.accident?.employee || "")} &middot; ${escapeHtml(editing.date || "")}</div>` : ""}
+      ${selectedType === "Annual Evaluation" ? `
+        <label class="section-gap">${t("Form type", "Tipo de forma")}<select id="safetyTypeSelect">${setOptions(safetyFormTypes, selectedType)}</select></label>
+        ${renderAnnualEvaluations()}
+      </section>` : `
       <div class="form-grid section-gap">
         <label>Department<span class="es">Departamento</span><input value="${escapeHtml(area().label)}" disabled /></label>
         <label class="wide-field">Location / address / GPS<span class="es">Ubicacion / direccion / GPS</span><input id="safetyLocation" list="safetyLocationSuggestions" placeholder="Start typing an address, site name, or use GPS" /><datalist id="safetyLocationSuggestions">${locationSuggestions.map((location) => `<option value="${escapeHtml(location)}"></option>`).join("")}</datalist></label>
@@ -9275,7 +9279,7 @@ function renderSafetyForms() {
         ${forms.length ? forms.map(safetyFormCard).join("") : `<div class="empty-state">No safety records for this department yet.<span class="es">Todavia no hay registros de seguridad en este departamento.</span></div>`}
       </div>
       <dialog id="accidentEmailDialog" class="accident-email-dialog" aria-labelledby="accidentEmailHeading"></dialog>
-    </section>
+    </section>`}
   `;
 }
 
@@ -11171,6 +11175,7 @@ function bindTabEvents() {
     });
   }
   bindAccidentReportEdit();
+  bindAnnualEvaluations();
   bindAccidentBodySelector();
   if ($("useSafetyGps")) $("useSafetyGps").addEventListener("click", useSafetyGpsLocation);
   if ($("addSafetyForm")) $("addSafetyForm").addEventListener("click", addSafetyFormRecord);
