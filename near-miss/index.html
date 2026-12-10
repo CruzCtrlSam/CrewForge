@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Valor Steel | Report a Near Miss</title>
+  <link rel="stylesheet" href="./report.css">
+  <script src="./report.js" defer></script>
+</head>
+<body>
+  <main>
+    <img src="../assets/valor-steel-logo.png" alt="Valor Steel" width="150">
+    <h1>Report a Near Miss <small lang="es">Reportar un casi accidente</small></h1>
+    <p role="note">If someone is hurt or the hazard is still present, notify your supervisor immediately. This form is not monitored for emergencies.
+      <small lang="es">Si alguien se lesiono o el peligro sigue presente, avise a su supervisor de inmediato. Este formulario no se monitorea para emergencias.</small></p>
+    <form id="report">
+      <label>Your full name <small lang="es">Su nombre completo</small><input name="name" autocomplete="name" required minlength="2" maxlength="100"></label>
+      <div class="fields">
+        <label>Shop <small lang="es">Taller</small><select name="shop" required>
+          <option value="">Select / Seleccione</option><option value="rebarFab">Rebar Fabrication / Fabricacion de varilla</option><option value="solarPiles">Solar Piles / Pilotes solares</option><option value="skids">Skids</option>
+        </select></label>
+        <label>Shift <small lang="es">Turno</small><select name="shift" required><option value="">Select / Seleccione</option><option value="day">Day / Dia</option><option value="night">Night / Noche</option><option value="unknown">Not sure / No se</option></select></label>
+        <label>Incident date <small lang="es">Fecha del incidente</small><input name="date" type="date" required></label>
+        <label>Approximate time (optional) <small lang="es">Hora aproximada (opcional)</small><input name="time" type="time"></label>
+      </div>
+      <label>Work area or machine <small lang="es">Area de trabajo o maquina</small><input name="location" required minlength="2" maxlength="160"></label>
+      <label>What happened? <small lang="es">Que paso?</small><textarea name="narrative" rows="3" required minlength="5" maxlength="3000"></textarea></label>
+      <label>What could have happened? <small lang="es">Que pudo haber pasado?</small><textarea name="outcome" rows="2" required minlength="3" maxlength="1000"></textarea></label>
+      <div class="fields">
+        <label>Is the hazard still present? <small lang="es">Sigue presente el peligro?</small><select name="hazard" required><option value="">Select / Seleccione</option><option value="yes">Yes / Si</option><option value="no">No</option><option value="unknown">Not sure / No se</option></select></label>
+        <label>Was anyone hurt? <small lang="es">Alguien se lesiono?</small><select name="injury" required><option value="">Select / Seleccione</option><option value="yes">Yes / Si</option><option value="no">No</option><option value="unknown">Not sure / No se</option></select></label>
+      </div>
+      <p>Safety reviews reports privately. An approved near miss qualifies for one entry per employee per month across Valor shops.
+        <small lang="es">Seguridad revisa los reportes en privado. Un casi accidente aprobado da una participacion por empleado al mes entre los talleres Valor.</small></p>
+      <button type="submit">Submit report <small lang="es">Enviar reporte</small></button>
+    </form>
+    <p id="status" tabindex="-1" role="status"></p>
+  </main>
+</body>
+</html>

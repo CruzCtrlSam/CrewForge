@@ -115,3 +115,17 @@ the service worker to re-install and drop the old cache.
 ## Deployment Notes
 
 The static application is published through GitHub Pages, while authentication, company lookup, tenant-isolated records, and privileged account creation use Supabase. Run both SQL setup files and deploy the `owner-admin` Edge Function before using the owner console in production. Never place a Supabase secret or service-role key in the browser application.
+## Valor Near-Miss Reporting
+
+The permanent worker URL is `https://crewforgeapp.com/near-miss/`. Apply
+`supabase/migrations/20261210120000_valor_near_miss.sql` before publishing the
+page. Verify public submission and Safety review with a test report in a test
+workspace before posting the QR code. The database requires a Valor account
+with trusted `company_code` and `role` metadata for staff operations.
+
+Reviewers use the same company-wide employee ID across all three shops.
+Submission month follows America/Chicago; the draw opens on the sixth of the
+following month and requires resolution of outstanding reviews. Approval and
+deduplication run in the database. Reports and raffle records are not stored in
+the shared workspace snapshot. Print the plain URL beside the QR code and keep
+that route (or a permanent redirect) when changing hosting.

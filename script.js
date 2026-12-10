@@ -8804,7 +8804,8 @@ const safetyCaseStatuses = ["Open", "Investigating", "Closed"];
 const safetyCasePages = [
   ["dashboard", "Dashboard", "Panel"],
   ["cases", "Cases", "Casos"],
-  ["actions", "Corrective Actions", "Acciones correctivas"]
+  ["actions", "Corrective Actions", "Acciones correctivas"],
+  ["nearMiss", "Near-Miss Review & Raffle", "Revision y sorteo"]
 ];
 let safetyCasePage = "cases";
 let selectedSafetyCaseId = "";
@@ -8865,7 +8866,33 @@ function renderValorSafetyDashboard(today) {
       ${chart(t("Incidents by type", "Incidentes por tipo"), safetyCaseTypes.map(([type, en]) =>
         [en, cases.filter((record) => record.type === type).length]))}
     </div>
+    <section class="section-gap" id="valorQrDashboard" data-year="${year}">
+      <h3>${t("Approved QR near misses", "Casi accidentes QR aprobados")}</h3>
+      <div id="valorQrDashboardResults" role="status"></div>
+    </section>
   </div>`;
+}
+
+async function loadValorQrDashboard() {
+  const panel = $("valorQrDashboard");
+  const output = $("valorQrDashboardResults");
+  if (!panel || !output || state.companyCode !== "VALOR" || !canManageSafetyCases()) return;
+  if (!cloud || !state.auth?.uid) {
+    output.textContent = "Connect to load QR counts. / Conectese para cargar los conteos.";
+    return;
+  }
+  const user = state.auth.uid;
+  output.textContent = "Loading / Cargando";
+  const { data, error } = await cloud.rpc("count_valor_qr_near_misses", { p_year: Number(panel.dataset.year) });
+  if (!panel.isConnected || state.auth?.uid !== user || state.companyCode !== "VALOR" || !canManageSafetyCases()) return;
+  if (error) {
+    output.textContent = "QR counts unavailable. / Conteos QR no disponibles.";
+    return;
+  }
+  const shops = ["rebarFab", "solarPiles", "skids"];
+  const counts = shops.map((shop) => Number(data?.[shop]) || 0);
+  output.innerHTML = `<ul class="safety-dashboard-bars">${shops.map((shop, index) =>
+    `<li><span>${escapeHtml(areas[shop].label)}</span><meter min="0" max="${Math.max(1, ...counts)}" value="${counts[index]}" aria-label="${escapeHtml(areas[shop].label)}"></meter><strong>${counts[index]}</strong></li>`).join("")}</ul>`;
 }
 
 function renderSafetyCases() {
@@ -8874,7 +8901,7 @@ function renderSafetyCases() {
   const today = localDateInputValue();
   const actions = cases.flatMap((record) => (record.caseActions || []).map((action) => ({ record, action })));
   const selected = cases.find((record) => record.id === selectedSafetyCaseId);
-  const pages = safetyCasePages.filter(([id]) => id !== "dashboard" || state.companyCode === "VALOR");
+  const pages = safetyCasePages.filter(([id]) => !["dashboard", "nearMiss"].includes(id) || state.companyCode === "VALOR");
   const page = pages.some(([id]) => id === safetyCasePage) ? safetyCasePage : "cases";
   return `
     <section class="panel">
@@ -8890,7 +8917,7 @@ function renderSafetyCases() {
       <div class="training-tabs section-gap" aria-label="Incident Management / Gestion de incidentes">
         ${pages.map(([id, en, es]) => `<button type="button" class="training-tab ${page === id ? "active" : ""}" aria-pressed="${page === id}" data-safety-case-page="${id}">${t(en, es)}</button>`).join("")}
       </div>
-      ${page === "dashboard" ? renderValorSafetyDashboard(today) : page === "actions" ? renderSafetyCaseActions(actions, today) : `
+      ${page === "nearMiss" ? renderValorNearMissReview() : page === "dashboard" ? renderValorSafetyDashboard(today) : page === "actions" ? renderSafetyCaseActions(actions, today) : `
         <div class="document-grid section-gap">
           ${cases.map((record) => `
             <article class="document-card">
@@ -8975,9 +9002,129 @@ function recordSafetyCaseEvent(record, label) {
   render();
 }
 
+let valorNearMissMonth = "";
+
+function renderValorNearMissReview() {
+  const url = "https://crewforgeapp.com/near-miss/";
+  return `<section class="section-gap">
+    <div class="split">
+      <div><h3>${t("Worker reporting link", "Enlace para trabajadores")}</h3>
+        <a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>
+        <p><a href="${asset("./assets/valor-near-miss-qr.png")}" download>${t("Download QR code", "Descargar codigo QR")}</a></p>
+      </div>
+      <img src="${asset("./assets/valor-near-miss-qr.png")}" width="132" height="132" alt="QR: ${url}">
+    </div>
+    <label>${t("Submission month", "Mes de envio")}<input id="valorNearMissMonth" type="month" value="${escapeHtml(valorNearMissMonth || localDateInputValue().slice(0, 7))}"></label>
+    <p id="valorNearMissStatus" role="status"></p>
+    <div id="valorNearMissResults"></div>
+  </section>`;
+}
+
+function bindValorNearMissReview() {
+  const monthPicker = $("valorNearMissMonth");
+  if (!monthPicker || state.companyCode !== "VALOR" || !canManageSafetyCases()) return;
+  const status = $("valorNearMissStatus");
+  const results = $("valorNearMissResults");
+  if (!cloud || !state.auth?.uid) {
+    status.textContent = "Connect and sign in as Valor Safety or Admin. / Conectese e inicie sesion como Seguridad o Admin de Valor.";
+    return;
+  }
+  const user = state.auth.uid;
+  let loading = 0;
+  const stillOpen = () => results.isConnected && state.companyCode === "VALOR" && state.auth?.uid === user && canManageSafetyCases();
+  const showError = (error) => {
+    if (!stillOpen()) return;
+    status.textContent = error?.code === "PGRST202"
+      ? "Near-miss service not deployed. / El servicio aun no esta habilitado."
+      : (error?.message || "Request failed / No se pudo completar la solicitud.");
+  };
+  const load = async () => {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthPicker.value)) return;
+    const request = ++loading;
+    const month = monthPicker.value + "-01";
+    results.replaceChildren();
+    status.textContent = "Loading / Cargando";
+    const { data, error } = await cloud.rpc("list_valor_near_miss", { p_month: month });
+    if (!stillOpen() || request !== loading) return;
+    if (error) return showError(error);
+    status.textContent = "";
+    const reports = data?.reports || [];
+    const awaiting = reports.some((report) => ["pending", "follow_up"].includes(report.status));
+    const canDraw = data?.entrants > 0 && !awaiting;
+    const labels = {
+      pending: t("Pending", "Pendiente"), approved: t("Approved", "Aprobado"), duplicate: t("Duplicate", "Duplicado"),
+      follow_up: t("Needs follow-up", "Requiere seguimiento"), injury: t("Injury follow-up", "Seguimiento de lesion"),
+      yes: t("Yes", "Si"), no: "No", unknown: t("Not sure", "No se"),
+      day: t("Day", "Dia"), night: t("Night", "Noche")
+    };
+    results.innerHTML = `
+      <div class="section-gap">
+        <h3>${t("Monthly gift card raffle", "Sorteo mensual de tarjeta de regalo")}</h3>
+        <p>${t("Eligible employees", "Empleados elegibles")}: <strong>${Number(data?.entrants) || 0}</strong></p>
+        ${data?.winner ? `<p>${t("Winner", "Ganador")}: <strong>${escapeHtml(data.winner.name)}</strong></p>` :
+          `<p>${t("Draw opens on the sixth of the following month, after review is complete.", "El sorteo abre el dia seis del mes siguiente, una vez terminada la revision.")}</p>
+          <button type="button" class="primary-action" id="valorNearMissDraw" ${canDraw ? "" : "disabled"}>${t("Draw winner", "Elegir ganador")}</button>`}
+      </div>
+      <div class="document-grid section-gap">
+      ${reports.map((report) => `<article class="document-card">
+        <div><h3>${escapeHtml(report.employee_name)}</h3><p>${escapeHtml(areas[report.shop]?.label || report.shop)} &middot; ${labels[report.shift] || ""} &middot; ${escapeHtml(report.incident_date)} ${escapeHtml(report.incident_time || "")}</p>
+        <p><strong>${escapeHtml(report.location)}</strong></p>
+        <p class="safety-case-narrative">${escapeHtml(report.narrative)}</p>
+        <p>${t("Potential outcome", "Posible consecuencia")}: ${escapeHtml(report.potential_outcome)}</p>
+        <p>${t("Hazard still present", "Peligro presente")}: ${labels[report.hazard] || ""} &middot; ${t("Anyone hurt", "Persona lesionada")}: ${labels[report.injury] || ""}</p>
+        <p>${labels[report.status] || ""} &middot; ${escapeHtml(report.id)}</p>
+        ${report.review_note ? `<p>${escapeHtml(report.review_note)}</p>` : ""}
+        ${report.verified_name ? `<p>${t("Verified employee", "Empleado verificado")}: ${escapeHtml(report.verified_name)}</p>` : ""}
+        ${["pending", "follow_up"].includes(report.status) ? `<form data-valor-near-miss-review="${escapeHtml(report.id)}">
+          <label>${t("Verified employee name", "Nombre verificado")}<input name="verified" value="${escapeHtml(report.employee_name)}" maxlength="100"></label>
+          <label>${t("Company-wide employee ID (required to approve)", "ID de empleado en Valor (para aprobar)")}<input name="employeeKey" maxlength="40" autocomplete="off"></label>
+          <label>${t("Review note", "Nota de revision")}<input name="note" maxlength="1000"></label>
+          <div class="action-row">
+            ${report.injury === "yes" ? "" : `<button class="primary-action" type="submit" value="approved">${t("Approve", "Aprobar")}</button>`}
+            <button class="secondary-action" type="submit" value="follow_up">${t("Needs follow-up", "Requiere seguimiento")}</button>
+            <button class="secondary-action" type="submit" value="duplicate">${t("Mark duplicate", "Marcar duplicado")}</button>
+            <button class="secondary-action" type="submit" value="injury">${t("Flag for injury follow-up", "Marcar para seguimiento de lesion")}</button>
+          </div></form>` : ""}
+        </div></article>`).join("") || `<p>${t("No submissions this month.", "No hay reportes para este mes.")}</p>`}</div>`;
+    results.querySelectorAll("[data-valor-near-miss-review]").forEach((form) => form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const action = event.submitter?.value;
+      if (!stillOpen() || !["approved", "duplicate", "follow_up", "injury"].includes(action)) return;
+      const buttons = [...form.querySelectorAll("button")];
+      buttons.forEach((button) => { button.disabled = true; });
+      const { error: reviewError } = await cloud.rpc("review_valor_near_miss", {
+        p_id: form.dataset.valorNearMissReview, p_status: action,
+        p_employee_key: form.elements.employeeKey.value.trim(),
+        p_verified_name: form.elements.verified.value.trim(), p_note: form.elements.note.value.trim()
+      });
+      if (!stillOpen() || request !== loading) return;
+      if (!reviewError) return load();
+      buttons.forEach((button) => { button.disabled = false; });
+      showError(reviewError);
+    }));
+    $("valorNearMissDraw")?.addEventListener("click", async (event) => {
+      if (!stillOpen() || !confirm("Draw and save one winner for this month? / Elegir y guardar un ganador para este mes?")) return;
+      const button = event.currentTarget;
+      button.disabled = true;
+      const { error: drawError } = await cloud.rpc("draw_valor_near_miss", { p_month: month });
+      if (!stillOpen() || request !== loading) return;
+      if (!drawError) return load();
+      button.disabled = false;
+      showError(drawError);
+    });
+  };
+  monthPicker.addEventListener("change", () => {
+    valorNearMissMonth = monthPicker.value;
+    load();
+  });
+  load();
+}
+
 function bindSafetyCaseEvents() {
   const intake = $("safetyCaseIntake");
   if (!intake || !canManageSafetyCases()) return;
+  bindValorNearMissReview();
+  loadValorQrDashboard();
   $("safetyDashboardYear")?.addEventListener("change", (event) => {
     safetyDashboardYear = event.target.value;
     render();
