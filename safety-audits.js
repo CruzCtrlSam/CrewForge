@@ -379,7 +379,11 @@ function renderSafetyAuditEditor(workspace, admin) {
       <label>Audit location<input id="safetyAuditLocation" maxlength="200" value="${escapeHtml(record?.location || draft.location)}" ${record ? "disabled" : disabled}></label>
       <label>Audit date<input id="safetyAuditDate" type="date" value="${escapeHtml(record?.audit_date || draft.date)}" ${record ? "disabled" : disabled}></label>
     </div>
-    ${record ? `<p class="notice">${result.problems.length ? "Saved for scoring review" : "Completed audit"}</p>` : ""}
+    ${record ? `<p class="notice">${result.problems.length ? "Saved for scoring review" : "Completed audit"}</p>
+      <div class="action-row">
+        <button class="secondary-action" type="button" data-safety-audit="csv" ${disabled}>Download CSV</button>
+        <button class="secondary-action" type="button" data-safety-audit="print" ${disabled}>Save as PDF</button>
+      </div>` : ""}
     ${section ? renderSafetyAuditProgram(workspace, admin, step, section, responses, applicability, hidden, result.results[step]) : `
       <h3 id="safetyAuditStepHeading" tabindex="-1">Review audit</h3>
       ${safetyAuditSummary(result)}
@@ -390,8 +394,7 @@ function renderSafetyAuditEditor(workspace, admin) {
     <div class="action-row section-gap">
       ${step > 0 ? `<button class="secondary-action" type="button" data-safety-audit="previous-program" ${disabled}>Back</button>` : ""}
       ${section && (record || applicability?.[section.id] === "yes") ? `<button class="primary-action" type="button" data-safety-audit="next-program" ${disabled}>${step + 1 === source.sections.length ? "Review audit" : "Next program"}</button>` : ""}
-      ${record ? '<button class="secondary-action" type="button" data-safety-audit="print">Print audit</button>' :
-        !section ? `<button class="primary-action" type="button" data-safety-audit="finish" ${disabled}>${result.problems.length ? "Save for review" : "Complete audit"}</button>` : ""}
+      ${!record && !section ? `<button class="primary-action" type="button" data-safety-audit="finish" ${disabled}>${result.problems.length ? "Save for review" : "Complete audit"}</button>` : ""}
     </div></div>`;
 }
 
@@ -792,7 +795,9 @@ function bindGeneralSafetyAudit() {
         await safetyAuditPull(workspace);
         showToast(action === "share-draft" ? "Draft shared with teammate" : "Draft access removed");
       });
-    } else if (action === "print") {
+    } else if (action === "csv" && workspace.record) {
+      safetyAuditExportCsv(workspace);
+    } else if (action === "print" && workspace.record) {
       safetyAuditPrint(workspace);
     } else if (action === "finish") {
       void safetyAuditAction(workspace, () => safetyAuditFinish(workspace));
@@ -881,6 +886,39 @@ if (typeof window !== "undefined") {
   });
 }
 
+function safetyAuditExportCsv({ record, template }) {
+  const result = SafetyAuditScoring.score(template.source, record.responses, record.excluded);
+  const applicability = record.responses.__programApplicability;
+  const held = Boolean(result.missing.length || result.problems.length);
+  const summary = [held ? "Pending review" : "Complete", held ? "" : result.totals.overall,
+    held ? "" : result.possible.overall, held ? "" : safetyAuditPercent(result.totals.overall, result.possible.overall)];
+  const metadata = [record.id, safetyAuditDisplayTitle(template), template.version, areas[record.area]?.label || record.area,
+    record.location, record.audit_date, ...summary];
+  const rows = template.source.sections.flatMap((section, index) => {
+    const skipped = applicability?.[section.id] === "no";
+    const scoredRows = result.results[index].rows;
+    if (skipped || !scoredRows.length) {
+      return [[...metadata, section.id, skipped ? "Skipped" : "No included questions", "", "", "", "", "", "", "", "", ""]];
+    }
+    const items = new Map(section.items.map((item) => [item.id, item]));
+    return scoredRows.map(({ id, earned, possible, held }) => {
+      const item = items.get(id);
+      const response = record.responses[id] || {};
+      const references = item.fields.map(({ cell, label, value }) =>
+        `${label}: ${safetyAuditReferenceText(section.id, cell, value)}`).join("\n");
+      return [...metadata, section.id, "Included", item.number, item.band, item.text,
+        safetyAuditAnswerLabels[response.answer] || response.answer || "Unanswered", earned, possible,
+        held ? "Pending review" : "", response.finding,
+        [references, ...item.notes.map(({ text }) => text)].filter(Boolean).join("\n")];
+    });
+  });
+  downloadSafetyCsv("general-safety-audit", record.id, record.audit_date,
+    ["Record ID", "Audit", "Template version", "Department", "Location", "Date", "Overall score status",
+      "Overall earned", "Overall possible", "Overall percent", "Program", "Program status", "Question #",
+      "Question type", "Question", "Response", "Earned", "Possible", "Question score status", "Gaps / Findings", "References and notes"],
+    rows);
+}
+
 function safetyAuditPrint(workspace) {
   const { record, template } = workspace;
   const page = window.open("", "_blank");
@@ -904,12 +942,13 @@ function safetyAuditPrint(workspace) {
         </dl></article>`;
       }).join("")}</section>`;
   }).join("");
-  page.document.write(`<!doctype html><html lang="en"><title>Safety Audit</title><style>
+  page.document.write(`<!doctype html><html lang="en"><meta charset="utf-8"><title>${escapeHtml(safetyAuditDisplayTitle(template))} - ${escapeHtml(record.audit_date)}</title><style>
     body{font:14px system-ui;margin:28px;color:#142239} table{border-collapse:collapse} td,th{padding:8px;border:1px solid #929baa;text-align:left}
     article{break-inside:avoid;border-top:1px solid #c3cad3} dt{font-weight:700} dd{margin:0 0 8px;white-space:pre-wrap}
-    @media print{button{display:none}}</style><button type="button" onclick="print()">Print</button>
+    @media print{button{display:none}}</style><button type="button" onclick="print()">Save as PDF</button>
     <h1>${escapeHtml(safetyAuditDisplayTitle(template))} · ${escapeHtml(template.version)}</h1>
     <p>${escapeHtml(record.location)} · ${escapeHtml(record.audit_date)}</p>
-    ${safetyAuditSummary(result)}${safetyAuditWarnings(result)}${safetyAuditProgramSummary(result, applicability)}${sections}</html>`);
+    ${safetyAuditSummary(result)}${safetyAuditWarnings(result)}${safetyAuditProgramSummary(result, applicability)}${sections}
+    <script>window.addEventListener("load", () => setTimeout(() => window.print(), 250));<\/script></html>`);
   page.document.close();
 }

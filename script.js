@@ -2534,6 +2534,43 @@ function downloadFile(filename, content, type = "text/csv;charset=utf-8") {
   URL.revokeObjectURL(url);
 }
 
+function downloadSafetyCsv(type, id, date, headers, rows) {
+  const name = [type, date, id].filter(Boolean).join("-").replace(/[^a-z0-9_-]+/gi, "-");
+  const csv = [headers, ...rows].map((row) => row.map((value) => {
+    const text = String(value ?? "");
+    // Keep spreadsheet apps from treating saved text as a formula.
+    const safe = typeof value !== "number" && /^(?:\s*[=+\-@]|[\t\r\n])/.test(text) ? "'" + text : text;
+    return csvCell(safe.replace(/\r\n?/g, "\n"));
+  }).join(",")).join("\r\n");
+  downloadFile(`CrewForge-${name}.csv`, "\uFEFF" + csv);
+}
+
+function printSafetyExport(title, details, headings, rows) {
+  const page = window.open("", "_blank");
+  if (!page) return showToast("Allow pop-ups to save this record as PDF.");
+  page.opener = null;
+  page.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <title>${escapeHtml(title)}</title><style>
+      @page{size:letter portrait;margin:.55in}
+      body{font:14px/1.4 Arial,sans-serif;color:#142239;margin:0;overflow-wrap:anywhere}
+      h1{font-size:23px;border-bottom:2px solid #142239;padding-bottom:8px}
+      dl{display:grid;grid-template-columns:9em 1fr;gap:6px 12px}
+      dt{font-weight:700}dd{margin:0;white-space:pre-wrap}
+      table{width:100%;border-collapse:collapse;margin-top:18px}
+      th,td{border:1px solid #8591a1;padding:6px 8px;text-align:left;vertical-align:top;white-space:pre-wrap}
+      th{background:#edf0f4}tr{break-inside:avoid}
+      @media print{button{display:none}}
+    </style></head><body><button type="button" onclick="print()">Save as PDF</button>
+    <h1>${escapeHtml(title)}</h1>
+    <dl>${details.filter(([, value]) => value != null && value !== "").map(([label, value]) =>
+      `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>
+    <table><thead><tr>${headings.map((label) => `<th scope="col">${escapeHtml(label)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((row) => `<tr>${row.map((value) => `<td>${escapeHtml(value)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+    <script>window.addEventListener("load", () => setTimeout(() => window.print(), 250));<\/script>
+    </body></html>`);
+  page.document.close();
+}
+
 function quantityFromDescription(description = "") {
   const match = String(description).match(/\/\s*(\d+)\s*-/);
   return match ? Number(match[1]) : 0;
@@ -9389,7 +9426,8 @@ function safetyFormCard(form) {
         ${form.type === "Accident Report" && canManageSafetyForms() ? `<button class="secondary-action table-action" data-edit-accident="${escapeHtml(form.id)}" type="button">${t("Edit report", "Editar reporte")}</button>` : ""}
         ${form.type === "Accident Report" ? `<button class="secondary-action table-action" data-print-accident-summary="${escapeHtml(form.id)}" type="button">${t("Management Summary", "Resumen para gerencia")}</button>` : ""}
         ${form.type === "Accident Report" ? `<button class="secondary-action table-action" data-accident-email="${escapeHtml(form.id)}" type="button">${t("Email Summary", "Resumen por correo")}</button>` : ""}
-        <button class="primary-action table-action" data-print-safety="${form.id}" type="button">Print<span class="es">Imprimir</span></button>
+        ${isSafetyInspection(form) ? `<button class="secondary-action table-action" data-safety-inspection-csv="${escapeHtml(form.id)}" type="button">${t("Download CSV", "Descargar CSV")}</button>` : ""}
+        <button class="primary-action table-action" data-print-safety="${escapeHtml(form.id)}" type="button">${isSafetyInspection(form) ? t("Save as PDF", "Guardar como PDF") : t("Print", "Imprimir")}</button>
       </div>
       ${files.length ? `<div class="attachment-list">${files.map((file) => attachmentRow("safety", form.id, file)).join("")}</div>` : ""}
     </article>
@@ -9567,7 +9605,11 @@ function renderShopInspectionHistory(records) {
             <td>${escapeHtml(record.operator || record.createdBy || "")}</td>
             <td><strong>${metrics.score}%</strong><small>${metrics.unsafe} unsafe · ${metrics.deficient} deficient</small></td>
             <td><select class="table-select" data-shop-action-status="${record.id}">${setOptions(shopInspectionActionStatuses, record.actionStatus || "Not required")}</select></td>
-            <td class="row-actions">${shopInspectionAttachmentButtons(record)}<button class="secondary-action table-action" data-print-shop-inspection="${record.id}" type="button">Print<span class="es">Imprimir</span></button><button class="danger-action table-action" data-delete-shop-inspection="${record.id}" type="button">Delete<span class="es">Borrar</span></button></td>
+            <td class="row-actions">${shopInspectionAttachmentButtons(record)}
+              <button class="secondary-action table-action" data-shop-inspection-csv="${escapeHtml(record.id)}" type="button">${t("Download CSV", "Descargar CSV")}</button>
+              <button class="secondary-action table-action" data-print-shop-inspection="${escapeHtml(record.id)}" type="button">${t("Save as PDF", "Guardar como PDF")}</button>
+              <button class="danger-action table-action" data-delete-shop-inspection="${record.id}" type="button">Delete<span class="es">Borrar</span></button>
+            </td>
           </tr>`;
         }).join("") : `<tr><td colspan="7">No shop inspections saved yet.<span class="es">Todavia no hay inspecciones guardadas.</span></td></tr>`}
       </tbody></table>
@@ -9795,6 +9837,7 @@ function fieldAuditCard(audit) {
       <ul class="audit-result-list">
         ${fieldAuditChecks.map(([key, en, es]) => `<li><strong>${escapeHtml(auditCheckValue(audit.checks?.[key]))}</strong> · ${en}<span class="es">${es}</span></li>`).join("")}
       </ul>
+      ${fieldAuditExportActions(audit)}
       ${files.length ? `<div class="attachment-list">${files.map((file) => attachmentRow("audit", audit.id, file)).join("")}</div>` : ""}
     </article>
   `;
@@ -9829,9 +9872,7 @@ function reliableRebarAuditCard(audit) {
         <summary>${findings.length} findings requiring follow-up / hallazgos</summary>
         ${findings.length ? `<div class="reliable-audit-findings">${findings.map((item) => `<div><strong>${escapeHtml(item.code)} · ${escapeHtml(item.en)}</strong><p><b>Finding:</b> ${escapeHtml(audit.responses[item.code]?.finding || "")}</p><p><b>Action:</b> ${escapeHtml(audit.responses[item.code]?.action || "")}</p></div>`).join("")}</div>` : `<p>No items marked Needs Improvement.</p>`}
       </details>
-      <div class="action-row section-gap">
-        <button class="secondary-action table-action" data-print-audit="${audit.id}" type="button">Print / Save PDF<span class="es">Imprimir / Guardar PDF</span></button>
-      </div>
+      ${fieldAuditExportActions(audit)}
       ${files.length ? `<div class="attachment-list">${files.map((file) => attachmentRow("audit", audit.id, file)).join("")}</div>` : ""}
     </article>
   `;
@@ -9842,6 +9883,14 @@ function auditCheckValue(value) {
   if (value === false) return "No";
   if (value === "Yes" || value === "No" || value === "N/A") return value;
   return "N/A";
+}
+
+function fieldAuditExportActions(audit) {
+  const id = escapeHtml(audit.id);
+  return `<div class="action-row section-gap">
+    <button class="secondary-action table-action" data-field-audit-csv="${id}" type="button">${t("Download CSV", "Descargar CSV")}</button>
+    <button class="secondary-action table-action" data-print-audit="${id}" type="button">${t("Save as PDF", "Guardar como PDF")}</button>
+  </div>`;
 }
 
 function auditStatusSummary(checks = {}) {
@@ -11170,6 +11219,9 @@ function bindTabEvents() {
   document.querySelectorAll("[data-print-safety]").forEach((button) => {
     button.addEventListener("click", () => printSafetyRecord(button.dataset.printSafety));
   });
+  document.querySelectorAll("[data-safety-inspection-csv]").forEach((button) => {
+    button.addEventListener("click", () => exportSafetyInspectionCsv(button.dataset.safetyInspectionCsv));
+  });
   document.querySelectorAll("[data-print-accident-summary]").forEach((button) => {
     button.addEventListener("click", () => printSafetyRecord(button.dataset.printAccidentSummary, { summaryOnly: true }));
   });
@@ -11209,6 +11261,9 @@ function bindTabEvents() {
   if ($("saveFieldAudit")) $("saveFieldAudit").addEventListener("click", saveFieldAuditRecord);
   document.querySelectorAll("[data-print-audit]").forEach((button) => {
     button.addEventListener("click", () => printFieldAudit(button.dataset.printAudit));
+  });
+  document.querySelectorAll("[data-field-audit-csv]").forEach((button) => {
+    button.addEventListener("click", () => exportFieldAuditCsv(button.dataset.fieldAuditCsv));
   });
   document.querySelectorAll("[data-audit-file]").forEach((button) => {
     button.addEventListener("click", () => openRecordFile("fieldAudits", button.dataset.auditFile, button.dataset.fileId));
@@ -13168,6 +13223,7 @@ function bindShopInspectionEvents() {
   if ($("printShopInspectionDashboard")) $("printShopInspectionDashboard").addEventListener("click", printShopInspectionDashboard);
   document.querySelectorAll("[data-shop-file]").forEach((button) => button.addEventListener("click", () => openRecordFile("shopInspections", button.dataset.shopFile, button.dataset.fileId)));
   document.querySelectorAll("[data-print-shop-inspection]").forEach((button) => button.addEventListener("click", () => printShopInspectionRecord(button.dataset.printShopInspection)));
+  document.querySelectorAll("[data-shop-inspection-csv]").forEach((button) => button.addEventListener("click", () => exportShopInspectionRecordCsv(button.dataset.shopInspectionCsv)));
   document.querySelectorAll("[data-delete-shop-inspection]").forEach((button) => button.addEventListener("click", () => deleteShopInspectionRecord(button.dataset.deleteShopInspection)));
   document.querySelectorAll("[data-shop-action-status]").forEach((select) => select.addEventListener("change", () => updateShopInspectionActionStatus(select.dataset.shopActionStatus, select.value)));
 }
@@ -13267,20 +13323,50 @@ function exportShopInspectionCsv() {
   downloadFile(`CrewForge-${state.selectedArea}-shop-inspections-${localDateInputValue()}.csv`, rows.map((row) => row.map(csvCell).join(",")).join("\n"));
 }
 
+function shopInspectionResultRows(record, template) {
+  if (!template) {
+    return Object.entries(record.ratings || {}).map(([index, rating]) => [Number(index) + 1, "", "", rating ?? "N/A"]);
+  }
+  return template.items.map((item, index) => [index + 1, item.en, item.es, record.ratings?.[index] ?? "N/A"]);
+}
+
+function exportShopInspectionRecordCsv(id) {
+  const record = state.shopInspections?.find((entry) => entry.id === id && entry.area === state.selectedArea);
+  if (!record) return;
+  const template = window.ShopInspections.templateById(record.templateId);
+  const results = shopInspectionResultRows(record, template);
+  const meta = [record.id, areas[record.area]?.label || record.area, record.date, record.time, record.shift,
+    template?.en || record.templateName || "Shop Inspection", record.equipmentId, record.operator,
+    record.phone, record.createdBy, record.finding, record.correctiveAction, record.actionStatus,
+    record.supervisor, record.supervisorDate, record.notes, record.files?.map((file) => file.name).join("; ")];
+  downloadSafetyCsv("shop-inspection", record.id, record.date,
+    ["Record ID", "Department", "Date", "Time", "Shift", "Inspection", "Equipment ID", "Operator", "Phone",
+      "Verified by", "Finding", "Corrective action", "Action status", "Supervisor", "Supervisor date", "Notes",
+      "Attachments", "Item #", "Inspection item", "Inspection item (Spanish)", "Rating"],
+    (results.length ? results : [[null, null, null, null]]).map((row) => [...meta, ...row]));
+}
+
 function shopInspectionPrintStyles() {
   return `@page{size:letter portrait;margin:.45in}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Arial,sans-serif;color:#101b2b;margin:0}header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #b88618;padding-bottom:10px;margin-bottom:14px}header img{width:120px;max-height:55px;object-fit:contain}h1{margin:0;font-size:22px}h2{font-size:15px;margin:16px 0 7px}p,td,th{font-size:9px;line-height:1.3}.meta,.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:10px 0}.box{border:1px solid #98a2ab;padding:8px;min-height:42px}.box span{display:block;font-size:7px;text-transform:uppercase;color:#59636d}.box strong{font-size:14px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #aab2b9;padding:5px;text-align:left;vertical-align:top}th{background:#163651;color:white}tr:nth-child(even) td{background:#f2f4f5}.unsafe{color:#b42318;font-weight:bold}.deficient{color:#9a6700;font-weight:bold}.page-break{page-break-before:always}.sign{margin-top:24px;border-top:1px solid #111;padding-top:4px;width:45%}`;
 }
 
 function printShopInspectionRecord(recordId) {
-  const record = state.shopInspections?.find((entry) => entry.id === recordId);
-  const template = record && window.ShopInspections.templateById(record.templateId);
-  if (!record || !template) return;
+  const record = state.shopInspections?.find((entry) => entry.id === recordId && entry.area === state.selectedArea);
+  if (!record) return;
+  const template = window.ShopInspections.templateById(record.templateId);
+  if (!template) return printSafetyExport(record.templateName || "Shop Inspection",
+    [["Date", record.date], ["Equipment", record.equipmentId], ["Operator", record.operator],
+      ["Finding", record.finding], ["Corrective action", record.correctiveAction], ["Notes", record.notes]],
+    ["Item #", "Item", "Item (Spanish)", "Rating"], shopInspectionResultRows(record, template));
   const metrics = window.ShopInspections.recordMetrics(record);
   const win = window.open("", "_blank");
   if (!win) return showToast("Allow popups to print this inspection");
   const brand = currentCompanyPrintBrand();
   const logo = new URL(brand.logo, window.location.href).href;
-  const rows = template.items.map((entry, index) => { const rating = record.ratings?.[index] ?? "N/A"; const cls = rating === "0" ? "unsafe" : rating === "1" ? "deficient" : ""; return `<tr><td>${index + 1}</td><td>${escapeHtml(entry.en)}<small style="display:block">${escapeHtml(entry.es)}</small></td><td class="${cls}">${escapeHtml(rating)}</td></tr>`; }).join("");
+  const rows = shopInspectionResultRows(record, template).map(([number, en, es, rating]) => {
+    const cls = rating === "0" ? "unsafe" : rating === "1" ? "deficient" : "";
+    return `<tr><td>${number}</td><td>${escapeHtml(en)}<small style="display:block">${escapeHtml(es)}</small></td><td class="${cls}">${escapeHtml(rating)}</td></tr>`;
+  }).join("");
   win.document.write(`<!doctype html><html><head><title>${escapeHtml(template.en)} - ${escapeHtml(record.equipmentId)}</title><style>${shopInspectionPrintStyles()}</style></head><body><header><div><h1>${escapeHtml(template.en)}</h1><p>${escapeHtml(template.es)} · ${escapeHtml(areas[record.area]?.label || "")}</p></div><img src="${escapeHtml(logo)}" alt="${escapeHtml(brand.name)} logo"></header><div class="meta"><div class="box"><span>Date / Fecha</span><strong>${escapeHtml(record.date)}</strong><br>${escapeHtml(record.time || "")}</div><div class="box"><span>Equipment / Equipo</span><strong>${escapeHtml(record.equipmentId)}</strong></div><div class="box"><span>Operator / Operador</span><strong>${escapeHtml(record.operator)}</strong></div><div class="box"><span>Shift / Turno</span><strong>${escapeHtml(record.shift)}</strong></div></div><div class="metrics"><div class="box"><span>Score / Puntuacion</span><strong>${metrics.score}%</strong></div><div class="box"><span>Unsafe / Inseguro</span><strong>${metrics.unsafe}</strong></div><div class="box"><span>Deficient / Deficiente</span><strong>${metrics.deficient}</strong></div><div class="box"><span>Action / Accion</span><strong>${escapeHtml(record.actionStatus)}</strong></div></div><table><thead><tr><th>#</th><th>Inspection item / Elemento</th><th>Rating / Calificacion</th></tr></thead><tbody>${rows}</tbody></table><h2>Finding / Hallazgo</h2><p>${escapeHtml(record.finding || "None / Ninguno")}</p><h2>Corrective action / Accion correctiva</h2><p>${escapeHtml(record.correctiveAction || "None / Ninguna")}</p><h2>Notes / Notas</h2><p>${escapeHtml(record.notes || "")}</p><div class="sign">Supervisor review / Revision: ${escapeHtml(record.supervisor || "")} · ${escapeHtml(record.supervisorDate || "")}</div><script>window.addEventListener("load",()=>setTimeout(()=>window.print(),250));<\/script></body></html>`);
   win.document.close();
 }
@@ -13361,9 +13447,37 @@ async function saveFieldAuditRecord() {
   showToast("Field audit saved");
 }
 
+function fieldAuditResultRows(audit) {
+  if (audit.auditType === fieldAuditTypes.reliableRebarGeneral.id) {
+    return reliableRebarSafetyInspectionChecks.map(({ code, en, es }) => {
+      const response = audit.responses?.[code];
+      return [code, en, es, response?.answer || "N/A", response?.finding || "", response?.action || ""];
+    });
+  }
+  return fieldAuditChecks.map(([code, en, es]) => [code, en, es, auditCheckValue(audit.checks?.[code]), "", ""]);
+}
+
+function exportFieldAuditCsv(id) {
+  const audit = state.fieldAudits.find((entry) => entry.id === id && entry.area === state.selectedArea);
+  if (!audit) return;
+  const metadata = [audit.id, audit.templateName || "Quick Field Audit", areas[audit.area]?.label || audit.area,
+    jobName(audit.jobId), audit.location, audit.date, audit.time, audit.createdBy, audit.inspectorCompany,
+    audit.attendees, audit.notes, audit.files?.map((file) => file.name).join("; ")];
+  downloadSafetyCsv("field-audit", audit.id, audit.date,
+    ["Record ID", "Audit", "Department", "Job", "Location", "Date", "Time", "Inspector", "Inspector company",
+      "Attendees", "Notes", "Attachments", "Item ID", "Question", "Question (Spanish)", "Response", "Finding", "Corrective action"],
+    fieldAuditResultRows(audit).map((row) => [...metadata, ...row]));
+}
+
 function printFieldAudit(recordId) {
-  const audit = state.fieldAudits.find((entry) => entry.id === recordId);
-  if (!audit || audit.auditType !== fieldAuditTypes.reliableRebarGeneral.id) return;
+  const audit = state.fieldAudits.find((entry) => entry.id === recordId && entry.area === state.selectedArea);
+  if (!audit) return;
+  if (audit.auditType !== fieldAuditTypes.reliableRebarGeneral.id) {
+    return printSafetyExport(audit.templateName || "Quick Field Audit",
+      [["Job", jobName(audit.jobId)], ["Date", audit.date], ["Inspector", audit.createdBy], ["Notes", audit.notes],
+        ["Attachments", audit.files?.map((file) => file.name).join(", ")]],
+      ["Checklist item", "Response"], fieldAuditResultRows(audit).map(([, en, es, answer]) => [`${en}\n${es}`, answer]));
+  }
   const win = window.open("", "_blank");
   if (!win) return showToast("Allow popups to print this audit");
   const companyBrand = currentCompanyPrintBrand();
@@ -13481,6 +13595,19 @@ function deleteRecordFile(collectionName, recordId, fileId) {
   saveState();
   render();
   showToast("Attachment deleted");
+}
+
+function isSafetyInspection(record) {
+  return ["Fire Extinguisher Inspection", "Equipment Inspection", "Client Safety Inspection", "Rigging Form"].includes(record.type);
+}
+
+function exportSafetyInspectionCsv(id) {
+  const record = state.safetyForms.find((entry) => entry.id === id && entry.area === state.selectedArea);
+  if (!record || !isSafetyInspection(record)) return;
+  downloadSafetyCsv("safety-inspection", record.id, record.date,
+    ["Record ID", "Inspection", "Department", "Location", "Date", "Saved by", "Notes", "Attachments"],
+    [[record.id, record.type, areas[record.area]?.label || record.area, record.location || jobName(record.jobId),
+      record.date, record.createdBy, record.notes, record.files?.map((file) => file.name).join("; ")]]);
 }
 
 function printSafetyRecord(recordId, { summaryOnly = false } = {}) {
