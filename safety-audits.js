@@ -36,7 +36,7 @@ async function safetyAuditLoad(workspace) {
         .eq("area", workspace.area).order("audit_date", { ascending: false }).order("created_at", { ascending: false }).limit(100)
     ]);
     if (templates.error || records.error) throw templates.error || records.error;
-    workspace.templates = templates.data;
+    workspace.templates = templates.data.map((template) => safetyAuditTemplateForCompany(template, workspace.company));
     workspace.records = records.data;
     const template = workspace.templates.find((entry) => entry.id === workspace.templateId) || workspace.templates[0];
     if (template) await safetyAuditSelectTemplate(workspace, template);
@@ -236,6 +236,36 @@ function safetyAuditDisplayTitle(template) {
   return template.title === "2026 Safety Audit" ? "General Safety Audit" : template.title;
 }
 
+function safetyAuditTemplateForCompany(template, company) {
+  if (company !== "VALOR") return template;
+  // Update the display copy while preserving the imported source, scoring, and record IDs.
+  const brand = (value) => typeof value === "string"
+    ? value.replace(/\b(?:CMC(?:[ \t]+Americas)?|CMCO)\b/gi, "Valor Steel")
+    : value;
+  const brandNote = (note) => ({ ...note, text: brand(note.text) });
+  const source = template.source;
+  return {
+    ...template,
+    title: brand(template.title),
+    source: {
+      ...source,
+      sections: source.sections.map((section) => ({
+        ...section,
+        items: section.items.map((item) => ({
+          ...item,
+          text: brand(item.text),
+          fields: item.fields.map((field) => ({ ...field, label: brand(field.label), value: brand(field.value) })),
+          notes: item.notes.map(brandNote)
+        }))
+      })),
+      workbook: source.workbook.map((sheet) => ({
+        ...sheet,
+        nonempty: sheet.nonempty.map((cell) => ({ ...cell, value: brand(cell.value) }))
+      }))
+    }
+  };
+}
+
 function safetyAuditProgramStatus(section, draft, hidden, policy) {
   const applicability = draft.applicability?.[section.id];
   if (applicability !== "yes") return applicability === "no" ? "skipped" : "undecided";
@@ -403,10 +433,10 @@ function safetyAuditWarnings(result) {
 const safetyAuditAnswerLabels = { pass: "Pass", fail: "Fail", na: "N/A" };
 
 function safetyAuditReferenceText(sheetName, cell, value) {
-  const isCmcReference =
+  const isCompanyReference =
     (sheetName === "Contractor Safety" && ["D3", "D12", "D13"].includes(cell)) ||
     (sheetName === "Power Elevated Platforms" && cell === "D5");
-  if (!isCmcReference || typeof value !== "string" || !/^Per (?:the )?CMC\b/.test(value)) return value;
+  if (!isCompanyReference || typeof value !== "string" || !/^Per (?:the )?(?:CMC|Valor Steel)\b/.test(value)) return value;
   return value.replace(/\baccident(s?)\b/g, "incident$1");
 }
 
