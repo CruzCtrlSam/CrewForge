@@ -9249,6 +9249,8 @@ function renderSafetyForms() {
   const forms = state.safetyForms.filter((form) => form.area === state.selectedArea);
   const savedType = editing?.type || state.selectedSafetyFormType || "JHA";
   const selectedType = savedType === "2026 Safety Audit" ? "General Safety Audit" : savedType;
+  const draftToolbar = editing || selectedType === "General Safety Audit" ? "" : renderSafetyFormDraft(selectedType);
+  const draftFields = draftToolbar ? ' id="safetyDraftFields"' : "";
   const locationSuggestions = safetyLocationSuggestions();
   return `
     <section class="panel">
@@ -9262,8 +9264,10 @@ function renderSafetyForms() {
       ${editing ? `<div class="notice section-gap"><strong>${t("Editing saved accident report", "Editando reporte de accidente guardado")}</strong> &middot; ${escapeHtml(editing.accident?.employee || "")} &middot; ${escapeHtml(editing.date || "")}</div>` : ""}
       ${["Annual Evaluation", "General Safety Audit"].includes(selectedType) ? `
         <label class="section-gap">${t("Form type", "Tipo de forma")}<select id="safetyTypeSelect">${setOptions(safetyFormTypes, selectedType)}</select></label>
-        ${selectedType === "General Safety Audit" ? renderWorkbookAudit() : renderAnnualEvaluations()}
+        ${selectedType === "General Safety Audit" ? renderWorkbookAudit() : `${draftToolbar}<div${draftFields}>${renderAnnualEvaluations()}</div>`}
       </section>` : `
+      ${draftToolbar}
+      <div${draftFields}>
       <div class="form-grid section-gap">
         <label>Department<span class="es">Departamento</span><input value="${escapeHtml(area().label)}" disabled /></label>
         <label class="wide-field">Location / address / GPS<span class="es">Ubicacion / direccion / GPS</span><input id="safetyLocation" list="safetyLocationSuggestions" placeholder="Start typing an address, site name, or use GPS" /><datalist id="safetyLocationSuggestions">${locationSuggestions.map((location) => `<option value="${escapeHtml(location)}"></option>`).join("")}</datalist></label>
@@ -9279,6 +9283,7 @@ function renderSafetyForms() {
         <button class="primary-action" id="addSafetyForm" type="button" ${canSubmit ? "" : "disabled"}>${editing ? t("Save changes", "Guardar cambios") : t("Save accident report", "Guardar reporte de accidente")}</button>
         ${editing ? `<button class="secondary-action" id="cancelAccidentEdit" type="button">${t("Cancel edit", "Cancelar edicion")}</button>` : ""}
       </div>` : ""}
+      </div>
       <div class="offline-note section-gap">
         <strong>Offline use:</strong> records can be filled out in the browser and will stay on the device until sync is available.
         <span class="es">Uso sin conexion: se guarda en el equipo hasta sincronizar.</span>
@@ -11171,6 +11176,7 @@ function bindTabEvents() {
       state.selectedSafetyFormType = event.target.value;
       saveState();
       render();
+      safetyAuditSyncVisible();
     });
   }
   bindAccidentReportEdit();
@@ -13082,6 +13088,7 @@ function useSafetyGpsLocation() {
     const value = `${latitude.toFixed(6)}, ${longitude.toFixed(6)}${accuracy ? ` (accuracy ${Math.round(accuracy)} m)` : ""}`;
     if ($("safetyLocation")) $("safetyLocation").value = value;
     if ($("accidentLocation") && !$("accidentLocation").value.trim()) $("accidentLocation").value = value;
+    $("safetyLocation")?.dispatchEvent(new Event("input", { bubbles: true }));
     showToast("GPS location added");
   }, () => {
     showToast("GPS permission was denied or unavailable");

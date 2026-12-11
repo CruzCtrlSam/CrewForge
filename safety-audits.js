@@ -1,9 +1,10 @@
 const safetyAuditWorkspaces = new Map();
 
-function safetyAuditWorkspace() {
-  const key = JSON.stringify([state.companyCode, state.auth?.uid, state.selectedArea]);
+function safetyAuditWorkspace(formType = $("safetyAuditRoot")?.dataset.formType || "") {
+  const scope = [state.companyCode, state.auth?.uid, state.selectedArea];
+  const key = JSON.stringify(formType ? [...scope, formType] : scope);
   if (!safetyAuditWorkspaces.has(key)) {
-    safetyAuditWorkspaces.set(key, { key, company: state.companyCode.toUpperCase(), area: state.selectedArea, user: state.auth?.uid });
+    safetyAuditWorkspaces.set(key, { key, company: state.companyCode.toUpperCase(), area: state.selectedArea, user: state.auth?.uid, formType });
   }
   return safetyAuditWorkspaces.get(key);
 }
@@ -72,17 +73,20 @@ function safetyAuditDraftQuery() {
 }
 
 function safetyAuditDraftScope(query, workspace) {
-  query.eq("company_code", workspace.company).eq("template_id", workspace.template.id).eq("area", workspace.area);
-  return workspace.sharedId ? query.eq("draft_id", workspace.sharedId) : query.eq("owner_id", workspace.user);
+  query.eq("company_code", workspace.company).eq("area", workspace.area);
+  if (workspace.formType) query.eq("form_type", workspace.formType).is("template_id", null);
+  else query.eq("template_id", workspace.template.id);
+  if (workspace.sharedId) query.eq("draft_id", workspace.sharedId);
+  return query;
 }
 
 function safetyAuditDraftPayload(draft) {
-  const { id, date, location, responses, applicability, programStep } = draft;
-  return { id, date, location, responses, applicability, programStep };
+  const { id, date, location, responses, applicability, programStep, form } = draft;
+  return { id, date, location, responses, applicability, programStep, form };
 }
 
 function safetyAuditHasWork(draft) {
-  return Boolean(draft.location || draft.programStep || Object.keys(draft.responses || {}).length || Object.keys(draft.applicability || {}).length);
+  return Boolean(draft.form || draft.location || draft.programStep || Object.keys(draft.responses || {}).length || Object.keys(draft.applicability || {}).length);
 }
 
 function safetyAuditAdopt(workspace, remote) {
@@ -95,8 +99,9 @@ function safetyAuditAdopt(workspace, remote) {
 async function safetyAuditPull(workspace) {
   if (!workspace.template || !workspace.user) return;
   await safetyAuditFlush(workspace);
-  const { data, error } = await safetyAuditDraftQuery(workspace).select("draft_id,owner_id,revision,draft")
-    .eq("company_code", workspace.company).eq("template_id", workspace.template.id).eq("area", workspace.area);
+  const { data, error } = await safetyAuditDraftScope(
+    safetyAuditDraftQuery().select("draft_id,owner_id,revision,draft"), { ...workspace, sharedId: null }
+  );
   if (error) {
     workspace.syncMessage = "CrewForge is unavailable. Draft changes stay on this device.";
     return;
@@ -110,8 +115,7 @@ async function safetyAuditPull(workspace) {
     if (unsynced && local.syncRevision !== remote.revision) workspace.syncConflict = remote;
     else if (!unsynced) safetyAuditAdopt(workspace, remote);
   } else if (workspace.sharedId || local.syncRevision) {
-    workspace.syncMessage = "This draft was completed or is no longer shared.";
-    workspace.syncClosed = true;
+    safetyAuditCloseUnavailableDraft(workspace);
     return;
   } else if (unsynced) {
     local.syncPending = true;
@@ -121,6 +125,16 @@ async function safetyAuditPull(workspace) {
   if (!workspace.sharedId && workspace.draft.syncRevision) {
     const shares = await cloud.from("safety_audit_draft_shares").select("recipient_email").eq("draft_id", workspace.draft.id);
     if (!shares.error) workspace.shareEmails = shares.data.map((row) => row.recipient_email);
+  }
+}
+
+function safetyAuditCloseUnavailableDraft(workspace) {
+  workspace.syncClosed = true;
+  workspace.syncMessage = "This draft was completed, discarded, or is no longer shared.";
+  if (workspace.sharedId) {
+    workspace.draft = { id: crypto.randomUUID(), date: localDateInputValue(), location: "", responses: {}, applicability: {}, programStep: 0 };
+    workspace.deviceFiles = null;
+    safetyAuditCacheDraft(workspace);
   }
 }
 
@@ -165,16 +179,18 @@ async function safetyAuditSendDraft(workspace) {
       } else {
         result = await safetyAuditDraftQuery(workspace).insert({
           ...row, draft_id: draft.id, company_code: workspace.company, owner_id: workspace.user,
-          template_id: workspace.template.id, area: workspace.area
+          template_id: workspace.template.id, area: workspace.area,
+          ...(workspace.formType ? { form_type: workspace.formType } : {})
         }).select("revision").single();
       }
       if (result.error && result.error.code !== "23505") throw result.error;
       if (!result.data) {
-        const remote = await safetyAuditDraftScope(safetyAuditDraftQuery(workspace).select("draft_id,owner_id,revision,draft"), workspace).maybeSingle();
+        const lookup = safetyAuditDraftScope(safetyAuditDraftQuery().select("draft_id,owner_id,revision,draft"), workspace);
+        if (!workspace.sharedId) lookup.eq("owner_id", workspace.user);
+        const remote = await lookup.maybeSingle();
         if (remote.error) throw remote.error;
         workspace.syncConflict = remote.data;
-        workspace.syncClosed = !remote.data;
-        safetyAuditShowSync(workspace, "This draft was completed or is no longer shared.");
+        if (!remote.data) safetyAuditCloseUnavailableDraft(workspace);
         safetyAuditRefresh(workspace);
         return;
       }
@@ -264,7 +280,7 @@ function safetyAuditProgramSummary(result, applicability) {
 function renderWorkbookAudit() {
   if (!["Admin", "Safety"].includes(state.auth?.role)) return `<div class="notice">Safety or Admin access is required.</div>`;
   if (!cloud) return `<div class="notice">Connect to CrewForge to open company audits.</div>`;
-  const workspace = safetyAuditWorkspace();
+  const workspace = safetyAuditWorkspace("");
   if (workspace.loading || (!workspace.templates && !workspace.error)) return '<div id="safetyAuditRoot">Loading safety audits…</div>';
   const admin = state.auth.role === "Admin";
   const template = workspace.template;
@@ -279,7 +295,7 @@ function renderWorkbookAudit() {
       ${renderSafetyAuditSharing(workspace)}
       <label>Saved audits<select id="safetyAuditRecord" ${workspace.busy ? "disabled" : ""}>
         <option value="">Current draft</option>${workspace.records.map((entry) => `<option value="${escapeHtml(entry.id)}" ${entry.id === record?.id ? "selected" : ""}>${escapeHtml(entry.audit_date)} · ${escapeHtml(entry.location)}</option>`).join("")}</select></label>
-      ${renderSafetyAuditEditor(workspace, admin)}
+      ${workspace.syncClosed && !record ? "" : renderSafetyAuditEditor(workspace, admin)}
     ` : workspace.error ? "" : '<p class="notice">A company Admin can import the General Safety Audit template here.</p>'}
   </div>`;
 }
@@ -300,15 +316,18 @@ function renderSafetyAuditSharing(workspace) {
       </div>` : ""}
       ${workspace.syncClosed ? `<button type="button" class="secondary-action" data-safety-audit="open-own-draft" ${disabled}>
         ${sharedId ? "Return to my draft" : "Start a new draft"}</button>` : `
-      <button type="button" class="secondary-action" data-safety-audit="refresh-draft" ${disabled}>Check for updates</button>
-      ${sharedId ? "<p>Shared with you. Your edits sync to the same draft.</p>" : `<details class="section-gap" ${workspace.shareOpen ? "open" : ""}>
-        <summary>Share draft</summary>
+      <div class="action-row section-gap">
+        ${sharedId ? "" : `<button type="button" class="primary-action" data-safety-audit="toggle-share" aria-expanded="${!!workspace.shareOpen}" aria-controls="safetyAuditSharingPanel" ${disabled}>Share</button>
+          <button type="button" class="danger-action" data-safety-audit="discard-draft" ${disabled}>Discard Draft</button>`}
+        <button type="button" class="secondary-action" data-safety-audit="refresh-draft" ${disabled}>Check for updates</button>
+      </div>
+      ${sharedId ? "<p>Shared with you. Your edits sync to the same draft.</p>" : `<section id="safetyAuditSharingPanel" class="section-gap" ${workspace.shareOpen ? "" : "hidden"}>
         <p>Invite a Safety or Admin teammate in your company. They can open the shared draft in this department.</p>
         <label>Teammate’s email<input id="safetyAuditShareEmail" type="email" autocomplete="off" ${disabled}></label>
         <button type="button" class="secondary-action" data-safety-audit="share-draft" ${disabled}>Share with teammate</button>
         ${(workspace.shareEmails || []).map((email) => `<div class="action-row"><span>${escapeHtml(email)}</span>
           <button type="button" class="secondary-action" data-safety-audit="revoke-draft" data-share-email="${escapeHtml(email)}" ${disabled}>Remove access</button></div>`).join("")}
-      </details>`}`}`}`;
+      </section>`}`}`}`;
 }
 
 function renderSafetyAuditEditor(workspace, admin) {
@@ -425,6 +444,127 @@ function safetyAuditSaveDraft(workspace, immediate = false) {
   workspace.draftTimer = setTimeout(() => void safetyAuditFlush(workspace), 350);
 }
 
+async function safetyAuditDiscard(workspace) {
+  clearTimeout(workspace.draftTimer);
+  if (workspace.flushDraft) await workspace.flushDraft;
+  if (workspace.sharedId || workspace.syncConflict) throw new Error("Review the latest copy as the draft owner before discarding.");
+  const { draft, template } = workspace;
+  const { error } = await cloud.rpc("discard_safety_audit_draft", {
+    p_id: draft.id, p_revision: draft.syncRevision || null
+  });
+  if (error) throw error;
+  try {
+    localStorage.removeItem(safetyAuditDraftKey(workspace, template));
+  } catch {
+    showToast("Discarded from CrewForge. This browser could not clear its local copy.");
+  }
+  workspace.draft = { id: crypto.randomUUID(), date: localDateInputValue(), location: "", responses: {}, applicability: {}, programStep: 0 };
+  workspace.shareEmails = [];
+  workspace.shareOpen = false;
+  workspace.syncClosed = false;
+  workspace.syncConflict = null;
+  workspace.syncMessage = "Draft discarded";
+  workspace.deviceFiles = null;
+  safetyAuditCacheDraft(workspace);
+  showToast("Draft discarded and shared access removed.");
+}
+
+function renderSafetyFormDraft(formType) {
+  if (!cloud || !["Admin", "Safety"].includes(state.auth?.role)) return "";
+  const workspace = safetyAuditWorkspace(formType);
+  if (!workspace.template) {
+    workspace.template = { id: null };
+    workspace.draft = safetyAuditDraft(workspace, workspace.template);
+  }
+  return `<div id="safetyAuditRoot" data-form-type="${escapeHtml(formType)}">
+    ${workspace.error ? `<p class="notice" role="alert">${escapeHtml(workspace.error)}</p>` : ""}
+    ${workspace.formReady ? renderSafetyAuditSharing(workspace) : '<p role="status">Checking for a saved draft…</p>'}
+    <p class="sub">Shared drafts include form answers. Attach evidence and sign on the device where you save the form.</p>
+  </div>`;
+}
+
+function safetyFormDraftControls(fields) {
+  return [...fields.querySelectorAll("input:not([type=file]), textarea, select")].filter((control) =>
+    !control.disabled && !control.readOnly && control.id !== "safetyTypeSelect");
+}
+
+function safetyFormDraftControlKey(control) {
+  if (control.id) return control.id;
+  if (control.dataset.accidentYn) return "yn:" + control.dataset.accidentYn;
+  if (control.dataset.accidentInjury) return "injury:" + control.dataset.accidentInjury;
+  if (control.name.startsWith("answer-")) return control.name + ":" + control.value;
+  return control.name;
+}
+
+function captureSafetyFormDraft(workspace) {
+  const fields = $("safetyDraftFields");
+  if (!fields || !$("safetyAuditRoot") || safetyAuditWorkspace() !== workspace || workspace.syncClosed || !workspace.formReady) return;
+  const form = {
+    controls: Object.fromEntries(safetyFormDraftControls(fields).filter((control) => !control.closest(".annual-action"))
+      .map((control) => [safetyFormDraftControlKey(control), control.type === "checkbox" ? control.checked : control.value])),
+    body: [...fields.querySelectorAll('[data-accident-body-region][aria-pressed="true"]')].map((button) => button.dataset.accidentBodyRegion),
+    actions: [...fields.querySelectorAll(".annual-action")].map((row) =>
+      Object.fromEntries([...row.querySelectorAll("input")].map((input) => [input.name, input.value])))
+  };
+  workspace.draft.form = form;
+  workspace.draft.location = form.controls.safetyLocation || form.controls.location || "";
+  workspace.draft.date = form.controls.safetyDate || form.controls.date || localDateInputValue();
+  if ($("safetyFiles")?.files?.length) workspace.deviceFiles = $("safetyFiles").files;
+  safetyAuditSaveDraft(workspace);
+}
+
+function bindSafetyFormDraft(workspace) {
+  const fields = $("safetyDraftFields");
+  if (!fields) return;
+  if (!workspace.formReady && !workspace.loading) {
+    workspace.loading = true;
+    void safetyAuditPull(workspace).finally(() => {
+      workspace.loading = false;
+      workspace.formReady = true;
+      safetyAuditRefresh(workspace);
+    });
+  }
+  fields.inert = workspace.syncClosed || !workspace.formReady;
+  fields.hidden = !!workspace.syncClosed;
+  const form = workspace.draft.form;
+  if (form) {
+    const topic = $("annualEvaluationTopic");
+    const savedTopic = form.controls?.annualEvaluationTopic;
+    if (topic && savedTopic && topic.value !== savedTopic && Object.hasOwn(annualEvaluationTopics, savedTopic)) {
+      topic.value = savedTopic;
+      $("annualEvaluationChecklist").innerHTML = renderAnnualChecklist(savedTopic);
+    }
+    if ($("annualActionRows") && Array.isArray(form.actions)) {
+      $("annualActionRows").innerHTML = form.actions.map(renderAnnualAction).join("");
+    }
+    for (const control of safetyFormDraftControls(fields)) {
+      const value = form.controls?.[safetyFormDraftControlKey(control)];
+      if (control.type === "checkbox" && typeof value === "boolean") control.checked = value;
+      else if (typeof value === "string") control.value = value;
+    }
+    for (const button of fields.querySelectorAll("[data-accident-body-region]")) {
+      button.setAttribute("aria-pressed", String(form.body?.includes(button.dataset.accidentBodyRegion) || false));
+    }
+  }
+  if ($("safetyFiles") && workspace.deviceFiles) $("safetyFiles").files = workspace.deviceFiles;
+  const capture = () => queueMicrotask(() => {
+    if (fields.isConnected) captureSafetyFormDraft(workspace);
+  });
+  fields.addEventListener("input", (event) => {
+    if (event.target.id !== "safetyTypeSelect") capture();
+  });
+  fields.addEventListener("change", (event) => {
+    if (event.target.id === "safetyTypeSelect") return;
+    if (event.target.id === "safetyFiles") workspace.deviceFiles = event.target.files;
+    capture();
+  });
+  fields.addEventListener("click", (event) => {
+    if (event.target.closest("[data-accident-body-region], [data-remove-annual-action], #annualAddAction")) {
+      capture();
+    }
+  });
+}
+
 function safetyAuditUpdatePreview(workspace) {
   const source = workspace.template.source;
   const result = SafetyAuditScoring.score(source, safetyAuditSubmissionResponses(source, workspace.draft), workspace.hidden);
@@ -484,7 +624,8 @@ function bindWorkbookAudit() {
   const root = $("safetyAuditRoot");
   if (!root) return;
   const workspace = safetyAuditWorkspace();
-  if (!workspace.templates && !workspace.loading && !workspace.error) void safetyAuditLoad(workspace);
+  if (workspace.formType) bindSafetyFormDraft(workspace);
+  else if (!workspace.templates && !workspace.loading && !workspace.error) void safetyAuditLoad(workspace);
   root.addEventListener("input", (event) => {
     if (workspace.record || workspace.busy || workspace.syncClosed || !workspace.draft) return;
     const target = event.target;
@@ -511,6 +652,7 @@ function bindWorkbookAudit() {
         workspace.syncClosed = false;
         workspace.syncMessage = "";
         workspace.shareEmails = [];
+        workspace.deviceFiles = null;
         workspace.record = null;
         workspace.draft = safetyAuditDraft(workspace, workspace.template);
         await safetyAuditPull(workspace);
@@ -551,8 +693,23 @@ function bindWorkbookAudit() {
     const button = event.target.closest("[data-safety-audit]");
     if (!button || workspace.busy) return;
     const action = button.dataset.safetyAudit;
+    if (workspace.formType === "Annual Evaluation" &&
+        ["share-draft", "revoke-draft", "refresh-draft", "use-crewforge-draft", "keep-device-draft"].includes(action) &&
+        $("safetyDraftFields")?.querySelector('canvas[data-has-ink="true"]')) {
+      return showToast("Save or clear the signature on this device before sharing or refreshing the draft.");
+    }
     if (action === "reload") {
       void safetyAuditLoad(workspace);
+    } else if (action === "toggle-share") {
+      workspace.shareOpen = !workspace.shareOpen;
+      button.setAttribute("aria-expanded", String(workspace.shareOpen));
+      $("safetyAuditSharingPanel").hidden = !workspace.shareOpen;
+      if (workspace.shareOpen) $("safetyAuditShareEmail")?.focus();
+    } else if (action === "discard-draft") {
+      if (!workspace.draft.syncRevision && !safetyAuditHasWork(workspace.draft)) return showToast("There is no draft to discard.");
+      if (confirm("Discard this draft? Its answers and all shared access will be removed. This cannot be undone.")) {
+        void safetyAuditAction(workspace, () => safetyAuditDiscard(workspace));
+      }
     } else if (action === "refresh-draft") {
       void safetyAuditAction(workspace, () => safetyAuditPull(workspace));
     } else if (action === "open-own-draft") {
@@ -588,7 +745,8 @@ function bindWorkbookAudit() {
       void safetyAuditAction(workspace, async () => {
         if (workspace.sharedId || !email || !email.includes("@")) throw new Error("Enter your teammate’s company sign-in email.");
         if (!workspace.draft.syncRevision) await safetyAuditSaveDraft(workspace, true);
-        if (!workspace.draft.syncRevision || workspace.syncConflict || workspace.syncClosed) throw new Error("Sync your draft before sharing.");
+        else await safetyAuditFlush(workspace);
+        if (!workspace.draft.syncRevision || workspace.draft.syncPending || workspace.syncConflict || workspace.syncClosed) throw new Error("Sync your draft before sharing.");
         const { error } = await cloud.rpc("change_safety_audit_draft_share", {
           p_id: workspace.draft.id, p_email: email, p_grant: action === "share-draft"
         });
@@ -676,7 +834,8 @@ async function safetyAuditFinish(workspace) {
 function safetyAuditSyncVisible() {
   if (!$("safetyAuditRoot") || !state.auth?.uid) return;
   const workspace = safetyAuditWorkspace();
-  if (!workspace.record && workspace.template && !workspace.busy) {
+  if (workspace.formType === "Annual Evaluation" && $("safetyDraftFields")?.querySelector('canvas[data-has-ink="true"]')) return;
+  if (!workspace.record && workspace.template && !workspace.busy && !workspace.loading) {
     void safetyAuditAction(workspace, () => safetyAuditPull(workspace));
   }
 }
