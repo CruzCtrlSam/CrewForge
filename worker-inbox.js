@@ -1,5 +1,5 @@
 const workerInboxKinds = {
-  "near-miss": "Near Miss", accident: "Accident", "shop-inspection": "Shop Inspection", "field-audit": "Installation Field Audit"
+  "near-miss": "Near Miss", accident: "Incident", "shop-inspection": "Shop Inspection", "field-audit": "Installation Field Audit"
 };
 const workerInboxLabels = {
   reporter: "Submitted by", location: "Location", date: "Date", time: "Time", equipment: "Equipment",

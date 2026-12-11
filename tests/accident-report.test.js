@@ -25,10 +25,11 @@ function renderReport(record, summaryOnly = false) {
   return html;
 }
 
-test("accident printing uses compact rows and preserves narrative text", () => {
+test("incident printing uses compact rows and preserves narrative text", () => {
   const html = renderReport({ date: "2026-12-08", location: "Shop", notes: "", files: [],
     accident: { employee: "Worker", whatHappened: "First line\nSecond <line>", witnesses: "None" } });
   assert.match(html, /@page\s*\{ size: letter portrait/);
+  assert.match(html, /<title>Incident Report - Worker<\/title>/);
   assert.match(html, /First line\nSecond &lt;line&gt;/);
   assert.match(html, /911 called/);
   assert.match(html, /valor-steel-logo\.png/);
@@ -43,6 +44,7 @@ test("printed summary comes first, and the standalone summary excludes investiga
       whatHappened: "Worker reported a cut.", cause: "Investigated cause", witnesses: "Witness name" } };
   const full = renderReport(record);
   const summary = renderReport(record, true);
+  assert.match(summary, /Incident Management Summary/);
   for (const html of [full, summary]) {
     assert.match(html, /First aid/);
     assert.match(html, /Employee able to continue work<\/strong><br>Yes/);
@@ -83,7 +85,7 @@ test("email drafts present only summary facts in paragraphs", () => {
     section("function accidentSummaryFields", "function openAccidentEmailDraft") +
     "\naccidentEmailDraft");
   const { subject, body } = draft(record);
-  assert.equal(subject, "Accident summary | Skids | 2026-12-09");
+  assert.equal(subject, "Incident summary | Skids | 2026-12-09");
   assert.match(body, /2026-12-09\. The report identifies the employee as Worker\. The department was recorded as Skids\./);
   assert.match(body, /treatment as First aid\. The employee was able to continue working\./);
   assert.match(body, /nail area/);
@@ -106,7 +108,8 @@ test("editing a submitted report preserves its status, identity, and existing ev
     collectAccidentReportData: () => ({ employee: "Worker", status: "Submitted", injuryTypes: ["Cut/laceration"], bodyPartSelections: ["rightIndexTip"] }),
     filesToStoredAttachments: async () => [], setLastEdited(record) { record.lastEditedBy = "Editor"; }
   });
-  vm.runInContext(section("let accidentReportEdit", "function renderSafetyForms") +
+  vm.runInContext(section("function incidentDisplayLabel", "function renderLogin") +
+    section("let accidentReportEdit", "function renderSafetyForms") +
     section("async function addSafetyFormRecord", "function useSafetyGpsLocation") +
     '\naccidentReportEdit = { id: "existing", company: "VALOR", user: "editor" };', context);
   await context.addSafetyFormRecord();
@@ -118,4 +121,15 @@ test("editing a submitted report preserves its status, identity, and existing ev
   assert.equal(report.lastEditedBy, "Editor");
   assert.equal(report.files[0].id, "evidence");
   assert.equal(report.accident.bodyPartSelections[0], "rightIndexTip");
+});
+
+test("legacy incident and delay values keep their selected state under the new labels", () => {
+  const { setOptions, incidentDisplayLabel } = vm.runInNewContext(
+    section("function setOptions", "function renderLogin") +
+    "\n({ setOptions, incidentDisplayLabel })"
+  );
+  assert.equal(setOptions(["JHA", "Accident Report"], "Accident Report", incidentDisplayLabel),
+    '<option value="JHA" >JHA</option><option value="Accident Report" selected>Incident Report</option>');
+  assert.equal(setOptions(["Accident"], "Accident", incidentDisplayLabel),
+    '<option value="Accident" selected>Incident</option>');
 });

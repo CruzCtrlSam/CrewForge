@@ -112,7 +112,7 @@ const employeeIncidentCategories = [
   ["Equipment misuse or damage", "Uso indebido o dano de equipo"],
   ["Lockout/tagout violation", "Incumplimiento de bloqueo/etiquetado"],
   ["PPE violation", "Incumplimiento de EPP"],
-  ["Near miss", "Casi accidente"],
+  ["Near miss", "Cuasi incidente"],
   ["Property damage", "Dano a propiedad"],
   ["Other", "Otro"]
 ];
@@ -3391,6 +3391,17 @@ function setOptions(values, selected, labeler = (value) => value, valueGetter = 
   return values.map((value) => `<option value="${valueGetter(value)}" ${valueGetter(value) === selected ? "selected" : ""}>${labeler(value)}</option>`).join("");
 }
 
+function incidentDisplayLabel(value) {
+  // Older records and draft-sharing RPCs use the original values.
+  switch (value) {
+    case "Accident": return "Incident";
+    case "Accident Report": return "Incident Report";
+    case "Accident report edited": return "Incident report edited";
+    case "Accident report saved": return "Incident report saved";
+    default: return value;
+  }
+}
+
 function renderLogin() {
   $("app").innerHTML = `
     <main class="login-screen">
@@ -6400,12 +6411,12 @@ function productionSummaryTable() {
         ${productionForArea()
           .map((item) => {
             if (item.productionMode === "foundation") {
-              return `<tr><td><strong>${item.foundationId}</strong></td><td>${jobName(item.jobId)}</td><td>${item.component}</td><td>Complete</td><td>${item.delay}</td></tr>`;
+              return `<tr><td><strong>${item.foundationId}</strong></td><td>${jobName(item.jobId)}</td><td>${item.component}</td><td>Complete</td><td>${incidentDisplayLabel(item.delay)}</td></tr>`;
             }
             if (item.productionMode === "custom") {
-              return `<tr><td><strong>${item.code}</strong></td><td>${jobName(item.jobId)}</td><td>${preciseNumber(item.completedQty || 0)} ${item.unit || ""}</td><td>${preciseNumber(item.completedQty || 0)} / ${preciseNumber(item.planned || 0)} ${item.unit || ""}</td><td>${item.delay}</td></tr>`;
+              return `<tr><td><strong>${item.code}</strong></td><td>${jobName(item.jobId)}</td><td>${preciseNumber(item.completedQty || 0)} ${item.unit || ""}</td><td>${preciseNumber(item.completedQty || 0)} / ${preciseNumber(item.planned || 0)} ${item.unit || ""}</td><td>${incidentDisplayLabel(item.delay)}</td></tr>`;
             }
-            return `<tr><td><strong>${item.code}</strong></td><td>${jobName(item.jobId)}</td><td>${preciseNumber(item.completedQty || 0)} / ${productionQuantity(item) || "-"}</td><td>${number(completedWeight(item))} lbs</td><td>${item.delay}</td></tr>`;
+            return `<tr><td><strong>${item.code}</strong></td><td>${jobName(item.jobId)}</td><td>${preciseNumber(item.completedQty || 0)} / ${productionQuantity(item) || "-"}</td><td>${number(completedWeight(item))} lbs</td><td>${incidentDisplayLabel(item.delay)}</td></tr>`;
           })
           .join("")}
       </tbody>
@@ -6599,12 +6610,12 @@ function deliverableProductionTable(items) {
           .map((item) => {
             const date = dateInputValue(item.completedAt || item.week || state.selectedWeek, state.selectedWeek);
             if (item.productionMode === "foundation") {
-              return `<tr><td>${date}</td><td>${item.foreman || ""}</td><td><strong>${item.foundationId}</strong></td><td>${jobName(item.jobId)}</td><td>${item.component}</td><td>Complete</td><td>${item.delay}</td></tr>`;
+              return `<tr><td>${date}</td><td>${item.foreman || ""}</td><td><strong>${item.foundationId}</strong></td><td>${jobName(item.jobId)}</td><td>${item.component}</td><td>Complete</td><td>${incidentDisplayLabel(item.delay)}</td></tr>`;
             }
             if (item.productionMode === "custom") {
-              return `<tr><td>${date}</td><td>${item.foreman || ""}</td><td><strong>${item.code}</strong></td><td>${jobName(item.jobId)}</td><td>${preciseNumber(item.completedQty || 0)} ${item.unit || ""}</td><td>${preciseNumber(item.completedQty || 0)} / ${preciseNumber(item.planned || 0)} ${item.unit || ""}</td><td>${item.delay}</td></tr>`;
+              return `<tr><td>${date}</td><td>${item.foreman || ""}</td><td><strong>${item.code}</strong></td><td>${jobName(item.jobId)}</td><td>${preciseNumber(item.completedQty || 0)} ${item.unit || ""}</td><td>${preciseNumber(item.completedQty || 0)} / ${preciseNumber(item.planned || 0)} ${item.unit || ""}</td><td>${incidentDisplayLabel(item.delay)}</td></tr>`;
             }
-            return `<tr><td>${date}</td><td>${item.foreman || ""}</td><td><strong>${item.code}</strong></td><td>${jobName(item.jobId)}</td><td>${preciseNumber(item.completedQty || 0)} / ${productionQuantity(item) || "-"}</td><td>${number(completedWeight(item))} lbs</td><td>${item.delay}</td></tr>`;
+            return `<tr><td>${date}</td><td>${item.foreman || ""}</td><td><strong>${item.code}</strong></td><td>${jobName(item.jobId)}</td><td>${preciseNumber(item.completedQty || 0)} / ${productionQuantity(item) || "-"}</td><td>${number(completedWeight(item))} lbs</td><td>${incidentDisplayLabel(item.delay)}</td></tr>`;
           })
           .join("")}
       </tbody>
@@ -6841,8 +6852,8 @@ function activityLogTable() {
           .map((entry) => `<tr>
             <td>${entry.at || ""}</td>
             <td><strong>${entry.actor || ""}</strong><span class="sub">${entry.role || ""}</span></td>
-            <td>${entry.action || ""}</td>
-            <td>${[entry.week, entry.foreman, entry.employee, entry.job, entry.field].filter(Boolean).join(" · ")}</td>
+            <td>${incidentDisplayLabel(entry.action) || ""}</td>
+            <td>${[entry.week, entry.foreman, entry.employee, entry.job, incidentDisplayLabel(entry.field)].filter(Boolean).join(" · ")}</td>
           </tr>`)
           .join("")}
       </tbody>
@@ -7262,7 +7273,7 @@ function renderProductionCard(item) {
         <div class="production-fieldset delay-fieldset">
           <h4>Delay<span class="es">Retraso</span></h4>
           <div class="production-fields two-up">
-            <label>Delay reason<span class="es">Razon de retraso</span><select data-prod="${item.id}" data-field="delay" ${!canEdit ? "disabled" : ""}>${setOptions(delayReasons, item.delay || "No delay")}</select></label>
+            <label>Delay reason<span class="es">Razon de retraso</span><select data-prod="${item.id}" data-field="delay" ${!canEdit ? "disabled" : ""}>${setOptions(delayReasons, item.delay || "No delay", incidentDisplayLabel)}</select></label>
             <label>Why / notes<span class="es">Por que / notas</span><input data-prod="${item.id}" data-field="delayNote" value="${item.delayNote || ""}" ${!canEdit ? "disabled" : ""} /></label>
           </div>
         </div>
@@ -7307,7 +7318,7 @@ function renderCustomProductionCard(item) {
         <div class="production-fieldset delay-fieldset">
           <h4>Delay<span class="es">Retraso</span></h4>
           <div class="production-fields two-up">
-            <label>Delay reason<span class="es">Razon de retraso</span><select data-prod="${item.id}" data-field="delay" ${!canEdit ? "disabled" : ""}>${setOptions(delayReasons, item.delay || "No delay")}</select></label>
+            <label>Delay reason<span class="es">Razon de retraso</span><select data-prod="${item.id}" data-field="delay" ${!canEdit ? "disabled" : ""}>${setOptions(delayReasons, item.delay || "No delay", incidentDisplayLabel)}</select></label>
             <label>Why / notes<span class="es">Por que / notas</span><input data-prod="${item.id}" data-field="delayNote" value="${item.delayNote || ""}" ${!canEdit ? "disabled" : ""} /></label>
           </div>
         </div>
@@ -7348,7 +7359,7 @@ function renderFoundationProductionCard(item) {
         <div class="production-fieldset delay-fieldset">
           <h4>Delay<span class="es">Retraso</span></h4>
           <div class="production-fields two-up">
-            <label>Delay reason<span class="es">Razon de retraso</span><select data-prod="${item.id}" data-field="delay" ${!canEdit ? "disabled" : ""}>${setOptions(delayReasons, item.delay || "No delay")}</select></label>
+            <label>Delay reason<span class="es">Razon de retraso</span><select data-prod="${item.id}" data-field="delay" ${!canEdit ? "disabled" : ""}>${setOptions(delayReasons, item.delay || "No delay", incidentDisplayLabel)}</select></label>
             <label>Why / notes<span class="es">Por que / notas</span><input data-prod="${item.id}" data-field="delayNote" value="${item.delayNote || ""}" ${!canEdit ? "disabled" : ""} /></label>
           </div>
         </div>
@@ -8768,7 +8779,7 @@ function canManageSafetyForms() {
 
 const safetyCaseTypes = [
   ["Accident Report", "Injury or illness", "Lesion o enfermedad"],
-  ["Near Miss", "Near miss", "Casi accidente"],
+  ["Near Miss", "Near miss", "Cuasi incidente"],
   ["Property / Vehicle Damage", "Property or vehicle damage", "Dano material o vehicular"]
 ];
 const safetyCaseStatuses = ["Open", "Investigating", "Closed"];
@@ -8838,7 +8849,7 @@ function renderValorSafetyDashboard(today) {
         [en, cases.filter((record) => record.type === type).length]))}
     </div>
     <section class="section-gap" id="valorQrDashboard" data-year="${year}">
-      <h3>${t("Approved QR near misses", "Casi accidentes QR aprobados")}</h3>
+      <h3>${t("Approved QR near misses", "Cuasi incidentes QR aprobados")}</h3>
       <div id="valorQrDashboardResults" role="status"></div>
     </section>
   </div>`;
@@ -8894,7 +8905,7 @@ function renderSafetyCases() {
             <article class="document-card">
               <div><span class="tag">${escapeHtml(safetyCaseStatus(record))}</span>
               <h3>${escapeHtml(record.accident?.employee || record.location)}</h3>
-              <p class="sub">${escapeHtml(record.type)} &middot; ${escapeHtml(record.date)} &middot; ${escapeHtml(record.location)}</p></div>
+              <p class="sub">${escapeHtml(incidentDisplayLabel(record.type))} &middot; ${escapeHtml(record.date)} &middot; ${escapeHtml(record.location)}</p></div>
               <div class="document-actions">
                 <button class="primary-action table-action" data-open-safety-case="${escapeHtml(record.id)}" type="button">${t("Open case", "Abrir caso")}</button>
               </div>
@@ -9225,9 +9236,9 @@ function renderSafetyForms() {
         </div>
         <span class="tag sync-tag">Offline draft ready<span class="es">Borrador sin conexion</span></span>
       </div>
-      ${editing ? `<div class="notice section-gap"><strong>${t("Editing saved accident report", "Editando reporte de accidente guardado")}</strong> &middot; ${escapeHtml(editing.accident?.employee || "")} &middot; ${escapeHtml(editing.date || "")}</div>` : ""}
+      ${editing ? `<div class="notice section-gap"><strong>${t("Editing saved incident report", "Editando reporte de incidente guardado")}</strong> &middot; ${escapeHtml(editing.accident?.employee || "")} &middot; ${escapeHtml(editing.date || "")}</div>` : ""}
       ${["Annual Evaluation", "General Safety Audit"].includes(selectedType) ? `
-        <label class="section-gap">${t("Form type", "Tipo de forma")}<select id="safetyTypeSelect">${setOptions(safetyFormTypes, selectedType)}</select></label>
+        <label class="section-gap">${t("Form type", "Tipo de forma")}<select id="safetyTypeSelect">${setOptions(safetyFormTypes, selectedType, incidentDisplayLabel)}</select></label>
         ${selectedType === "General Safety Audit" ? renderWorkbookAudit() : `${draftToolbar}<div${draftFields}>${renderAnnualEvaluations()}</div>`}
       </section>` : `
       ${draftToolbar}
@@ -9236,7 +9247,7 @@ function renderSafetyForms() {
         <label>Department<span class="es">Departamento</span><input value="${escapeHtml(area().label)}" disabled /></label>
         <label class="wide-field">Location / address / GPS<span class="es">Ubicacion / direccion / GPS</span><input id="safetyLocation" list="safetyLocationSuggestions" placeholder="Start typing an address, site name, or use GPS" /><datalist id="safetyLocationSuggestions">${locationSuggestions.map((location) => `<option value="${escapeHtml(location)}"></option>`).join("")}</datalist></label>
         <button class="secondary-action form-button" id="useSafetyGps" type="button">${t("Use GPS", "Usar GPS")}</button>
-        <label>Form type<span class="es">Tipo de forma</span><select id="safetyTypeSelect" ${editing ? "disabled" : ""}>${setOptions(safetyFormTypes, selectedType)}</select></label>
+        <label>Form type<span class="es">Tipo de forma</span><select id="safetyTypeSelect" ${editing ? "disabled" : ""}>${setOptions(safetyFormTypes, selectedType, incidentDisplayLabel)}</select></label>
         <label>Date<span class="es">Fecha</span><input id="safetyDate" type="date" value="${dateInputValue(state.selectedWeek, state.selectedWeek)}" /></label>
         <label>Notes<span class="es">Notas</span><input id="safetyNotes" placeholder="Topic, hazard, permit number, or inspection note" /></label>
         <label>Evidence / completed form<span class="es">Evidencia / forma completa</span><input id="safetyFiles" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" multiple /></label>
@@ -9244,7 +9255,7 @@ function renderSafetyForms() {
       </div>
       ${selectedType === "Accident Report" ? renderAccidentReportFields() : ""}
       ${selectedType === "Accident Report" ? `<div class="action-row section-gap">
-        <button class="primary-action" id="addSafetyForm" type="button" ${canSubmit ? "" : "disabled"}>${editing ? t("Save changes", "Guardar cambios") : t("Save accident report", "Guardar reporte de accidente")}</button>
+        <button class="primary-action" id="addSafetyForm" type="button" ${canSubmit ? "" : "disabled"}>${editing ? t("Save changes", "Guardar cambios") : t("Save incident report", "Guardar reporte de incidente")}</button>
         ${editing ? `<button class="secondary-action" id="cancelAccidentEdit" type="button">${t("Cancel edit", "Cancelar edicion")}</button>` : ""}
       </div>` : ""}
       </div>
@@ -9275,7 +9286,7 @@ function renderAccidentReportFields() {
   return `
     <div class="accident-report-form section-gap">
       <div>
-        <h3>Accident Report<span class="es">Reporte de accidente</span></h3>
+        <h3>Incident Report<span class="es">Reporte de incidente</span></h3>
         <p class="sub">Structured from the company injury report template. Safety/Admin can review and print the finished report.</p>
       </div>
       <div class="form-grid">
@@ -9312,8 +9323,8 @@ function renderAccidentReportFields() {
         <label class="wide-field">Treatment / doctor / hospital<span class="es">Tratamiento / doctor / hospital</span><input id="accidentTreatment" placeholder="First aid, clinic, ER, doctor name..." /></label>
       </div>
       <div class="form-grid">
-        <label class="wide-field">What happened<span class="es">Que paso</span><textarea id="accidentWhatHappened" placeholder="Describe the accident clearly"></textarea></label>
-        <label class="wide-field">What directly caused the accident<span class="es">Que causo directamente el accidente</span><textarea id="accidentCause" placeholder="Direct cause / root cause"></textarea></label>
+        <label class="wide-field">What happened<span class="es">Que paso</span><textarea id="accidentWhatHappened" placeholder="Describe the incident clearly"></textarea></label>
+        <label class="wide-field">What directly caused the incident<span class="es">Que causo directamente el incidente</span><textarea id="accidentCause" placeholder="Direct cause / root cause"></textarea></label>
         <label class="wide-field">Corrective action<span class="es">Accion correctiva</span><textarea id="accidentCorrectiveAction" placeholder="What was corrected or needs follow-up"></textarea></label>
         <label class="wide-field">Witnesses<span class="es">Testigos</span><textarea id="accidentWitnesses" placeholder="Names and contact details"></textarea></label>
       </div>
@@ -9368,7 +9379,7 @@ function safetyFormCard(form) {
   return `
     <article class="document-card">
       <div>
-        <span class="tag">${escapeHtml(form.type)}</span>
+        <span class="tag">${escapeHtml(incidentDisplayLabel(form.type))}</span>
         <h3>${escapeHtml(location)}</h3>
         <p class="sub">${escapeHtml(form.date)} · ${escapeHtml(form.createdBy || "")}${form.notes ? ` · ${escapeHtml(form.notes)}` : ""}</p>
         ${accident ? `<p class="sub"><strong>${escapeHtml(accident.employee || "No employee")}</strong> · ${escapeHtml(accident.status || "Draft")} · ${escapeHtml(accident.location || "No location")}</p>` : ""}
@@ -13022,22 +13033,22 @@ async function addSafetyFormRecord() {
         status: record.status,
         files: [...(editing.files || []), ...files]
       };
-      setLastEdited(state.safetyForms[index], "Accident report edited");
+      setLastEdited(state.safetyForms[index], "Incident report edited");
       accidentReportEdit = null;
     } else {
       state.safetyForms.unshift({ ...record, files });
     }
     state.selectedSafetyFormType = record.type;
-    logActivity(editing ? "Accident report edited" : record.type === "Accident Report" ? "Accident report saved" : "Safety record saved", {
+    logActivity(editing ? "Incident report edited" : record.type === "Accident Report" ? "Incident report saved" : "Safety record saved", {
       area: state.selectedArea,
       location,
-      field: record.type,
+      field: incidentDisplayLabel(record.type),
       recordId: editing?.id || record.id,
       employee: accident?.employee || ""
     });
     saveState();
     render();
-    showToast(editing ? "Accident report updated / Reporte actualizado" : record.type === "Accident Report" ? "Accident report saved" : "Safety record saved");
+    showToast(editing ? "Incident report updated / Reporte actualizado" : record.type === "Accident Report" ? "Incident report saved" : "Safety record saved");
   } finally {
     if (saveButton) saveButton.disabled = false;
   }
@@ -13485,7 +13496,7 @@ function printSafetyRecord(recordId, { summaryOnly = false } = {}) {
     <!doctype html>
     <html>
       <head>
-        <title>${escapeHtml(record.type)} - ${escapeHtml(location)}</title>
+        <title>${escapeHtml(incidentDisplayLabel(record.type))} - ${escapeHtml(location)}</title>
         <style>
           body { font-family: Arial, sans-serif; margin: 28px; color: #0b1828; }
           header { border-bottom: 2px solid #0b1828; padding-bottom: 12px; margin-bottom: 18px; }
@@ -13496,7 +13507,7 @@ function printSafetyRecord(recordId, { summaryOnly = false } = {}) {
         </style>
       </head>
       <body>
-        <header><h1>${escapeHtml(record.type)}</h1><p>${escapeHtml(location)}</p></header>
+        <header><h1>${escapeHtml(incidentDisplayLabel(record.type))}</h1><p>${escapeHtml(location)}</p></header>
         <div class="meta">
           <div class="box"><strong>Date</strong><br>${escapeHtml(record.date)}</div>
           <div class="box"><strong>Location</strong><br>${escapeHtml(location)}</div>
@@ -13527,12 +13538,12 @@ function accidentSummaryFields(record) {
 }
 
 function accidentEmailDraft(record) {
-  const subject = ["Accident summary", record.accident?.department, record.date]
+  const subject = ["Incident summary", record.accident?.department, record.date]
     .filter(Boolean).join(" | ").replace(/\s+/g, " ").trim();
   const [employee, date, department, treatment, continuedWork, bodyParts, narrative] =
     accidentSummaryFields(record).map(([, value]) => value);
   const incident = [
-    date === "Not recorded" ? "An accident was reported, but the date was not recorded." : `An accident was reported for ${date}.`,
+    date === "Not recorded" ? "An incident was reported, but the date was not recorded." : `An incident was reported for ${date}.`,
     employee === "Not recorded" ? "The employee's name was not recorded." : `The report identifies the employee as ${employee}.`,
     department === "Not recorded" ? "The department was not recorded." : `The department was recorded as ${department}.`
   ].join(" ");
@@ -13561,7 +13572,7 @@ function openAccidentEmailDraft(recordId) {
   if (!dialog || dialog.open || !record) return;
   const draft = accidentEmailDraft(record);
   dialog.innerHTML = `
-    <h3 id="accidentEmailHeading">${t("Accident email draft", "Borrador de correo del accidente")}</h3>
+    <h3 id="accidentEmailHeading">${t("Incident email draft", "Borrador de correo del incidente")}</h3>
     <label>${t("Subject", "Asunto")}<input id="accidentEmailSubject" type="text" /></label>
     <label>${t("Message", "Mensaje")}<textarea id="accidentEmailBody" rows="12"></textarea></label>
     <div class="action-row section-gap">
@@ -13597,7 +13608,7 @@ function openAccidentEmailDraft(recordId) {
 function printAccidentReport(record, { summaryOnly = false } = {}) {
   const accident = record.accident || {};
   const win = window.open("", "_blank");
-  if (!win) return showToast("Allow popups to print this accident report");
+  if (!win) return showToast("Allow popups to print this incident report");
   const companyBrand = currentCompanyPrintBrand();
   const companyLogoUrl = new URL(companyBrand.logo, window.location.href).href;
   const files = record.files?.map((file) => `<li>${escapeHtml(file.name)} &middot; ${fileSize(file.size)}</li>`).join("");
@@ -13606,7 +13617,7 @@ function printAccidentReport(record, { summaryOnly = false } = {}) {
     <div class="response"><dt>${escapeHtml(en)}<small lang="es">${escapeHtml(es)}</small></dt><dd>${escapeHtml(accident.yesNo?.[key] || "N/A")}</dd></div>
   `).join("");
   const details = [
-    ["What directly caused the accident", accident.cause],
+    ["What directly caused the incident", accident.cause],
     ["Other people injured / involved", accident.otherPeople],
     ["Witnesses", accident.witnesses],
     ["Corrective action", accident.correctiveAction],
@@ -13629,7 +13640,7 @@ function printAccidentReport(record, { summaryOnly = false } = {}) {
       </div>
     </figure>`;
   });
-  const title = summaryOnly ? "Accident Management Summary" : "Accident Report";
+  const title = summaryOnly ? "Incident Management Summary" : "Incident Report";
   const summaryFields = accidentSummaryFields(record);
   const [narrativeLabel, narrativeValue] = summaryFields.pop();
   win.document.write(`
