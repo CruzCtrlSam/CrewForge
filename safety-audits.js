@@ -349,7 +349,7 @@ function renderSafetyAuditEditor(workspace, admin) {
       ${guideText}${image}
       <label>Workbook sheet<select id="safetyAuditSource">${source.workbook.map((entry, i) =>
         `<option value="${i}">${escapeHtml(entry.name)}${entry.state === "visible" ? "" : " (hidden in Excel)"}</option>`).join("")}</select></label>
-      <button type="button" data-safety-audit="source">View original cells</button><div id="safetyAuditSourceCells"></div>
+      <button type="button" data-safety-audit="source">View workbook cells</button><div id="safetyAuditSourceCells"></div>
     </details>
     <div class="form-grid section-gap">
       <label>Audit location<input id="safetyAuditLocation" maxlength="200" value="${escapeHtml(record?.location || draft.location)}" ${record ? "disabled" : disabled}></label>
@@ -402,8 +402,28 @@ function safetyAuditWarnings(result) {
 
 const safetyAuditAnswerLabels = { pass: "Pass", fail: "Fail", na: "N/A" };
 
+function safetyAuditReferenceText(sheetName, cell, value) {
+  const isCmcReference =
+    (sheetName === "Contractor Safety" && ["D3", "D12", "D13"].includes(cell)) ||
+    (sheetName === "Power Elevated Platforms" && cell === "D5");
+  if (!isCmcReference || typeof value !== "string" || !/^Per (?:the )?CMC\b/.test(value)) return value;
+  return value.replace(/\baccident(s?)\b/g, "incident$1");
+}
+
+function renderSafetyAuditReferenceFields(sheetName, fields) {
+  return fields.map(({ cell, label, value }) =>
+    `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(safetyAuditReferenceText(sheetName, cell, value))}</dd>`
+  ).join("");
+}
+
+function renderSafetyAuditWorkbookCells(sheet) {
+  return `<div class="table-wrap"><table><thead><tr><th>Cell</th><th>Value</th><th>Excel formula</th></tr></thead><tbody>
+    ${sheet.nonempty.map(({ ref, value, formula }) => `<tr><td>${escapeHtml(ref)}</td><td>${escapeHtml(safetyAuditReferenceText(sheet.name, ref, value))}</td><td>${formula ? "=" + escapeHtml(formula) : ""}</td></tr>`).join("")}
+  </tbody></table></div>`;
+}
+
 function renderSafetyAuditItem(item, section, response = {}, score, policy, options) {
-  const fields = item.fields.map((field) => `<dt>${escapeHtml(field.label)}</dt><dd>${escapeHtml(field.value)}</dd>`).join("");
+  const fields = renderSafetyAuditReferenceFields(section.id, item.fields);
   const rubric = item.notes.map((note) => `<p>${escapeHtml(note.text)}</p>`).join("");
   const possible = SafetyAuditScoring.responseChoices(section, policy);
   const readonly = options.locked || options.excluded;
@@ -756,9 +776,7 @@ function bindWorkbookAudit() {
       });
     } else if (action === "source") {
       const sheet = workspace.template.source.workbook[Number($("safetyAuditSource").value)];
-      $("safetyAuditSourceCells").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Cell</th><th>Saved value</th><th>Excel formula</th></tr></thead><tbody>
-        ${sheet.nonempty.map((cell) => `<tr><td>${escapeHtml(cell.ref)}</td><td>${escapeHtml(cell.value)}</td><td>${cell.formula ? "=" + escapeHtml(cell.formula) : ""}</td></tr>`).join("")}
-      </tbody></table></div>`;
+      $("safetyAuditSourceCells").innerHTML = renderSafetyAuditWorkbookCells(sheet);
     } else if (action === "print") {
       safetyAuditPrint(workspace);
     } else if (action === "finish") {
@@ -864,7 +882,7 @@ function safetyAuditPrint(workspace) {
       ${section.items.filter((item) => !hidden.has(item.id)).map((item) => {
         const response = record.responses[item.id] || {};
         return `<article><h3>${escapeHtml(item.text)}</h3><dl>
-          ${item.fields.map((field) => `<dt>${escapeHtml(field.label)}</dt><dd>${escapeHtml(field.value)}</dd>`).join("")}
+          ${renderSafetyAuditReferenceFields(section.id, item.fields)}
           ${item.notes.map((note) => `<dt>Workbook note</dt><dd>${escapeHtml(note.text)}</dd>`).join("")}
           <dt>Response</dt><dd>${escapeHtml(safetyAuditAnswerLabels[response.answer] || response.answer || "Unanswered")} ${safetyAuditEarned(rows.get(item.id))}</dd>
           <dt>Gaps / Findings</dt><dd>${escapeHtml(response.finding)}</dd>
