@@ -11,6 +11,13 @@ assert(!rebarIds.includes("skids-welding"));
 assert(solarIds.includes("solar-saw"));
 assert(solarIds.includes("overhead-crane"));
 assert(!solarIds.includes("skids-plasma"));
+const solarEquipmentIds = ShopInspections.equipmentTemplatesForArea("solarPiles").map((entry) => entry.id);
+for (const id of ["bending-machine", "radius-bender", "shear-line"]) {
+  assert(rebarIds.includes(id));
+  assert(!solarIds.includes(id));
+  assert(!solarEquipmentIds.includes(id));
+  assert(ShopInspections.templateById(id));
+}
 assert(skidsIds.includes("skids-welding"));
 assert(skidsIds.includes("skids-forklift"));
 assert(!skidsIds.includes("forklift"));
