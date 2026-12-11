@@ -105,7 +105,7 @@ const fabricationProcessSteps = [
 const qualityRejectReasons = ["None", "Missed bend", "Wrong size", "Wrong quantity", "Bad steel quality", "Damaged", "Other"];
 const jobStatuses = ["Active", "In Progress", "On Hold", "Complete"];
 const documentTypes = ["Site Safety Plan", "JHA", "Hot Work Permit", "Fire Extinguisher Inspection", "Rigging Form", "Equipment Inspection", "Client Form", "Other"];
-const safetyFormTypes = ["JHA", "Accident Report", "Annual Evaluation", "Hot Work Permit", "Fire Extinguisher Inspection", "Rigging Form", "Equipment Inspection", "Client Safety Inspection", "Other"];
+const safetyFormTypes = ["JHA", "Accident Report", "Annual Evaluation", "2026 Safety Audit", "Hot Work Permit", "Fire Extinguisher Inspection", "Rigging Form", "Equipment Inspection", "Client Safety Inspection", "Other"];
 const employeeIncidentCategories = [
   ["SOP deviation", "Incumplimiento del SOP"],
   ["Unsafe operation", "Operacion insegura"],
@@ -9252,9 +9252,9 @@ function renderSafetyForms() {
         <span class="tag sync-tag">Offline draft ready<span class="es">Borrador sin conexion</span></span>
       </div>
       ${editing ? `<div class="notice section-gap"><strong>${t("Editing saved accident report", "Editando reporte de accidente guardado")}</strong> &middot; ${escapeHtml(editing.accident?.employee || "")} &middot; ${escapeHtml(editing.date || "")}</div>` : ""}
-      ${selectedType === "Annual Evaluation" ? `
+      ${["Annual Evaluation", "2026 Safety Audit"].includes(selectedType) ? `
         <label class="section-gap">${t("Form type", "Tipo de forma")}<select id="safetyTypeSelect">${setOptions(safetyFormTypes, selectedType)}</select></label>
-        ${renderAnnualEvaluations()}
+        ${selectedType === "2026 Safety Audit" ? renderWorkbookAudit() : renderAnnualEvaluations()}
       </section>` : `
       <div class="form-grid section-gap">
         <label>Department<span class="es">Departamento</span><input value="${escapeHtml(area().label)}" disabled /></label>
@@ -11176,6 +11176,7 @@ function bindTabEvents() {
   }
   bindAccidentReportEdit();
   bindAnnualEvaluations();
+  bindWorkbookAudit();
   bindAccidentBodySelector();
   if ($("useSafetyGps")) $("useSafetyGps").addEventListener("click", useSafetyGpsLocation);
   if ($("addSafetyForm")) $("addSafetyForm").addEventListener("click", addSafetyFormRecord);

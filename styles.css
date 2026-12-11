@@ -5288,3 +5288,38 @@ tr:last-child td {
   .ira-pie-chart::after,
   .ira-card-roster li.is-apprentice { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+.safety-audit-items {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.safety-audit-item {
+  border: 1px solid #8094aa;
+  border-radius: 12px;
+  padding: 1rem;
+  min-width: 0;
+}
+
+.safety-audit-item h3 {
+  margin: 0.3rem 0 0.7rem;
+}
+
+.safety-audit-item dd {
+  margin: 0 0 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.safety-audit-item dt {
+  font-weight: 700;
+}
+
+.safety-audit-item .form-grid {
+  margin: 0.75rem 0;
+}
+
+.safety-audit-definition {
+  max-width: 100%;
+  height: auto;
+}
