@@ -1,0 +1,19 @@
+.worker-report {
+  max-width: 760px;
+  margin: 1.5rem auto;
+  padding: 1.25rem;
+  border-radius: 14px;
+  background: white;
+  color: #071426;
+}
+
+.worker-report [hidden] { display: none; }
+.worker-report label { display: block; margin-bottom: 1rem; }
+.worker-report button { margin-bottom: .35rem; }
+.worker-report .es { display: block; }
+.worker-report #worker-status { overflow-wrap: anywhere; }
+.worker-report .worker-check { margin: .6rem 0; padding: .65rem; border: 1px solid #97a5af; border-radius: 8px; }
+
+@media (max-width: 600px) {
+  .worker-report { margin: .6rem; padding: .85rem; }
+}

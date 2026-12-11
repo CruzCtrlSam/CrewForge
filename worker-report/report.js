@@ -1,0 +1,196 @@
+"use strict";
+
+const companyForm = document.querySelector("#worker-company");
+const reportForm = document.querySelector("#worker-form");
+const menu = document.querySelector("#worker-options");
+const statusLine = document.querySelector("#worker-status");
+const companiesEndpoint = "https://ehexrdmtqoxjywahqjmh.supabase.co/rest/v1/rpc/";
+const publishableKey = "sb_publishable_6Nal5T6ZOVJpI-yzzvGOxw_Ypre8otF";
+const steps = {
+  "near-miss": ["Near Miss", "Casi accidente"], accident: ["Report an Accident", "Reportar un accidente"],
+  "shop-inspection": ["Shop Inspection", "Inspección de taller"],
+  "field-audit": ["Installation Field Audit", "Auditoría de campo de instalación"]
+};
+const departments = {
+  rebarFab: ["Rebar Fabrication", "Fabricación de varilla"], solarPiles: ["Solar Piles", "Pilotes solares"],
+  skids: ["Skids", "Skids"], rebarInstall: ["Rebar Installation", "Instalación de varilla"]
+};
+let company;
+let pendingId;
+let selectedKind;
+const escaped = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const bilingual = ([en, es]) => `${escaped(en)} <span class="es">${escaped(es)}</span>`;
+const selectOptions = (values) => values.map(([value, label]) => `<option value="${escaped(value)}">${escaped(label)}</option>`).join("");
+const field = (labels, control) => `<label>${bilingual(labels)}${control}</label>`;
+
+async function workerRpc(method, body) {
+  const response = await fetch(companiesEndpoint + method, {
+    method: "POST", headers: { apikey: publishableKey, "Content-Type": "application/json" },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(16000)
+  });
+  if (!response.ok) throw new Error("Request failed");
+  return response.json();
+}
+
+companyForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = companyForm.querySelector("button");
+  button.disabled = true;
+  statusLine.textContent = "Checking company…";
+  try {
+    company = await workerRpc("resolve_worker_reporting_company", { p_name: companyForm.elements.company.value.trim() });
+    if (!company?.code) {
+      statusLine.textContent = "Worker reporting is unavailable for that company name or code. / Verifique el nombre o código.";
+      return;
+    }
+    companyForm.hidden = true;
+    document.querySelector("#worker-company-name").textContent = company.name;
+    menu.hidden = false;
+    statusLine.textContent = "";
+  } catch {
+    statusLine.textContent = "Could not check the company. Try again when connected. / Intente de nuevo cuando tenga conexión.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector("#worker-change-company").addEventListener("click", () => {
+  if (!canSwitchReport()) return;
+  company = null;
+  menu.hidden = true;
+  companyForm.hidden = false;
+  reportForm.hidden = true;
+  reportForm.innerHTML = "";
+  statusLine.textContent = "";
+  companyForm.elements.company.focus();
+});
+
+function canSwitchReport() {
+  if (reportForm.querySelector('button[type="submit"]')?.disabled) return false;
+  return !reportForm.dataset.dirty || confirm("Leave this unsent form? Your entries will be cleared. / ¿Salir sin enviar?");
+}
+
+menu.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-kind]");
+  if (!button || !canSwitchReport()) return;
+  reportForm.dataset.dirty = "";
+  pendingId = null;
+  statusLine.textContent = "";
+  if (button.dataset.kind === "inspection") {
+    selectedKind = null;
+    reportForm.hidden = false;
+    reportForm.innerHTML = `<h2>Inspections / Inspecciones</h2><div class="action-row">
+      ${["shop-inspection", "field-audit"].map((kind) => `<button type="button" class="secondary-action" data-inspection-kind="${kind}">${bilingual(steps[kind])}</button>`).join("")}
+    </div>`;
+  } else showReport(button.dataset.kind);
+});
+
+reportForm.addEventListener("click", (event) => {
+  const type = event.target.closest("[data-inspection-kind]")?.dataset.inspectionKind;
+  if (type) showReport(type);
+});
+reportForm.addEventListener("input", () => { reportForm.dataset.dirty = "true"; });
+
+function showReport(kind) {
+  selectedKind = kind;
+  const inspection = kind === "field-audit" || kind === "shop-inspection";
+  const eligible = Object.entries(departments).filter(([id]) => kind !== "shop-inspection" || id !== "rebarInstall");
+  reportForm.hidden = false;
+  reportForm.innerHTML = `
+    <h2>${bilingual(steps[kind])}</h2>
+    ${kind === "accident" ? '<p>For urgent help, follow your site’s emergency procedure and notify your supervisor immediately.</p>' : ""}
+    ${field(["Your name", "Su nombre"], '<input name="reporter" maxlength="120" minlength="2" required>')}
+    ${field(["Department", "Departamento"], kind === "field-audit"
+      ? '<input value="Rebar Installation" disabled><input type="hidden" name="area" value="rebarInstall">'
+      : `<select name="area" required><option value="">Choose department / Seleccione</option>${selectOptions(eligible.map(([id, labels]) => [id, labels.join(" / ")]))}</select>`)}
+    ${field(["Worksite or exact location", "Sitio o ubicación exacta"], '<input name="location" maxlength="200" minlength="2" required>')}
+    ${field(["Date", "Fecha"], '<input name="date" type="date" required>')}
+    ${field(["Time", "Hora"], '<input name="time" type="time">')}
+    ${kind === "shop-inspection" ? `
+      ${field(["Equipment or station ID", "Equipo o estación"], '<input name="equipment" required maxlength="120">')}
+      ${field(["Shift", "Turno"], '<select name="shift" required><option value="">Choose / Seleccione</option><option>Day</option><option>Night</option></select>')}
+      ${field(["Inspection template", "Plantilla"], '<select name="template" required disabled><option value="">Choose a department first</option></select>')}` : ""}
+    ${kind === "field-audit" ? field(["Audit template", "Plantilla de auditoría"],
+      `<select name="template">${selectOptions(Object.values(fieldAuditTypes).map((type) =>
+        [type.id, type.label + " / " + type.labelEs]))}</select>`) : ""}
+    ${inspection ? '<div id="worker-checklist"></div>' : `
+      ${kind === "accident" ? field(["Person involved", "Persona involucrada"], '<input name="involved" maxlength="140">') : ""}
+      ${field(["What happened?", "¿Qué ocurrió?"], '<textarea name="description" rows="4" minlength="5" maxlength="3500" required></textarea>')}
+      ${field(kind === "near-miss" ? ["What could have happened?", "¿Qué podría haber pasado?"] : ["Injury or impact", "Lesión o impacto"],
+        '<textarea name="impact" rows="2" maxlength="1200" required></textarea>')}`}
+    ${field(["Findings, immediate actions, or people notified", "Hallazgos, acciones inmediatas o personas notificadas"],
+      '<textarea name="followUp" rows="3" maxlength="2500"></textarea>')}
+    <button class="primary-action" type="submit">Send to Safety <span class="es">Enviar a Seguridad</span></button>`;
+  if (kind === "field-audit") {
+    const template = reportForm.elements.template;
+    const draw = () => {
+      const full = template.value === fieldAuditTypes.reliableRebarGeneral.id;
+      const checks = full ? reliableRebarSafetyInspectionChecks.map(({ code, en, es }) => [code + " · " + en, es])
+        : fieldAuditChecks.map(([, en, es]) => [en, es]);
+      writeChecklist(checks, full ? [["meets", "Meets expectations / Cumple"], ["improve", "Needs improvement / Requiere mejora"], ["na", "N/A"]]
+        : [["yes", "Yes / Sí"], ["no", "No"], ["na", "N/A"]]);
+    };
+    template.addEventListener("change", draw);
+    draw();
+  }
+  if (kind === "shop-inspection") {
+    const area = reportForm.elements.area;
+    const template = reportForm.elements.template;
+    area.addEventListener("change", () => {
+      const choices = window.ShopInspections.templatesForArea(area.value);
+      template.disabled = !choices.length;
+      template.innerHTML = '<option value="">Choose template / Seleccione</option>' +
+        selectOptions(choices.map((choice) => [choice.id, choice.en + " / " + choice.es]));
+      document.querySelector("#worker-checklist").replaceChildren();
+    });
+    template.addEventListener("change", () => {
+      const selected = window.ShopInspections.templateById(template.value);
+      writeChecklist(selected?.items.map(({ en, es }) => [en, es]) || [],
+        [["2", "2 – Good / Bueno"], ["1", "1 – Deficient / Deficiente"], ["0", "0 – Unsafe / Inseguro"], ["na", "N/A"]]);
+    });
+  }
+  reportForm.querySelector("input")?.focus();
+}
+
+function writeChecklist(checks, choices) {
+  document.querySelector("#worker-checklist").innerHTML = checks.map(([en, es], i) =>
+    `<div class="worker-check">${field([en, es],
+      `<select name="check-${i}" data-check="${escaped(en)}" required><option value="">Choose / Seleccione</option>${selectOptions(choices)}</select>`
+    )}</div>`).join("");
+}
+
+reportForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = reportForm.querySelector('button[type="submit"]');
+  if (!selectedKind || !company || !button || button.disabled) return;
+  const values = Object.fromEntries(new FormData(reportForm));
+  const { area, ...report } = Object.fromEntries(Object.entries(values).filter(([key]) => !key.startsWith("check-")));
+  report.checklist = [...reportForm.querySelectorAll("[data-check]")].map((control) => ({
+    item: control.dataset.check, answer: control.value
+  }));
+  pendingId ||= crypto.randomUUID();
+  button.disabled = true;
+  statusLine.textContent = "Sending to Safety…";
+  try {
+    const id = await workerRpc("submit_worker_safety_report", {
+      p_id: pendingId, p_company: company.code, p_area: area, p_kind: selectedKind, p_report: report
+    });
+    if (id !== pendingId) throw new Error("Submission not confirmed");
+    pendingId = null;
+    reportForm.dataset.dirty = "";
+    reportForm.hidden = true;
+    reportForm.innerHTML = "";
+    statusLine.textContent = "Received by Safety. / Recibido por Seguridad. Reference: " + id;
+  } catch {
+    statusLine.textContent = "Submission not confirmed. Keep this page open and retry. / No cierre esta página y vuelva a intentar.";
+  } finally {
+    button.disabled = false;
+    statusLine.focus();
+  }
+});
+
+const startingCompany = new URLSearchParams(location.search).get("company");
+if (startingCompany) {
+  companyForm.elements.company.value = startingCompany.slice(0, 120);
+  companyForm.requestSubmit();
+}

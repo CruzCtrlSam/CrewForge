@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Worker reporting | CrewForge</title>
+  <link rel="icon" href="../assets/crewforge-favicon.png">
+  <link rel="stylesheet" href="../styles.css?v=200">
+  <link rel="stylesheet" href="./report.css">
+</head>
+<body>
+  <main class="worker-report">
+    <a href="../">CrewForge sign-in</a>
+    <h1>Worker reporting <span class="es">Reportes de trabajadores</span></h1>
+    <form id="worker-company">
+      <label>Company name or code <span class="es">Nombre o código de la compañía</span>
+        <input name="company" autocomplete="organization" maxlength="120" required>
+      </label>
+      <button class="primary-action" type="submit">Continue <span class="es">Continuar</span></button>
+    </form>
+    <section id="worker-options" hidden aria-labelledby="worker-company-name">
+      <h2 id="worker-company-name"></h2>
+      <div class="action-row" id="worker-types">
+        <button class="secondary-action" type="button" data-kind="near-miss">Near Miss <span class="es">Casi accidente</span></button>
+        <button class="secondary-action" type="button" data-kind="accident">Report an Accident <span class="es">Reportar un accidente</span></button>
+        <button class="secondary-action" type="button" data-kind="inspection">Inspections <span class="es">Inspecciones</span></button>
+      </div>
+      <button class="text-button" id="worker-change-company" type="button">Change company</button>
+    </section>
+    <p id="worker-status" tabindex="-1" role="status" aria-live="polite"></p>
+    <form id="worker-form" hidden></form>
+  </main>
+  <script src="../shop-inspections.js?v=177"></script>
+  <script src="../field-audit-templates.js?v=205"></script>
+  <script src="./report.js"></script>
+</body>
+</html>
