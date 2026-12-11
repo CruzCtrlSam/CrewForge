@@ -3341,7 +3341,6 @@ function renderCompanyLogin() {
         </div>
         <label>Company code<span class="es">Codigo de compania</span><input id="companyCode" autocomplete="organization" value="${escapeHtml(state.companyCode || "")}" placeholder="Company code / Codigo" /></label>
         <button class="primary-action" id="companyButton" type="button">${t("Continue", "Continuar")}</button>
-        <a class="secondary-action" id="workerReportEntry" href="./worker-report/">${t("Worker reporting · No account needed", "Reportes de trabajadores · Sin cuenta")}</a>
         <button class="secondary-action" id="ownerSignInButton" type="button">${t("Owner sign in", "Acceso del propietario")}</button>
       </section>
     </main>
@@ -3378,12 +3377,6 @@ function renderCompanyLogin() {
     syncHistory();
   };
   $("companyButton").addEventListener("click", () => submitCompany());
-  $("workerReportEntry").addEventListener("click", (event) => {
-    const company = $("companyCode")?.value.trim();
-    if (!company) return;
-    event.preventDefault();
-    window.location.href = "./worker-report/?company=" + encodeURIComponent(company);
-  });
   $("ownerSignInButton").addEventListener("click", () => {
     $("companyCode").value = "VALOR";
     submitCompany("VALOR");
@@ -3415,7 +3408,7 @@ function renderLogin() {
         <label>Email / username<span class="es">Correo / usuario</span><input id="loginEmail" type="email" autocomplete="username" value="${escapeHtml(state.loginEmailDraft || "")}" placeholder="name@company.com" /></label>
         <label>Password<span class="es">Contrasena</span><input id="loginPassword" type="password" autocomplete="current-password" /></label>
         <button class="primary-action" id="loginButton" type="button">${t("Sign in securely", "Iniciar sesion segura")}</button>
-        <a class="secondary-action" href="./worker-report/?company=${encodeURIComponent(state.companyCode || "")}">${t("Worker reporting · No account needed", "Reportes de trabajadores · Sin cuenta")}</a>
+        <a class="secondary-action" id="verifiedWorkerReportEntry" href="./worker-report/?company=${encodeURIComponent(state.companyCode || "")}" hidden>${t("Worker reporting · No account needed", "Reportes de trabajadores · Sin cuenta")}</a>
         <button class="text-button" id="loginChangeCompany" type="button">Change company<span class="es">Cambiar compania</span></button>
         <p class="sub login-limit">The first secure sign-in needs internet. Afterward, an existing session and saved records remain available during spotty service.</p>
       </section>
@@ -3430,6 +3423,15 @@ function renderLogin() {
     if (event.key === "Enter") loginWithPassword();
   });
   $("loginChangeCompany").addEventListener("click", changeCompany);
+  const workerLink = $("verifiedWorkerReportEntry");
+  const companyCode = state.companyCode;
+  if (cloud && state.companyVerified && companyCode) {
+    void cloud.rpc("resolve_worker_reporting_company", { p_name: companyCode }).then(({ data, error }) => {
+      if (!error && workerLink.isConnected && state.companyCode === companyCode && data?.code === companyCode) {
+        workerLink.hidden = false;
+      }
+    }).catch(() => {});
+  }
   $("loginEmail").focus();
 }
 
