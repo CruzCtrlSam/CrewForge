@@ -5318,8 +5318,3 @@ tr:last-child td {
 .safety-audit-item .form-grid {
   margin: 0.75rem 0;
 }
-
-.safety-audit-definition {
-  max-width: 100%;
-  height: auto;
-}

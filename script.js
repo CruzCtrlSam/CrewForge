@@ -9239,7 +9239,7 @@ function renderSafetyForms() {
       ${editing ? `<div class="notice section-gap"><strong>${t("Editing saved incident report", "Editando reporte de incidente guardado")}</strong> &middot; ${escapeHtml(editing.accident?.employee || "")} &middot; ${escapeHtml(editing.date || "")}</div>` : ""}
       ${["Annual Evaluation", "General Safety Audit"].includes(selectedType) ? `
         <label class="section-gap">${t("Form type", "Tipo de forma")}<select id="safetyTypeSelect">${setOptions(safetyFormTypes, selectedType, incidentDisplayLabel)}</select></label>
-        ${selectedType === "General Safety Audit" ? renderWorkbookAudit() : `${draftToolbar}<div${draftFields}>${renderAnnualEvaluations()}</div>`}
+        ${selectedType === "General Safety Audit" ? renderGeneralSafetyAudit() : `${draftToolbar}<div${draftFields}>${renderAnnualEvaluations()}</div>`}
       </section>` : `
       ${draftToolbar}
       <div${draftFields}>
@@ -11157,7 +11157,7 @@ function bindTabEvents() {
   }
   bindAccidentReportEdit();
   bindAnnualEvaluations();
-  bindWorkbookAudit();
+  bindGeneralSafetyAudit();
   bindAccidentBodySelector();
   if ($("useSafetyGps")) $("useSafetyGps").addEventListener("click", useSafetyGpsLocation);
   if ($("addSafetyForm")) $("addSafetyForm").addEventListener("click", addSafetyFormRecord);

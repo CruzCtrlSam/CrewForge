@@ -207,7 +207,7 @@ async function safetyAuditSendDraft(workspace) {
 
 function safetyAuditTemplateValid(data) {
   if (data?.schema !== 1 || typeof data.title !== "string" || typeof data.version !== "string" ||
-      !Array.isArray(data.sections) || !data.sections.length || !Array.isArray(data.workbook) ||
+      !Array.isArray(data.sections) || !data.sections.length ||
       !["pending", "legacy", "all"].includes(data.policy?.rollup) ||
       !["pending", "audit", "program"].includes(data.policy?.gate) ||
       !["pending", "allow", "zero", "review"].includes(data.policy?.emptyCompliance) ||
@@ -226,6 +226,10 @@ function safetyAuditTemplateValid(data) {
       return true;
     });
   });
+}
+
+function safetyAuditImportSource({ schema, title, version, sections, policy, sourceHash }) {
+  return { schema, title, version, sections, policy, sourceHash };
 }
 
 function safetyAuditPercent(earned, possible) {
@@ -257,10 +261,6 @@ function safetyAuditTemplateForCompany(template, company) {
           fields: item.fields.map((field) => ({ ...field, label: brand(field.label), value: brand(field.value) })),
           notes: item.notes.map(brandNote)
         }))
-      })),
-      workbook: source.workbook.map((sheet) => ({
-        ...sheet,
-        nonempty: sheet.nonempty.map((cell) => ({ ...cell, value: brand(cell.value) }))
       }))
     }
   };
@@ -307,7 +307,7 @@ function safetyAuditProgramSummary(result, applicability) {
   }</tbody></table></div>`;
 }
 
-function renderWorkbookAudit() {
+function renderGeneralSafetyAudit() {
   if (!["Admin", "Safety"].includes(state.auth?.role)) return `<div class="notice">Safety or Admin access is required.</div>`;
   if (!cloud) return `<div class="notice">Connect to CrewForge to open company audits.</div>`;
   const workspace = safetyAuditWorkspace("");
@@ -370,16 +370,10 @@ function renderSafetyAuditEditor(workspace, admin) {
   const step = Math.max(0, Math.min(source.sections.length, (record ? workspace.recordStep : draft.programStep) || 0));
   const section = source.sections[step];
   const disabled = workspace.busy || (!record && workspace.syncClosed) ? "disabled" : "";
-  const guide = source.workbook.find((sheet) => sheet.name === "Preparing for an audit");
-  const guideText = guide?.nonempty?.filter((cell) => typeof cell.value === "string").map((cell) => `<p>${escapeHtml(cell.value)}</p>`).join("") || "";
-  const image = /^[A-Za-z0-9+/=]+$/.test(source.definitionPng || "") ?
-    `<img class="safety-audit-definition" alt="Competent person definition from the workbook" src="data:image/png;base64,${source.definitionPng}">` : "";
   return `<div class="section-gap">
-    <details><summary>Workbook instructions and reference sheets</summary>
-      ${guideText}${image}
-      <label>Workbook sheet<select id="safetyAuditSource">${source.workbook.map((entry, i) =>
-        `<option value="${i}">${escapeHtml(entry.name)}${entry.state === "visible" ? "" : " (hidden in Excel)"}</option>`).join("")}</select></label>
-      <button type="button" data-safety-audit="source">View workbook cells</button><div id="safetyAuditSourceCells"></div>
+    <details><summary>Audit instructions</summary>
+      <p>Review the references and verify that each applicable practice works on site. Use Gaps / Findings to explain failures and record improvements.</p>
+      <p>Skip programs that do not apply at this location. For individual questions that do not apply, choose N/A.</p>
     </details>
     <div class="form-grid section-gap">
       <label>Audit location<input id="safetyAuditLocation" maxlength="200" value="${escapeHtml(record?.location || draft.location)}" ${record ? "disabled" : disabled}></label>
@@ -390,7 +384,7 @@ function renderSafetyAuditEditor(workspace, admin) {
       <h3 id="safetyAuditStepHeading" tabindex="-1">Review audit</h3>
       ${safetyAuditSummary(result)}
       <details class="section-gap" open><summary>Scores by program</summary>
-        <p>Program and overall scores can differ where the workbook uses different rollups.</p>
+        <p>Some questions count toward a program score only, so program and overall scores can differ.</p>
         ${safetyAuditProgramSummary(result, applicability)}</details>
       ${safetyAuditWarnings(result)}`}
     <div class="action-row section-gap">
@@ -444,12 +438,6 @@ function renderSafetyAuditReferenceFields(sheetName, fields) {
   return fields.map(({ cell, label, value }) =>
     `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(safetyAuditReferenceText(sheetName, cell, value))}</dd>`
   ).join("");
-}
-
-function renderSafetyAuditWorkbookCells(sheet) {
-  return `<div class="table-wrap"><table><thead><tr><th>Cell</th><th>Value</th><th>Excel formula</th></tr></thead><tbody>
-    ${sheet.nonempty.map(({ ref, value, formula }) => `<tr><td>${escapeHtml(ref)}</td><td>${escapeHtml(safetyAuditReferenceText(sheet.name, ref, value))}</td><td>${formula ? "=" + escapeHtml(formula) : ""}</td></tr>`).join("")}
-  </tbody></table></div>`;
 }
 
 function renderSafetyAuditItem(item, section, response = {}, score, policy, options) {
@@ -670,7 +658,7 @@ async function safetyAuditAction(workspace, action) {
   }
 }
 
-function bindWorkbookAudit() {
+function bindGeneralSafetyAudit() {
   const root = $("safetyAuditRoot");
   if (!root) return;
   const workspace = safetyAuditWorkspace();
@@ -731,7 +719,7 @@ function bindWorkbookAudit() {
         const source = JSON.parse(await file.text());
         if (!safetyAuditTemplateValid(source)) throw new Error("This file is not a CrewForge safety audit template.");
         const { data, error } = await cloud.from("safety_audit_templates").insert({
-          company_code: workspace.company, version: source.version, title: source.title, source
+          company_code: workspace.company, version: source.version, title: source.title, source: safetyAuditImportSource(source)
         }).select("id").single();
         if (error) throw error;
         workspace.templateId = data.id;
@@ -804,9 +792,6 @@ function bindWorkbookAudit() {
         await safetyAuditPull(workspace);
         showToast(action === "share-draft" ? "Draft shared with teammate" : "Draft access removed");
       });
-    } else if (action === "source") {
-      const sheet = workspace.template.source.workbook[Number($("safetyAuditSource").value)];
-      $("safetyAuditSourceCells").innerHTML = renderSafetyAuditWorkbookCells(sheet);
     } else if (action === "print") {
       safetyAuditPrint(workspace);
     } else if (action === "finish") {
@@ -913,7 +898,7 @@ function safetyAuditPrint(workspace) {
         const response = record.responses[item.id] || {};
         return `<article><h3>${escapeHtml(item.text)}</h3><dl>
           ${renderSafetyAuditReferenceFields(section.id, item.fields)}
-          ${item.notes.map((note) => `<dt>Workbook note</dt><dd>${escapeHtml(note.text)}</dd>`).join("")}
+          ${item.notes.map((note) => `<dt>Reference note</dt><dd>${escapeHtml(note.text)}</dd>`).join("")}
           <dt>Response</dt><dd>${escapeHtml(safetyAuditAnswerLabels[response.answer] || response.answer || "Unanswered")} ${safetyAuditEarned(rows.get(item.id))}</dd>
           <dt>Gaps / Findings</dt><dd>${escapeHtml(response.finding)}</dd>
         </dl></article>`;
