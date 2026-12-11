@@ -19,6 +19,7 @@ test("shops and installation share incident navigation, while foremen retain pro
     let tabs = context.availableTabs();
     assert.ok(tabs.some(([id]) => id === "timesheet"));
     assert.ok(tabs.some(([id]) => id === "safetyCases"));
+    assert.ok(tabs.some(([id]) => id === "inspectionLog"));
     const installation = department === "rebarInstall";
     assert.equal(tabs.find(([id]) => id === "audits")[1], installation ? "Field Audits" : "Shop Inspections");
     assert.match(context.renderFieldAudits(), installation ? /Field audit form/ : /Shop inspection form/);
@@ -26,9 +27,12 @@ test("shops and installation share incident navigation, while foremen retain pro
     state.selectedRole = "Safety";
     tabs = context.availableTabs();
     assert.ok(tabs.some(([id]) => id === "safetyCases"));
+    assert.ok(tabs.some(([id]) => id === "inspectionLog"));
     assert.ok(!tabs.some(([id]) => id === "timesheet"));
     state.selectedRole = "Foreman";
     assert.equal(JSON.stringify(context.availableTabs().map(([id]) => id)), '["foundationProgress"]');
+    state.selectedRole = "Quality";
+    assert.ok(!context.availableTabs().some(([id]) => id === "inspectionLog"));
   }
 });
 

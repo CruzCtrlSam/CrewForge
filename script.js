@@ -2737,7 +2737,7 @@ function canManageSafetyCases() {
 const shopInspectionAreas = ["rebarFab", "solarPiles", "skids"];
 
 const workspaceNavGroups = [
-  ["Safety", "Seguridad", ["safetyCases", "workerSafetyInbox", "safety", "audits", "employeeIncidents", "drugTesting"]],
+  ["Safety", "Seguridad", ["safetyCases", "workerSafetyInbox", "inspectionLog", "safety", "audits", "employeeIncidents", "drugTesting"]],
   ["Training", "Capacitacion", ["training"]],
   ["Projects", "Proyectos", ["foundationProgress", "jobs", "iraCompliance", "documents", "bundlePlanner"]],
   ["Quality", "Calidad", ["qualityControl"]],
@@ -2780,6 +2780,7 @@ function availableTabs() {
     return [
       ["safetyCases", "Incident Management", "Gestion de incidentes"],
       ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"],
+      ["inspectionLog", "Inspection Log", "Registro de inspecciones"],
       ["training", "Training & Competency", "Capacitacion"],
       ...(state.selectedArea === "rebarInstall" ? [["iraCompliance", "IRA Compliance", "Cumplimiento IRA"]] : []),
       ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
@@ -2796,7 +2797,11 @@ function availableTabs() {
   }
   return [
     ["training", "Training & Competency", "Capacitacion"],
-    ...(canManageSafetyCases() ? [["safetyCases", "Incident Management", "Gestion de incidentes"], ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"]] : []),
+    ...(canManageSafetyCases() ? [
+      ["safetyCases", "Incident Management", "Gestion de incidentes"],
+      ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"],
+      ["inspectionLog", "Inspection Log", "Registro de inspecciones"]
+    ] : []),
     ...(canUseTimesheets() ? [["timesheet", "Timesheets", "Registro de horas"]] : []),
     ...(state.selectedRole === "Admin" && state.selectedArea === "rebarInstall" ? [["iraCompliance", "IRA Compliance", "Cumplimiento IRA"]] : []),
     ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
@@ -4036,6 +4041,7 @@ function renderActiveTab() {
   if (state.activeTab === "safety") return renderSafetyForms();
   if (state.activeTab === "safetyCases") return renderSafetyCases();
   if (state.activeTab === "workerSafetyInbox") return renderWorkerSafetyInbox();
+  if (state.activeTab === "inspectionLog" && canManageSafetyCases()) return renderInspectionLog();
   if (state.activeTab === "employeeIncidents") return renderEmployeeIncidents();
   if (state.activeTab === "drugTesting") return renderDrugTesting();
   if (state.activeTab === "audits") return renderFieldAudits();

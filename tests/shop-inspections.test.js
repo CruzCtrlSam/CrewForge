@@ -14,6 +14,11 @@ assert(!solarIds.includes("skids-plasma"));
 assert(skidsIds.includes("skids-welding"));
 assert(skidsIds.includes("skids-forklift"));
 assert(!skidsIds.includes("forklift"));
+assert(skidsIds.includes("skids-walkthrough"));
+const skidsEquipmentIds = ShopInspections.equipmentTemplatesForArea("skids").map((entry) => entry.id);
+assert(skidsEquipmentIds.includes("skids-forklift"));
+assert(!skidsEquipmentIds.includes("skids-walkthrough"));
+assert(!skidsEquipmentIds.includes("bending-machine"));
 
 assert.strictEqual(ShopInspections.inferTemplate("Completed Forklift.pdf", "rebarFab"), "forklift");
 assert.strictEqual(ShopInspections.inferTemplate("Randall Forklift Inspection.jpg", "skids"), "skids-forklift");

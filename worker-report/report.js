@@ -9,6 +9,7 @@ const publishableKey = "sb_publishable_6Nal5T6ZOVJpI-yzzvGOxw_Ypre8otF";
 const steps = {
   "near-miss": ["Near Miss", "Cuasi incidente"], accident: ["Report an Incident", "Reportar un incidente"],
   "shop-inspection": ["Shop Inspection", "Inspección de taller"],
+  "machine-inspection": ["Machine / Equipment Inspection", "Inspección de maquinaria / equipo"],
   "field-audit": ["Installation Field Audit", "Auditoría de campo de instalación"]
 };
 const departments = {
@@ -80,7 +81,7 @@ menu.addEventListener("click", (event) => {
     selectedKind = null;
     reportForm.hidden = false;
     reportForm.innerHTML = `<h2>Inspections / Inspecciones</h2><div class="action-row">
-      ${["shop-inspection", "field-audit"].map((kind) => `<button type="button" class="secondary-action" data-inspection-kind="${kind}">${bilingual(steps[kind])}</button>`).join("")}
+      ${["shop-inspection", "machine-inspection", "field-audit"].map((kind) => `<button type="button" class="secondary-action" data-inspection-kind="${kind}">${bilingual(steps[kind])}</button>`).join("")}
     </div>`;
   } else showReport(button.dataset.kind);
 });
@@ -93,8 +94,10 @@ reportForm.addEventListener("input", () => { reportForm.dataset.dirty = "true"; 
 
 function showReport(kind) {
   selectedKind = kind;
-  const inspection = kind === "field-audit" || kind === "shop-inspection";
-  const eligible = Object.entries(departments).filter(([id]) => kind !== "shop-inspection" || id !== "rebarInstall");
+  const equipment = kind === "machine-inspection";
+  const shop = equipment || kind === "shop-inspection";
+  const inspection = kind === "field-audit" || shop;
+  const eligible = Object.entries(departments).filter(([id]) => !shop || id !== "rebarInstall");
   reportForm.hidden = false;
   reportForm.innerHTML = `
     <h2>${bilingual(steps[kind])}</h2>
@@ -106,7 +109,7 @@ function showReport(kind) {
     ${field(["Worksite or exact location", "Sitio o ubicación exacta"], '<input name="location" maxlength="200" minlength="2" required>')}
     ${field(["Date", "Fecha"], '<input name="date" type="date" required>')}
     ${field(["Time", "Hora"], '<input name="time" type="time">')}
-    ${kind === "shop-inspection" ? `
+    ${shop ? `
       ${field(["Equipment or station ID", "Equipo o estación"], '<input name="equipment" required maxlength="120">')}
       ${field(["Shift", "Turno"], '<select name="shift" required><option value="">Choose / Seleccione</option><option>Day</option><option>Night</option></select>')}
       ${field(["Inspection template", "Plantilla"], '<select name="template" required disabled><option value="">Choose a department first</option></select>')}` : ""}
@@ -133,11 +136,12 @@ function showReport(kind) {
     template.addEventListener("change", draw);
     draw();
   }
-  if (kind === "shop-inspection") {
+  if (shop) {
     const area = reportForm.elements.area;
     const template = reportForm.elements.template;
     area.addEventListener("change", () => {
-      const choices = window.ShopInspections.templatesForArea(area.value);
+      const choices = equipment ? window.ShopInspections.equipmentTemplatesForArea(area.value) :
+        window.ShopInspections.templatesForArea(area.value);
       template.disabled = !choices.length;
       template.innerHTML = '<option value="">Choose template / Seleccione</option>' +
         selectOptions(choices.map((choice) => [choice.id, choice.en + " / " + choice.es]));
@@ -165,6 +169,8 @@ reportForm.addEventListener("submit", async (event) => {
   if (!selectedKind || !company || !button || button.disabled) return;
   const values = Object.fromEntries(new FormData(reportForm));
   const { area, ...report } = Object.fromEntries(Object.entries(values).filter(([key]) => !key.startsWith("check-")));
+  const equipment = selectedKind === "machine-inspection";
+  if (equipment) report.inspectionType = "machine-equipment";
   report.checklist = [...reportForm.querySelectorAll("[data-check]")].map((control) => ({
     item: control.dataset.check, answer: control.value
   }));
@@ -173,7 +179,8 @@ reportForm.addEventListener("submit", async (event) => {
   statusLine.textContent = "Sending to Safety…";
   try {
     const id = await workerRpc("submit_worker_safety_report", {
-      p_id: pendingId, p_company: company.code, p_area: area, p_kind: selectedKind, p_report: report
+      p_id: pendingId, p_company: company.code, p_area: area,
+      p_kind: equipment ? "shop-inspection" : selectedKind, p_report: report
     });
     if (id !== pendingId) throw new Error("Submission not confirmed");
     pendingId = null;

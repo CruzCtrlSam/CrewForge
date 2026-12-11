@@ -7,6 +7,11 @@ const workerInboxLabels = {
   impact: "Injury or potential impact", followUp: "Findings or follow-up"
 };
 
+function workerInspectionTitle(entry) {
+  const equipment = entry.report?.inspectionType === "machine-equipment";
+  return equipment ? "Machine / Equipment Inspection" : workerInboxKinds[entry.kind];
+}
+
 function renderWorkerSafetyInbox() {
   return `<section class="panel">
     <h2>${t("Worker Safety Inbox", "Reportes de trabajadores")}</h2>
@@ -23,7 +28,7 @@ function workerSafetyReportCard(entry) {
   const checks = Array.isArray(report.checklist) ? report.checklist.map((answer) =>
     `<li><strong>${escapeHtml(answer?.answer)}</strong> · ${escapeHtml(answer?.item)}</li>`).join("") : "";
   return `<details class="panel section-gap safety-audit-item">
-    <summary>${escapeHtml(workerInboxKinds[entry.kind] || entry.kind)} · ${escapeHtml(areas[entry.area]?.label || entry.area)} ·
+    <summary>${escapeHtml(workerInspectionTitle(entry) || entry.kind)} · ${escapeHtml(areas[entry.area]?.label || entry.area)} ·
       ${escapeHtml(report.location)} · ${entry.reviewed_at ? "Reviewed" : "New"}</summary>
     <p>Received ${escapeHtml(new Date(entry.received_at).toLocaleString())} · Reference ${escapeHtml(entry.id)}</p>
     <dl>${fields}</dl>
@@ -47,10 +52,96 @@ function exportWorkerInspection(entry, pdf) {
     ...Object.entries(workerInboxLabels).map(([key, label]) => [label, report[key]])];
   const headers = ["Checklist item", "Response"];
   const rows = Array.isArray(report.checklist) ? report.checklist.map((item) => [item?.item, item?.answer]) : [];
-  const title = workerInboxKinds[entry.kind];
+  const title = workerInspectionTitle(entry);
   if (pdf) return printSafetyExport(title, details, headers, rows);
   downloadSafetyCsv(entry.kind, entry.id, report.date, ["Report", ...details.map(([label]) => label), ...headers],
     (rows.length ? rows : [["", ""]]).map((row) => [title, ...details.map(([, value]) => value), ...row]));
+}
+
+function renderInspectionLog() {
+  return `<section class="panel">
+    <div class="split">
+      <div><h2>${t("Inspection Log", "Registro de inspecciones")}</h2>
+        <p class="sub">${t("Saved inspections and worker submissions for the selected department.", "Inspecciones guardadas y enviadas por trabajadores del departamento seleccionado.")}</p>
+      </div>
+      <span class="tag">${escapeHtml(areas[state.selectedArea]?.label || state.selectedArea)}</span>
+    </div>
+    <div class="form-grid section-gap">
+      <label>${t("Search inspections", "Buscar inspecciones")}
+        <input id="inspectionLogSearch" type="search" placeholder="Equipment ID, site, or inspector">
+      </label>
+      <label>${t("Source", "Origen")}
+        <select id="inspectionLogSource"><option value="">All sources / Todos</option>
+          <option value="worker">Worker submissions / Enviadas por trabajadores</option>
+          <option value="office">Saved records / Registros guardados</option>
+        </select>
+      </label>
+    </div>
+    <div id="workerSafetyInboxResults" aria-live="polite" class="section-gap"></div>
+    <div class="action-row section-gap">
+      <button class="secondary-action" type="button" id="refreshWorkerInbox">${t("Refresh", "Actualizar")}</button>
+      <button class="secondary-action" type="button" id="inspectionLogMore" hidden>${t("Load older worker inspections", "Cargar inspecciones anteriores")}</button>
+    </div>
+  </section>`;
+}
+
+function inspectionLogEntries(workerEntries, department) {
+  const log = [];
+  const add = (source, record, date, title, inspector, location, status, notes, rows) => {
+    log.push({ key: `${source}:${record.id}`, source, record, date, title, inspector, location, status, notes, rows });
+  };
+  for (const record of state.shopInspections || []) {
+    if (record.area !== department) continue;
+    const template = window.ShopInspections.templateById(record.templateId);
+    add("shop", record, record.date, template?.en || record.templateName || "Shop Inspection",
+      record.operator || record.createdBy, record.equipmentId, record.actionStatus || "Saved",
+      [record.finding, record.correctiveAction, record.notes], shopInspectionResultRows(record, template).map(([, en, es, value]) => [en || es, value]));
+  }
+  for (const record of state.fieldAudits || []) {
+    if (record.area !== department) continue;
+    add("field", record, record.date, record.templateName || "Quick Field Audit", record.createdBy,
+      record.location || jobName(record.jobId), record.status || "Saved", [record.notes],
+      fieldAuditResultRows(record).map(([, en, , answer, finding, action]) => [en, [answer, finding, action].filter(Boolean).join(" · ")]));
+  }
+  for (const record of state.safetyForms || []) {
+    if (record.area !== department || !isSafetyInspection(record)) continue;
+    add("form", record, record.date, record.type, record.createdBy, record.location || jobName(record.jobId),
+      record.status || "Saved", [record.notes], []);
+  }
+  for (const record of workerEntries) {
+    if (record.area !== department || !isWorkerInspection(record)) continue;
+    const report = record.report || {};
+    const template = window.ShopInspections.templateById(report.template);
+    add("worker", record, report.date || record.received_at, template?.en || workerInspectionTitle(record), report.reporter,
+      [report.equipment, report.location].filter(Boolean).join(" · "), record.reviewed_at ? "Reviewed" : "Awaiting review",
+      [report.followUp], Array.isArray(report.checklist) ? report.checklist.map((item) => [item?.item, item?.answer]) : []);
+  }
+  return log.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+}
+
+function renderInspectionLogEntries(entries) {
+  if (!entries.length) return `<p class="empty-state">${t("No matching inspections.", "No se encontraron inspecciones.")}</p>`;
+  return entries.map(({ key, source, record, date, title, inspector, location, status, notes, rows }) =>
+    `<details class="safety-audit-item section-gap"><summary><strong>${escapeHtml(title)}</strong>
+      · ${escapeHtml(String(date || "").slice(0, 10))} · ${escapeHtml(location || "No equipment or location listed")}</summary>
+      <p class="sub">${escapeHtml(inspector || "")} · ${escapeHtml(status)} · ${source === "worker" ? "Worker submission" : "Saved record"}</p>
+      ${notes.filter(Boolean).map((note) => `<p>${escapeHtml(note)}</p>`).join("")}
+      ${rows.length ? `<dl>${rows.map(([item, answer]) => `<dt>${escapeHtml(item)}</dt><dd>${escapeHtml(answer)}</dd>`).join("")}</dl>` : ""}
+      <div class="action-row">
+        <button class="secondary-action table-action" type="button" data-inspection-log-export="csv" data-inspection-key="${escapeHtml(key)}">${t("Download CSV", "Descargar CSV")}</button>
+        <button class="secondary-action table-action" type="button" data-inspection-log-export="pdf" data-inspection-key="${escapeHtml(key)}">${t("Save as PDF", "Guardar como PDF")}</button>
+        ${source === "worker" && !record.reviewed_at ? `<button class="secondary-action table-action" type="button" data-review-worker-report="${escapeHtml(record.id)}">${t("Mark reviewed", "Marcar revisada")}</button>` : ""}
+      </div>
+    </details>`).join("");
+}
+
+function exportInspectionLogEntry(entry, format) {
+  const id = entry.record.id;
+  const pdf = format === "pdf";
+  if (entry.source === "worker") exportWorkerInspection(entry.record, pdf);
+  else if (entry.source === "shop") (pdf ? printShopInspectionRecord : exportShopInspectionRecordCsv)(id);
+  else if (entry.source === "field") (pdf ? printFieldAudit : exportFieldAuditCsv)(id);
+  else if (entry.source === "form") (pdf ? printSafetyRecord : exportSafetyInspectionCsv)(id);
 }
 
 function bindWorkerSafetyInbox() {
@@ -58,26 +149,74 @@ function bindWorkerSafetyInbox() {
   if (!output) return;
   const company = state.companyCode;
   const user = state.auth?.uid;
+  const department = state.selectedArea;
+  const log = state.activeTab === "inspectionLog";
+  const search = $("inspectionLogSearch");
+  const source = $("inspectionLogSource");
+  const more = $("inspectionLogMore");
   let entries = [];
-  const isCurrent = () => output.isConnected && state.companyCode === company && state.auth?.uid === user;
-  const reload = async () => {
-    if (!cloud || !["Safety", "Admin"].includes(state.auth?.role)) {
+  let logEntries = [];
+  let loading = false;
+  let hasMore = false;
+  let loadError = "";
+  const canReadWorkerReports = () => cloud && ["Safety", "Admin"].includes(state.auth?.role);
+  const isCurrent = () => output.isConnected && state.companyCode === company && state.auth?.uid === user && state.selectedArea === department;
+  const drawLog = () => {
+    logEntries = inspectionLogEntries(entries, department);
+    const keyword = search.value.trim().toLowerCase();
+    const visible = logEntries.filter((entry) => (!source.value || (entry.source === "worker" ? "worker" : "office") === source.value) &&
+      [entry.title, entry.location, entry.inspector, entry.status].some((value) => String(value || "").toLowerCase().includes(keyword)));
+    output.innerHTML = [loading ? '<p class="sub">Loading worker inspections…</p>' : "",
+      loadError ? `<p class="notice">${escapeHtml(loadError)}</p>` : "", renderInspectionLogEntries(visible)].join("");
+    more.hidden = !hasMore;
+    more.disabled = loading;
+  };
+  const reload = async (append = false) => {
+    if (!canReadWorkerReports()) {
+      if (log) return drawLog();
       output.textContent = "Sign in as Safety or Admin to review worker submissions.";
       return;
     }
-    output.textContent = "Loading worker submissions…";
-    const { data, error } = await cloud.from("worker_safety_inbox").select("*")
-      .eq("company_code", company.toUpperCase()).order("received_at", { ascending: false }).limit(100);
-    if (!isCurrent()) return;
+    if (loading) return;
+    loading = true;
+    loadError = "";
+    if (log) drawLog();
+    else output.textContent = "Loading worker submissions…";
+    let query = cloud.from("worker_safety_inbox").select("*")
+      .eq("company_code", company.toUpperCase()).order("received_at", { ascending: false });
+    const offset = append ? entries.length : 0;
+    if (log) query = query.eq("area", department).in("kind", ["shop-inspection", "field-audit"])
+      .order("id", { ascending: false }).range(offset, offset + 49);
+    else query = query.limit(100);
+    const { data, error } = await query;
+    if (!isCurrent() || !canReadWorkerReports()) return;
+    loading = false;
     if (error) {
+      if (log) {
+        loadError = "Could not load worker inspections. Try Refresh.";
+        return drawLog();
+      }
       output.textContent = "Could not load the inbox. Try Refresh.";
       return;
     }
-    entries = data;
+    entries = append ? [...entries, ...data] : data;
+    if (log) {
+      hasMore = data.length === 50;
+      return drawLog();
+    }
     output.innerHTML = data.length ? data.map(workerSafetyReportCard).join("") : '<p class="empty-state">No worker submissions yet.</p>';
   };
-  $("refreshWorkerInbox")?.addEventListener("click", reload);
+  $("refreshWorkerInbox")?.addEventListener("click", () => reload());
+  more?.addEventListener("click", () => reload(true));
+  search?.addEventListener("input", drawLog);
+  source?.addEventListener("change", drawLog);
   output.addEventListener("click", async (event) => {
+    const logExport = event.target.closest("[data-inspection-log-export]");
+    if (logExport && isCurrent() && canManageSafetyCases()) {
+      const entry = logEntries.find(({ key }) => key === logExport.dataset.inspectionKey);
+      if (entry && (entry.source !== "worker" || canReadWorkerReports())) exportInspectionLogEntry(entry, logExport.dataset.inspectionLogExport);
+      return;
+    }
     const exportButton = event.target.closest("[data-worker-inspection-csv], [data-worker-inspection-pdf]");
     if (exportButton && isCurrent() && ["Safety", "Admin"].includes(state.auth?.role)) {
       const id = exportButton.dataset.workerInspectionCsv || exportButton.dataset.workerInspectionPdf;
@@ -86,7 +225,7 @@ function bindWorkerSafetyInbox() {
       return;
     }
     const button = event.target.closest("[data-review-worker-report]");
-    if (!button || !isCurrent() || button.disabled) return;
+    if (!button || !isCurrent() || button.disabled || !canReadWorkerReports()) return;
     button.disabled = true;
     const { error } = await cloud.rpc("review_worker_safety_report", { p_id: button.dataset.reviewWorkerReport });
     if (!isCurrent()) return;

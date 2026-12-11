@@ -103,6 +103,10 @@
     return templates.filter((entry) => entry.departments.includes(area));
   }
 
+  function equipmentTemplatesForArea(area) {
+    return templatesForArea(area).filter((entry) => entry.id !== "skids-walkthrough");
+  }
+
   function templateById(id) {
     return templates.find((entry) => entry.id === id) || null;
   }
@@ -146,5 +150,5 @@
     return totals;
   }
 
-  return { templates, templatesForArea, templateById, inferTemplate, recordMetrics, dashboard };
+  return { templates, templatesForArea, equipmentTemplatesForArea, templateById, inferTemplate, recordMetrics, dashboard };
 });
