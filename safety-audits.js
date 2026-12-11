@@ -19,7 +19,7 @@ function safetyAuditDraft(workspace, template) {
   } catch (error) {
     console.warn("Safety audit draft unavailable", error);
   }
-  return { id: crypto.randomUUID(), date: localDateInputValue(), location: "", responses: {} };
+  return { id: crypto.randomUUID(), date: localDateInputValue(), location: "", responses: {}, applicability: {}, programStep: 0 };
 }
 
 function safetyAuditRefresh(workspace) {
@@ -56,7 +56,7 @@ async function safetyAuditSelectTemplate(workspace, template) {
   workspace.template = template;
   workspace.hidden = data.map((row) => row.question_id);
   workspace.draft = safetyAuditDraft(workspace, template);
-  workspace.sectionId = template.source.sections[0]?.id;
+  workspace.recordStep = 0;
   workspace.record = null;
 }
 
@@ -75,7 +75,7 @@ function safetyAuditTemplateValid(data) {
     sectionIds.add(section.id);
     return section.items.every((item) => {
       const modes = section.mode === "core" ? ["compliance", "commitment"] : [section.mode];
-      if (typeof item?.id !== "string" || ids.has(item.id) || typeof item.text !== "string" ||
+      if (typeof item?.id !== "string" || item.id === "__programApplicability" || ids.has(item.id) || typeof item.text !== "string" ||
           !modes.includes(item.band) || !Array.isArray(item.fields) || !Array.isArray(item.notes)) return false;
       ids.add(item.id);
       return true;
@@ -91,6 +91,24 @@ function safetyAuditDisplayTitle(template) {
   return template.title === "2026 Safety Audit" ? "General Safety Audit" : template.title;
 }
 
+function safetyAuditProgramStatus(section, draft, hidden, policy) {
+  const applicability = draft.applicability?.[section.id];
+  if (applicability !== "yes") return applicability === "no" ? "skipped" : "undecided";
+  const choices = SafetyAuditScoring.responseChoices(section, policy);
+  return section.items.some((item) => !hidden.has(item.id) && !choices.includes(draft.responses[item.id]?.answer))
+    ? "incomplete" : "complete";
+}
+
+function safetyAuditSubmissionResponses(source, draft) {
+  const responses = { ...draft.responses, __programApplicability: { ...draft.applicability } };
+  for (const section of source.sections) {
+    if (draft.applicability?.[section.id] === "no") {
+      for (const item of section.items) responses[item.id] = { answer: "na" };
+    }
+  }
+  return responses;
+}
+
 function safetyAuditSummary(result) {
   return `<div class="table-wrap"><table><thead><tr><th>Score</th><th>Earned</th><th>Possible</th><th>Percent</th></tr></thead><tbody>${
     [["compliance", "Compliance"], ["commitment", "Implementation / Commitment"], ["overall", "Total Audit"]].map(([key, label]) => {
@@ -101,9 +119,12 @@ function safetyAuditSummary(result) {
   }</tbody></table></div>`;
 }
 
-function safetyAuditProgramSummary(result) {
+function safetyAuditProgramSummary(result, applicability) {
   return `<div class="table-wrap"><table><thead><tr><th>Program</th><th>Earned</th><th>Possible</th><th>Percent</th></tr></thead><tbody>${
     result.results.map((section) => {
+      if (applicability?.[section.id] === "no") {
+        return `<tr><th>${escapeHtml(section.id)}</th><td colspan="3">Not applicable</td></tr>`;
+      }
       const held = section.held || section.rows.some((row) => row.possible === null);
       return `<tr><th>${escapeHtml(section.id)}</th><td>${held ? "—" : section.earned}</td>
         <td>${held ? "—" : section.possible}</td><td>${held ? "Pending" : safetyAuditPercent(section.earned, section.possible)}</td></tr>`;
@@ -136,12 +157,12 @@ function renderWorkbookAudit() {
 function renderSafetyAuditEditor(workspace, admin) {
   const { template, record, draft } = workspace;
   const source = template.source;
-  const responses = record?.responses || draft.responses;
+  const responses = record?.responses || safetyAuditSubmissionResponses(source, draft);
+  const applicability = record ? responses.__programApplicability : draft.applicability;
   const hidden = record?.excluded || workspace.hidden;
   const result = SafetyAuditScoring.score(source, responses, hidden);
-  const section = source.sections.find((entry) => entry.id === workspace.sectionId) || source.sections[0];
-  const sectionResult = result.results.find((entry) => entry.id === section.id);
-  const rowScores = new Map(sectionResult.rows.map((row) => [row.id, row]));
+  const step = Math.max(0, Math.min(source.sections.length, (record ? workspace.recordStep : draft.programStep) || 0));
+  const section = source.sections[step];
   const disabled = workspace.busy ? "disabled" : "";
   const guide = source.workbook.find((sheet) => sheet.name === "Preparing for an audit");
   const guideText = guide?.nonempty?.filter((cell) => typeof cell.value === "string").map((cell) => `<p>${escapeHtml(cell.value)}</p>`).join("") || "";
@@ -157,26 +178,46 @@ function renderSafetyAuditEditor(workspace, admin) {
     <div class="form-grid section-gap">
       <label>Audit location<input id="safetyAuditLocation" maxlength="200" value="${escapeHtml(record?.location || draft.location)}" ${record || workspace.busy ? "disabled" : ""}></label>
       <label>Audit date<input id="safetyAuditDate" type="date" value="${escapeHtml(record?.audit_date || draft.date)}" ${record || workspace.busy ? "disabled" : ""}></label>
-      <label>Program<select id="safetyAuditSection">${source.sections.map((entry) =>
-        `<option value="${escapeHtml(entry.id)}" ${entry.id === section.id ? "selected" : ""}>${escapeHtml(entry.id)}${entry.mode === "core" ? "" : " (supplemental)"}</option>`).join("")}</select></label>
     </div>
-    ${record ? `<p class="notice">${result.problems.length ? "Saved for scoring review" : "Completed audit"}</p>` : `<p id="safetyAuditProgress" aria-live="polite">${result.missing.length} core questions unanswered</p>`}
-    <div id="safetyAuditSummary">${safetyAuditSummary(result)}</div>
-    <details class="section-gap"><summary>Scores by program</summary>
-      <p>Program and overall scores can differ where the workbook uses different rollups.</p>
-      <div id="safetyAuditProgramSummary">${safetyAuditProgramSummary(result)}</div></details>
-    <div id="safetyAuditWarnings">${safetyAuditWarnings(result)}</div>
+    ${record ? `<p class="notice">${result.problems.length ? "Saved for scoring review" : "Completed audit"}</p>` : ""}
+    ${section ? renderSafetyAuditProgram(workspace, admin, step, section, responses, applicability, hidden, result.results[step]) : `
+      <h3 id="safetyAuditStepHeading" tabindex="-1">Review audit</h3>
+      ${safetyAuditSummary(result)}
+      <details class="section-gap" open><summary>Scores by program</summary>
+        <p>Program and overall scores can differ where the workbook uses different rollups.</p>
+        ${safetyAuditProgramSummary(result, applicability)}</details>
+      ${safetyAuditWarnings(result)}`}
+    <div class="action-row section-gap">
+      ${step > 0 ? `<button class="secondary-action" type="button" data-safety-audit="previous-program" ${disabled}>Back</button>` : ""}
+      ${section && (record || applicability?.[section.id] === "yes") ? `<button class="primary-action" type="button" data-safety-audit="next-program" ${disabled}>${step + 1 === source.sections.length ? "Review audit" : "Next program"}</button>` : ""}
+      ${record ? '<button class="secondary-action" type="button" data-safety-audit="print">Print audit</button>' :
+        !section ? `<button class="primary-action" type="button" data-safety-audit="finish" ${disabled}>${result.problems.length ? "Save for review" : "Complete audit"}</button>` : ""}
+    </div></div>`;
+}
+
+function renderSafetyAuditProgram(workspace, admin, step, section, responses, applicability, hidden, sectionResult) {
+  const { template, record } = workspace;
+  const decision = applicability?.[section.id];
+  const disabled = workspace.busy ? "disabled" : "";
+  const rowScores = new Map(sectionResult.rows.map((row) => [row.id, row]));
+  return `<section class="section-gap">
+    <p>Program ${step + 1} of ${template.source.sections.length}${section.mode === "core" ? "" : " · Supplemental"}</p>
+    <h3 id="safetyAuditStepHeading" tabindex="-1">${escapeHtml(section.id)}</h3>
+    ${record ? "" : `<p>Does this program apply at this location?</p>
+      <div class="action-row">
+        <button class="${decision === "yes" ? "primary" : "secondary"}-action" aria-pressed="${decision === "yes"}" type="button" data-safety-audit="program-yes" ${disabled}>Yes, show questions</button>
+        <button class="secondary-action" type="button" data-safety-audit="program-no" ${disabled}>No, skip program</button>
+      </div>`}
+    ${decision === "no" ? "<p>Not applicable for this audit.</p>" : ""}
+    ${decision === "no" || (!record && decision !== "yes") ? "" : `
     ${section.mode === "regional" ? '<p>Regional items are recorded separately from the core score.</p>' : ""}
-    ${section.mode === "industrial" && !["rubric", "binary"].includes(source.policy.industrial) ? '<p>Industrial Hygiene scoring is pending rubric review.</p>' : ""}
+    ${section.mode === "industrial" && !["rubric", "binary"].includes(template.source.policy.industrial) ? '<p>Industrial Hygiene scoring is pending rubric review.</p>' : ""}
     ${admin && !record ? `<label class="check-label"><input id="safetyAuditShowHidden" type="checkbox" ${workspace.showHidden ? "checked" : ""}>Show excluded questions for this company</label>` : ""}
     <div class="safety-audit-items">${section.items.filter((item) => !hidden.includes(item.id) || (admin && !record && workspace.showHidden)).map((item) =>
-      renderSafetyAuditItem(item, section, responses[item.id], rowScores.get(item.id), source.policy, {
+      renderSafetyAuditItem(item, section, responses[item.id], rowScores.get(item.id), template.source.policy, {
         excluded: hidden.includes(item.id), manage: admin && !record, locked: !!record || !!workspace.busy
-      })).join("")}</div>
-    <div class="section-gap">${record ?
-      '<button class="secondary-action" type="button" data-safety-audit="print">Print audit</button>' :
-      `<button class="primary-action" type="button" data-safety-audit="finish" ${disabled}>${result.problems.length ? "Save for review" : "Complete audit"}</button>`}
-    </div></div>`;
+      })).join("")}</div>`}
+    </section>`;
 }
 
 function safetyAuditWarnings(result) {
@@ -219,17 +260,43 @@ function safetyAuditSaveDraft(workspace) {
 }
 
 function safetyAuditUpdatePreview(workspace) {
-  const result = SafetyAuditScoring.score(workspace.template.source, workspace.draft.responses, workspace.hidden);
-  $("safetyAuditSummary").innerHTML = safetyAuditSummary(result);
-  $("safetyAuditProgramSummary").innerHTML = safetyAuditProgramSummary(result);
-  $("safetyAuditWarnings").innerHTML = safetyAuditWarnings(result);
-  $("safetyAuditProgress").textContent = `${result.missing.length} core questions unanswered`;
+  const source = workspace.template.source;
+  const result = SafetyAuditScoring.score(source, safetyAuditSubmissionResponses(source, workspace.draft), workspace.hidden);
   const rows = new Map(result.results.flatMap((section) => section.rows).map((row) => [row.id, row]));
   document.querySelectorAll("#safetyAuditRoot [data-audit-earned]").forEach((element) => {
     element.textContent = safetyAuditEarned(rows.get(element.closest("[data-audit-item]").dataset.auditItem));
   });
-  $("safetyAuditRoot").querySelector('[data-safety-audit="finish"]').textContent =
-    result.problems.length ? "Save for review" : "Complete audit";
+}
+
+function safetyAuditMove(workspace, action) {
+  const { draft, record, template } = workspace;
+  const { sections, policy } = template.source;
+  const step = (record ? workspace.recordStep : draft.programStep) || 0;
+  const section = sections[step];
+  let next = step;
+  if (action === "previous-program") {
+    next = Math.max(0, step - 1);
+  } else if (section && !record && (action === "program-yes" || action === "program-no")) {
+    (draft.applicability ||= {})[section.id] = action === "program-yes" ? "yes" : "no";
+    if (action === "program-no") next++;
+  } else if (section && action === "next-program") {
+    if (!record && safetyAuditProgramStatus(section, draft, new Set(workspace.hidden), policy) !== "complete") {
+      const choices = SafetyAuditScoring.responseChoices(section, policy);
+      const first = section.items.find((item) => !workspace.hidden.includes(item.id) && !choices.includes(draft.responses[item.id]?.answer));
+      showToast("Answer each question in this program before continuing.");
+      if (first) $("safetyAuditRoot")?.querySelector(`[data-audit-item="${CSS.escape(first.id)}"] [data-audit-response="answer"]`)?.focus();
+      return;
+    }
+    next++;
+  }
+  if (record) workspace.recordStep = next;
+  else {
+    draft.programStep = next;
+    safetyAuditSaveDraft(workspace);
+  }
+  workspace.error = "";
+  safetyAuditRefresh(workspace);
+  $("safetyAuditStepHeading")?.focus();
 }
 
 async function safetyAuditAction(workspace, action) {
@@ -267,10 +334,7 @@ function bindWorkbookAudit() {
   root.addEventListener("change", (event) => {
     const target = event.target;
     const value = target.value;
-    if (target.id === "safetyAuditSection") {
-      workspace.sectionId = value;
-      safetyAuditRefresh(workspace);
-    } else if (target.id === "safetyAuditShowHidden") {
+    if (target.id === "safetyAuditShowHidden") {
       workspace.showHidden = target.checked;
       safetyAuditRefresh(workspace);
     } else if (target.id === "safetyAuditTemplate") {
@@ -288,6 +352,7 @@ function bindWorkbookAudit() {
         if (!template) throw new Error("This audit's template version is unavailable.");
         if (workspace.templateId !== template.id) await safetyAuditSelectTemplate(workspace, template);
         workspace.record = data;
+        workspace.recordStep = template.source.sections.length;
       });
     } else if (target.id === "safetyAuditImport" && target.files?.[0]) {
       const file = target.files[0];
@@ -319,7 +384,9 @@ function bindWorkbookAudit() {
       safetyAuditPrint(workspace);
     } else if (action === "finish") {
       void safetyAuditAction(workspace, () => safetyAuditFinish(workspace));
-    } else {
+    } else if (["program-yes", "program-no", "next-program", "previous-program"].includes(action)) {
+      safetyAuditMove(workspace, action);
+    } else if (action === "exclude" || action === "restore") {
       const id = button.closest("[data-audit-item]").dataset.auditItem;
       void safetyAuditAction(workspace, async () => {
         const key = { company_code: workspace.company, template_id: workspace.template.id, question_id: id };
@@ -343,11 +410,20 @@ async function safetyAuditFinish(workspace) {
     .eq("company_code", workspace.company).eq("template_id", template.id).range(0, 999);
   if (settings.error) throw settings.error;
   workspace.hidden = settings.data.map((row) => row.question_id);
-  const result = SafetyAuditScoring.score(template.source, draft.responses, workspace.hidden);
-  if (result.missing.length) throw new Error(`Answer the ${result.missing.length} remaining core questions before saving.`);
+  const source = template.source;
+  const excluded = new Set(workspace.hidden);
+  const pending = source.sections.findIndex((section) =>
+    !["complete", "skipped"].includes(safetyAuditProgramStatus(section, draft, excluded, source.policy)));
+  if (pending !== -1) {
+    draft.programStep = pending;
+    safetyAuditSaveDraft(workspace);
+    throw new Error(`Review ${source.sections[pending].id} before saving.`);
+  }
+  const responses = safetyAuditSubmissionResponses(source, draft);
+  const result = SafetyAuditScoring.score(source, responses, workspace.hidden);
   const payload = {
     company_code: workspace.company, template_id: template.id, id: draft.id, location,
-    audit_date: draft.date, responses: draft.responses, excluded: workspace.hidden, area: workspace.area
+    audit_date: draft.date, responses, excluded: workspace.hidden, area: workspace.area
   };
   const records = cloud.from("safety_audit_records");
   let { data, error } = await records.insert(payload).select("*").single();
@@ -363,6 +439,7 @@ async function safetyAuditFinish(workspace) {
   workspace.draft = safetyAuditDraft(workspace, template);
   if (workspace.draft.id === draft.id) workspace.draft.id = crypto.randomUUID();
   workspace.record = data;
+  workspace.recordStep = source.sections.length;
   workspace.records = [data, ...workspace.records.filter((entry) => entry.id !== data.id)];
   showToast(result.problems.length ? "Audit saved for scoring review" : "Safety audit completed");
 }
@@ -373,8 +450,10 @@ function safetyAuditPrint(workspace) {
   if (!page) return showToast("Allow pop-ups to print the audit.");
   page.opener = null;
   const result = SafetyAuditScoring.score(template.source, record.responses, record.excluded);
+  const applicability = record.responses.__programApplicability;
   const hidden = new Set(record.excluded);
   const sections = template.source.sections.map((section, index) => {
+    if (applicability?.[section.id] === "no") return `<section><h2>${escapeHtml(section.id)}</h2><p>Not applicable for this audit.</p></section>`;
     const scores = result.results[index];
     const rows = new Map(scores.rows.map((row) => [row.id, row]));
     return `<section><h2>${escapeHtml(section.id)} · ${scores.held ? "Pending review" : safetyAuditPercent(scores.earned, scores.possible)}</h2>
@@ -394,6 +473,6 @@ function safetyAuditPrint(workspace) {
     @media print{button{display:none}}</style><button type="button" onclick="print()">Print</button>
     <h1>${escapeHtml(safetyAuditDisplayTitle(template))} · ${escapeHtml(template.version)}</h1>
     <p>${escapeHtml(record.location)} · ${escapeHtml(record.audit_date)}</p>
-    ${safetyAuditSummary(result)}${safetyAuditWarnings(result)}${safetyAuditProgramSummary(result)}${sections}</html>`);
+    ${safetyAuditSummary(result)}${safetyAuditWarnings(result)}${safetyAuditProgramSummary(result, applicability)}${sections}</html>`);
   page.document.close();
 }

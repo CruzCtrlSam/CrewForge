@@ -1,5 +1,7 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const test = require("node:test");
+const vm = require("node:vm");
 const { score, responseChoices } = require("../safety-audit-scoring");
 
 const policy = { rollup: "legacy", gate: "program", emptyCompliance: "review", industrial: "binary" };
@@ -41,4 +43,35 @@ test("legacy rollups preserve the Rail, Medical Records and Respirator exception
   assert.equal(result.results[0].possible, 2);
   assert.equal(result.results[3].earned, 1);
   assert.deepEqual(responseChoices(template.sections[3], policy), ["pass", "fail", "na"]);
+});
+
+test("the guided audit gates every program and records skipped items as N/A for this audit", () => {
+  const app = fs.readFileSync(require.resolve("../safety-audits.js"), "utf8");
+  let message = "";
+  const context = vm.createContext({
+    SafetyAuditScoring: { responseChoices }, $: () => null,
+    showToast: (value) => { message = value; }, CSS: { escape: (value) => value }
+  });
+  vm.runInContext(app + "\nsafetyAuditSaveDraft = () => {}; safetyAuditRefresh = () => {};", context);
+  const source = { policy, sections: [
+    section("A", "core", [["a1", "compliance", 2]]),
+    section("Water", "water", [["water1", "water", 2]])
+  ] };
+  const draft = { responses: { a1: { answer: "pass", finding: "Existing draft" } } };
+  const workspace = { draft, template: { source }, hidden: [] };
+  context.safetyAuditMove(workspace, "program-no");
+  assert.equal(draft.programStep, 1);
+  context.safetyAuditMove(workspace, "program-yes");
+  context.safetyAuditMove(workspace, "next-program");
+  assert.equal(draft.programStep, 1);
+  assert.match(message, /Answer each question/);
+  draft.responses.water1 = { answer: "pass" };
+  context.safetyAuditMove(workspace, "next-program");
+  assert.equal(draft.programStep, 2);
+  const submitted = context.safetyAuditSubmissionResponses(source, draft);
+  assert.equal(submitted.a1.answer, "na");
+  assert.equal(submitted.a1.finding, undefined);
+  assert.equal(draft.responses.a1.finding, "Existing draft");
+  assert.equal(submitted.__programApplicability.A, "no");
+  assert.equal(score(source, submitted).possible.overall, 0);
 });
