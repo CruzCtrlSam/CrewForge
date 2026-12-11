@@ -10,12 +10,18 @@ test("shops and installation share incident navigation, while foremen retain pro
   const state = { activeTab: "safetyCases" };
   const context = vm.createContext({ state, hasWindFarmJobsForArea: () => true, canUseQualityControl: () => true });
   vm.runInContext(section("function canUseTimesheets", "function canEditSheet"), context);
+  vm.runInContext(section("function renderFieldAudits()", "function renderFieldAuditWorkspace()"), context);
+  context.renderFieldAuditWorkspace = () => "Field audit form";
+  context.renderShopInspectionWorkspace = () => "Shop inspection form";
   for (const department of ["rebarFab", "solarPiles", "skids", "rebarInstall"]) {
     state.selectedArea = department;
     state.selectedRole = "Admin";
     let tabs = context.availableTabs();
     assert.ok(tabs.some(([id]) => id === "timesheet"));
     assert.ok(tabs.some(([id]) => id === "safetyCases"));
+    const installation = department === "rebarInstall";
+    assert.equal(tabs.find(([id]) => id === "audits")[1], installation ? "Field Audits" : "Shop Inspections");
+    assert.match(context.renderFieldAudits(), installation ? /Field audit form/ : /Shop inspection form/);
     assert.match(context.renderWorkspaceNavigation(tabs), /data-tab="safetyCases"[^>]*aria-current="page"/);
     state.selectedRole = "Safety";
     tabs = context.availableTabs();

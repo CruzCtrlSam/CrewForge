@@ -105,7 +105,7 @@ const fabricationProcessSteps = [
 const qualityRejectReasons = ["None", "Missed bend", "Wrong size", "Wrong quantity", "Bad steel quality", "Damaged", "Other"];
 const jobStatuses = ["Active", "In Progress", "On Hold", "Complete"];
 const documentTypes = ["Site Safety Plan", "JHA", "Hot Work Permit", "Fire Extinguisher Inspection", "Rigging Form", "Equipment Inspection", "Client Form", "Other"];
-const safetyFormTypes = ["JHA", "Accident Report", "Annual Evaluation", "2026 Safety Audit", "Hot Work Permit", "Fire Extinguisher Inspection", "Rigging Form", "Equipment Inspection", "Client Safety Inspection", "Other"];
+const safetyFormTypes = ["JHA", "Accident Report", "Annual Evaluation", "General Safety Audit", "Hot Work Permit", "Fire Extinguisher Inspection", "Rigging Form", "Equipment Inspection", "Client Safety Inspection", "Other"];
 const employeeIncidentCategories = [
   ["SOP deviation", "Incumplimiento del SOP"],
   ["Unsafe operation", "Operacion insegura"],
@@ -2745,6 +2745,8 @@ function canManageSafetyCases() {
   return ["Admin", "Safety"].includes(state.selectedRole);
 }
 
+const shopInspectionAreas = ["rebarFab", "solarPiles", "skids"];
+
 const workspaceNavGroups = [
   ["Safety", "Seguridad", ["safetyCases", "safety", "audits", "employeeIncidents", "drugTesting"]],
   ["Training", "Capacitacion", ["training"]],
@@ -2771,11 +2773,16 @@ function availableTabs() {
       ["bundlePlanner", "Fab Tracking", "Rastreo fab."]
     ];
   }
+  const auditTabs = state.selectedArea === "rebarInstall"
+    ? [["audits", "Field Audits", "Auditorias de campo"]]
+    : shopInspectionAreas.includes(state.selectedArea)
+      ? [["audits", "Shop Inspections", "Inspecciones del taller"]]
+      : [];
   if (state.selectedRole === "Quality") {
     return [
       ["qualityControl", "Quality Control", "Control de calidad"],
       ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
-      ["audits", "Field Audits", "Auditorias de campo"],
+      ...auditTabs,
       ["documents", "Documents", "Documentos"],
       ["setup", "Employees / Departments", "Empleados / Departamentos"]
     ];
@@ -2786,7 +2793,7 @@ function availableTabs() {
       ["training", "Training & Competency", "Capacitacion"],
       ...(state.selectedArea === "rebarInstall" ? [["iraCompliance", "IRA Compliance", "Cumplimiento IRA"]] : []),
       ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
-      ["audits", "Field Audits", "Auditorias de campo"],
+      ...auditTabs,
       ["safety", "Safety Forms", "Documentos de seguridad"],
       ["employeeIncidents", "Employee Incidents", "Incidentes de empleados"],
       ["drugTesting", "Drug Testing", "Pruebas antidopaje"],
@@ -2803,7 +2810,7 @@ function availableTabs() {
     ...(canUseTimesheets() ? [["timesheet", "Timesheets", "Registro de horas"]] : []),
     ...(state.selectedRole === "Admin" && state.selectedArea === "rebarInstall" ? [["iraCompliance", "IRA Compliance", "Cumplimiento IRA"]] : []),
     ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
-    ["audits", "Field Audits", "Auditorias de campo"],
+    ...auditTabs,
     ["safety", "Safety Forms", "Documentos de seguridad"],
     ...(state.selectedRole === "Admin" ? [["employeeIncidents", "Employee Incidents", "Incidentes de empleados"]] : []),
     ...(state.selectedRole === "Admin" ? [["drugTesting", "Drug Testing", "Pruebas antidopaje"]] : []),
@@ -9240,7 +9247,8 @@ function renderSafetyForms() {
   const canSubmit = canManageSafetyForms();
   const editing = currentAccidentReportEdit();
   const forms = state.safetyForms.filter((form) => form.area === state.selectedArea);
-  const selectedType = editing?.type || state.selectedSafetyFormType || "JHA";
+  const savedType = editing?.type || state.selectedSafetyFormType || "JHA";
+  const selectedType = savedType === "2026 Safety Audit" ? "General Safety Audit" : savedType;
   const locationSuggestions = safetyLocationSuggestions();
   return `
     <section class="panel">
@@ -9252,9 +9260,9 @@ function renderSafetyForms() {
         <span class="tag sync-tag">Offline draft ready<span class="es">Borrador sin conexion</span></span>
       </div>
       ${editing ? `<div class="notice section-gap"><strong>${t("Editing saved accident report", "Editando reporte de accidente guardado")}</strong> &middot; ${escapeHtml(editing.accident?.employee || "")} &middot; ${escapeHtml(editing.date || "")}</div>` : ""}
-      ${["Annual Evaluation", "2026 Safety Audit"].includes(selectedType) ? `
+      ${["Annual Evaluation", "General Safety Audit"].includes(selectedType) ? `
         <label class="section-gap">${t("Form type", "Tipo de forma")}<select id="safetyTypeSelect">${setOptions(safetyFormTypes, selectedType)}</select></label>
-        ${selectedType === "2026 Safety Audit" ? renderWorkbookAudit() : renderAnnualEvaluations()}
+        ${selectedType === "General Safety Audit" ? renderWorkbookAudit() : renderAnnualEvaluations()}
       </section>` : `
       <div class="form-grid section-gap">
         <label>Department<span class="es">Departamento</span><input value="${escapeHtml(area().label)}" disabled /></label>
@@ -9503,7 +9511,6 @@ function incidentAttachmentRow(recordId, file) {
   `;
 }
 
-const shopInspectionAreas = ["rebarFab", "solarPiles", "skids"];
 const shopInspectionActionStatuses = ["Open", "In progress", "Closed", "Not required"];
 
 function shopInspectionTemplates(areaId = state.selectedArea) {
@@ -9638,24 +9645,14 @@ function renderShopInspectionWorkspace() {
   `;
 }
 
-function renderAuditsWorkspaceTabs(content) {
-  const shopArea = shopInspectionAreas.includes(state.selectedArea);
-  if (!shopArea) return content;
-  const section = state.selectedAuditSection === "field" ? "field" : "shop";
-  const tabs = `<section class="panel audit-workspace-tab-panel"><div class="view-tabs audit-workspace-tabs"><button class="${section === "shop" ? "active" : ""}" data-audit-section="shop" type="button">Shop inspections<span class="es">Inspecciones del taller</span></button><button class="${section === "field" ? "active" : ""}" data-audit-section="field" type="button">Other audits<span class="es">Otras auditorias</span></button></div></section>`;
-  return `${tabs}${section === "shop" ? `<section class="panel">${renderShopInspectionWorkspace()}</section>` : content}`;
-}
-
 function availableFieldAuditTypes() {
-  const types = [fieldAuditTypes.standard];
-  if (state.selectedArea === "rebarInstall") types.push(fieldAuditTypes.reliableRebarGeneral);
-  return types;
+  return [fieldAuditTypes.standard, fieldAuditTypes.reliableRebarGeneral];
 }
 
 function activeFieldAuditType() {
   const types = availableFieldAuditTypes();
   const selected = types.find((type) => type.id === state.selectedFieldAuditType);
-  return selected || (state.selectedArea === "rebarInstall" ? fieldAuditTypes.reliableRebarGeneral : fieldAuditTypes.standard);
+  return selected || fieldAuditTypes.reliableRebarGeneral;
 }
 
 function renderFieldAuditTemplateSelect() {
@@ -9761,7 +9758,9 @@ function bindReliableAuditForm() {
 }
 
 function renderFieldAudits() {
-  return renderAuditsWorkspaceTabs(renderFieldAuditWorkspace());
+  if (state.selectedArea === "rebarInstall") return renderFieldAuditWorkspace();
+  if (shopInspectionAreas.includes(state.selectedArea)) return `<section class="panel">${renderShopInspectionWorkspace()}</section>`;
+  return "";
 }
 
 function renderFieldAuditWorkspace() {
@@ -11222,13 +11221,6 @@ function bindTabEvents() {
       render();
     });
   }
-  document.querySelectorAll("[data-audit-section]").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.selectedAuditSection = button.dataset.auditSection;
-      saveState();
-      render();
-    });
-  });
   bindShopInspectionEvents();
   bindSignaturePad("auditSignaturePad", "clearAuditSignature");
   bindReliableAuditForm();
@@ -13324,6 +13316,9 @@ function printShopInspectionDashboard() {
 }
 
 async function saveFieldAuditRecord() {
+  if (state.selectedArea !== "rebarInstall" || !["Admin", "Quality", "Safety"].includes(state.selectedRole)) return;
+  const companyCode = state.companyCode;
+  const userId = state.auth?.uid;
   const jobId = $("auditJobSelect")?.value;
   const job = state.jobs.find((entry) => entry.id === jobId);
   if (!job) return showToast("Choose a job first");
@@ -13350,7 +13345,7 @@ async function saveFieldAuditRecord() {
     if (!signaturePadHasInk("auditSignaturePad")) return showToast("Inspector signature is required");
   }
   const files = await filesToStoredAttachments($("auditFiles")?.files);
-  if (!files) return;
+  if (!files || state.selectedArea !== "rebarInstall" || state.companyCode !== companyCode || state.auth?.uid !== userId) return;
   const summary = auditType.id === fieldAuditTypes.reliableRebarGeneral.id ? reliableRebarAuditSummary(responses) : auditStatusSummary(checks);
   const record = {
     id: `audit-${Date.now()}`,

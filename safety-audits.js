@@ -87,6 +87,10 @@ function safetyAuditPercent(earned, possible) {
   return possible ? (100 * earned / possible).toFixed(1) + "%" : "N/A";
 }
 
+function safetyAuditDisplayTitle(template) {
+  return template.title === "2026 Safety Audit" ? "General Safety Audit" : template.title;
+}
+
 function safetyAuditSummary(result) {
   return `<div class="table-wrap"><table><thead><tr><th>Score</th><th>Earned</th><th>Possible</th><th>Percent</th></tr></thead><tbody>${
     [["compliance", "Compliance"], ["commitment", "Implementation / Commitment"], ["overall", "Total Audit"]].map(([key, label]) => {
@@ -121,11 +125,11 @@ function renderWorkbookAudit() {
     ${workspace.error ? `<p class="notice" role="alert">${escapeHtml(workspace.error)}</p><button data-safety-audit="reload" type="button">Reload</button>` : ""}
     ${upload}
     ${template ? `<label>Template version<select id="safetyAuditTemplate" ${workspace.busy ? "disabled" : ""}>
-      ${workspace.templates.map((entry) => `<option value="${escapeHtml(entry.id)}" ${entry.id === template.id ? "selected" : ""}>${escapeHtml(entry.title)} · ${escapeHtml(entry.version)}</option>`).join("")}</select></label>
+      ${workspace.templates.map((entry) => `<option value="${escapeHtml(entry.id)}" ${entry.id === template.id ? "selected" : ""}>${escapeHtml(safetyAuditDisplayTitle(entry))} · ${escapeHtml(entry.version)}</option>`).join("")}</select></label>
       <label>Saved audits<select id="safetyAuditRecord" ${workspace.busy ? "disabled" : ""}>
         <option value="">Current draft</option>${workspace.records.map((entry) => `<option value="${escapeHtml(entry.id)}" ${entry.id === record?.id ? "selected" : ""}>${escapeHtml(entry.audit_date)} · ${escapeHtml(entry.location)}</option>`).join("")}</select></label>
       ${renderSafetyAuditEditor(workspace, admin)}
-    ` : workspace.error ? "" : '<p class="notice">A company Admin can import the 2026 audit template here.</p>'}
+    ` : workspace.error ? "" : '<p class="notice">A company Admin can import the General Safety Audit template here.</p>'}
   </div>`;
 }
 
@@ -388,7 +392,7 @@ function safetyAuditPrint(workspace) {
     body{font:14px system-ui;margin:28px;color:#142239} table{border-collapse:collapse} td,th{padding:8px;border:1px solid #929baa;text-align:left}
     article{break-inside:avoid;border-top:1px solid #c3cad3} dt{font-weight:700} dd{margin:0 0 8px;white-space:pre-wrap}
     @media print{button{display:none}}</style><button type="button" onclick="print()">Print</button>
-    <h1>${escapeHtml(template.title)} · ${escapeHtml(template.version)}</h1>
+    <h1>${escapeHtml(safetyAuditDisplayTitle(template))} · ${escapeHtml(template.version)}</h1>
     <p>${escapeHtml(record.location)} · ${escapeHtml(record.audit_date)}</p>
     ${safetyAuditSummary(result)}${safetyAuditWarnings(result)}${safetyAuditProgramSummary(result)}${sections}</html>`);
   page.document.close();
