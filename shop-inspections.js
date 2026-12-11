@@ -141,7 +141,8 @@
     }, { inspections: filtered.length, points: 0, possible: 0, unsafe: 0, deficient: 0, ok: 0, openActions: 0 });
     totals.score = totals.possible ? Math.round((totals.points / totals.possible) * 100) : 0;
     totals.records = filtered;
-    totals.byTemplate = templatesForArea(filters.area).map((entry) => {
+    // Saved inspections still contribute to reports after a template is withdrawn from a department.
+    totals.byTemplate = templates.map((entry) => {
       const group = filtered.filter((record) => record.templateId === entry.id);
       const possible = group.reduce((sum, record) => sum + recordMetrics(record).possible, 0);
       const points = group.reduce((sum, record) => sum + recordMetrics(record).points, 0);

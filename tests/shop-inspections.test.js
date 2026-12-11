@@ -42,5 +42,7 @@ assert.strictEqual(dashboard.unsafe, 1);
 assert.strictEqual(dashboard.deficient, 1);
 assert.strictEqual(dashboard.openActions, 1);
 assert.strictEqual(dashboard.score, 75);
+const historicalSolar = ShopInspections.dashboard([{ ...first, area: "solarPiles" }], { area: "solarPiles" });
+assert.deepStrictEqual(historicalSolar.byTemplate.map(({ id }) => id), ["bending-machine"]);
 
 console.log("Shop inspection routing and KPI tests passed");
