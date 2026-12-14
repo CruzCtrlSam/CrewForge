@@ -1,0 +1,40 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(require.resolve("../script.js"), "utf8");
+const login = source.slice(source.indexOf("async function loginWithPassword"), source.indexOf("async function endCloudSession"));
+
+function setup(signInWithPassword, persistLocalState = () => {}) {
+  const events = [];
+  const button = { disabled: false, isConnected: true };
+  const state = { companyCode: "TEST" };
+  const fields = { loginButton: button, loginEmail: { value: "test@example.com" }, loginPassword: { value: "test-password" } };
+  const context = vm.createContext({
+    $: (id) => fields[id], navigator: { onLine: true }, cloud: { auth: { signInWithPassword } },
+    state, authFromSupabaseUser: (user) => user, persistLocalState, console: { warn() {} },
+    t: (label) => label, showToast: (message) => events.push(message),
+    render: () => events.push("render"), syncHistory: () => events.push("history"),
+    initCloud: () => { events.push("sync"); return new Promise(() => {}); }
+  });
+  vm.runInContext(login, context);
+  return { context, events, button, state };
+}
+
+test("verified sign-in opens the workspace without waiting for sync or local cache", async () => {
+  const user = { uid: "test", role: "Safety", companyCode: "TEST" };
+  const { context, events, state } = setup(async () => ({ data: { user } }),
+    () => { throw new Error("Storage quota"); });
+  await context.loginWithPassword();
+  assert.equal(state.auth, user);
+  assert.deepEqual(events, ["render", "history", "sync"]);
+});
+
+test("a connectivity failure makes sign-in retryable without blaming the password", async () => {
+  const { context, button, state, events } = setup(async () => { throw new Error("Network unavailable"); });
+  await context.loginWithPassword();
+  assert.equal(button.disabled, false);
+  assert.equal(state.auth, undefined);
+  assert.match(events[0], /connection/);
+});

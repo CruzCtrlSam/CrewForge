@@ -1804,12 +1804,15 @@ async function initCloud() {
     console.warn("Authenticated company sync is not available; running local-only.");
     return;
   }
+  const userId = state.auth.uid;
+  const isCurrentSession = () => state.auth?.uid === userId && currentWorkspaceId() === workspaceId;
   if (cloudChannel) {
     await cloud.removeChannel(cloudChannel);
     cloudChannel = null;
   }
   try {
     const { data, error } = await cloud.from("app_state").select("data").eq("id", workspaceId).maybeSingle();
+    if (!isCurrentSession()) return;
     if (error) throw error;
     if (data?.data) applyRemoteState(data.data);
     else pushCloud(true);
@@ -1817,12 +1820,14 @@ async function initCloud() {
     console.warn("Cloud load failed; running from local demo data.", error);
   }
 
+  if (!isCurrentSession()) return;
   cloudChannel = cloud
     .channel(`app_state_${workspaceId}`)
     .on(
       "postgres_changes",
       { event: "*", schema: "public", table: "app_state", filter: `id=eq.${workspaceId}` },
       (payload) => {
+        if (!isCurrentSession()) return;
         const incoming = payload.new?.data;
         if (!incoming) return;
         if (JSON.stringify(incoming) === lastCloudPush) return;
@@ -3521,13 +3526,27 @@ async function loginWithPassword() {
   if (!email || !password) return showToast("Enter your email and password");
   if (!cloud || !navigator.onLine) return showToast("Connect to the internet for the first secure sign-in");
   const button = $("loginButton");
+  if (!button || button.disabled) return;
+  const companyCode = state.companyCode;
   button.disabled = true;
   button.textContent = "Signing in...";
-  const { data, error } = await cloud.auth.signInWithPassword({ email, password });
-  if (error || !data.user) {
+  const loginError = (message) => {
     button.disabled = false;
     button.innerHTML = t("Sign in securely", "Iniciar sesion segura");
-    showToast("Email or password not recognized");
+    showToast(message);
+  };
+  let result;
+  try {
+    result = await cloud.auth.signInWithPassword({ email, password });
+  } catch {
+    return loginError("Couldn't connect to sign in. Check your connection and try again.");
+  }
+  if (!button.isConnected || state.companyCode !== companyCode) return;
+  const { data, error } = result;
+  if (error || !data?.user) {
+    loginError(error?.name === "AuthRetryableFetchError" || error?.status >= 500
+      ? "Couldn't connect to sign in. Check your connection and try again."
+      : "Email or password not recognized");
     return;
   }
   const account = authFromSupabaseUser(data.user);
@@ -3549,10 +3568,14 @@ async function loginWithPassword() {
     state.selectedArea = account.role === "Foreman" ? account.area : "";
     state.activeTab = account.role === "Foreman" ? "foundationProgress" : account.role === "Quality" ? "qualityControl" : "training";
   }
-  persistLocalState();
-  await initCloud();
+  try {
+    persistLocalState();
+  } catch (error) {
+    console.warn("Could not store the workspace on this device.", error);
+  }
   render();
   syncHistory(true);
+  initCloud().catch((error) => console.warn("Cloud connection failed.", error));
 }
 
 async function endCloudSession() {
