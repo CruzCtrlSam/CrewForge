@@ -1639,6 +1639,14 @@ function persistLocalState(target = state) {
   if (target.companyCode) localStorage.setItem(companyStateKey(target.companyCode), JSON.stringify(target));
 }
 
+function cacheWorkspaceForAccess() {
+  try {
+    persistLocalState();
+  } catch (error) {
+    console.warn("Could not cache the workspace on this device.", error);
+  }
+}
+
 function cleanCompanyState(company) {
   const next = structuredClone(defaultState);
   next.companyVerified = true;
@@ -1725,7 +1733,7 @@ function applyRemoteState(remoteData) {
   }
   const foundationView = state.activeTab === "foundationProgress" ? captureFoundationView() : null;
   state = next;
-  persistLocalState();
+  cacheWorkspaceForAccess();
   render();
   restoreFoundationView(foundationView);
   if (shouldPushIraRosterMigration) pushCloud(true);
@@ -1841,7 +1849,7 @@ document.addEventListener("focusout", () => {
   if (!pendingRemoteState) return;
   state = pendingRemoteState;
   pendingRemoteState = null;
-  persistLocalState();
+  cacheWorkspaceForAccess();
   render();
 });
 
@@ -3279,9 +3287,7 @@ function setArea(areaId) {
   state.selectedProductionJob = "";
   state.selectedDocumentJob = "";
   if (state.auth) ensureAreaForeman();
-  saveState();
-  render();
-  syncHistory();
+  renderWorkspaceNavigationChange();
 }
 
 function changeTab(tab) {
@@ -3289,7 +3295,12 @@ function changeTab(tab) {
   if (tab === "production" && !selectedJobs().some((job) => job.id === state.selectedProductionJob)) {
     state.selectedProductionJob = "";
   }
-  saveState();
+  renderWorkspaceNavigationChange();
+}
+
+function renderWorkspaceNavigationChange() {
+  pendingRemoteState = null;
+  cacheWorkspaceForAccess();
   render();
   syncHistory();
 }
@@ -3347,7 +3358,8 @@ function applyRoute(route = "") {
       ensureAreaForeman();
     }
   }
-  saveState();
+  pendingRemoteState = null;
+  cacheWorkspaceForAccess();
   render();
   lastHistoryRoute = routeFromState();
   suppressHistorySync = false;
@@ -3695,9 +3707,7 @@ function openOwnerConsole() {
   state.selectedArea = "";
   state.showIntro = false;
   state.activeTab = "ownerAdmin";
-  saveState();
-  render();
-  syncHistory();
+  renderWorkspaceNavigationChange();
 }
 
 function openOwnerCompanyWorkspace() {
@@ -3705,9 +3715,7 @@ function openOwnerCompanyWorkspace() {
   state.selectedArea = "";
   state.showIntro = false;
   state.activeTab = "training";
-  saveState();
-  render();
-  syncHistory();
+  renderWorkspaceNavigationChange();
 }
 
 function renderShell() {
@@ -3812,9 +3820,7 @@ function renderShell() {
   $("changeArea").addEventListener("click", () => {
     state.selectedArea = "";
     state.showIntro = false;
-    saveState();
-    render();
-    syncHistory();
+    renderWorkspaceNavigationChange();
   });
   $("ownerConsoleLink")?.addEventListener("click", openOwnerConsole);
   $("logout").addEventListener("click", logoutUser);
@@ -14348,7 +14354,7 @@ async function bootstrapApp() {
       if (account.companyCode === state.companyCode) {
         state.auth = account;
         state.selectedRole = account.role;
-        persistLocalState();
+        cacheWorkspaceForAccess();
       } else {
         state.auth = null;
       }

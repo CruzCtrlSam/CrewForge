@@ -38,3 +38,21 @@ test("a connectivity failure makes sign-in retryable without blaming the passwor
   assert.equal(state.auth, undefined);
   assert.match(events[0], /connection/);
 });
+
+test("the owner can enter Valor and select a department when browser storage is full", () => {
+  const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
+  const state = { companyCode: "VALOR", auth: { role: "Admin" }, activeTab: "ownerAdmin" };
+  const screens = [];
+  const context = vm.createContext({
+    state, isOwnerAccount: () => true, isFieldEntryMode: () => false, ensureAreaForeman() {},
+    persistLocalState() { throw new Error("Storage quota"); }, pendingRemoteState: null,
+    console: { warn() {} }, syncHistory() {},
+    render: () => screens.push([state.selectedArea, state.activeTab])
+  });
+  vm.runInContext(section("function cacheWorkspaceForAccess", "function cleanCompanyState") +
+    section("function setArea", "function routeFromState") +
+    section("function openOwnerCompanyWorkspace", "function renderShell"), context);
+  context.openOwnerCompanyWorkspace();
+  context.setArea("rebarFab");
+  assert.deepEqual(screens, [["", "training"], ["rebarFab", "dashboard"]]);
+});
