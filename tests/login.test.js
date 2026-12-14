@@ -14,6 +14,7 @@ function setup(signInWithPassword, persistLocalState = () => {}) {
   const context = vm.createContext({
     $: (id) => fields[id], navigator: { onLine: true }, cloud: { auth: { signInWithPassword } },
     state, authFromSupabaseUser: (user) => user, persistLocalState, console: { warn() {} },
+    markExplicitSignOut() {},
     t: (label) => label, showToast: (message) => events.push(message),
     render: () => events.push("render"), syncHistory: () => events.push("history"),
     initCloud: () => { events.push("sync"); return new Promise(() => {}); }
@@ -29,6 +30,32 @@ test("verified sign-in opens the workspace without waiting for sync or local cac
   await context.loginWithPassword();
   assert.equal(state.auth, user);
   assert.deepEqual(events, ["render", "history", "sync"]);
+});
+
+test("both exit paths render immediately despite stalled realtime and failed auth cleanup", async () => {
+  const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
+  for (const [handler, destination] of [["logoutUser", "VALOR"], ["changeCompany", ""]]) {
+    const state = { auth: { uid: "test" }, companyVerified: true, companyCode: "VALOR", selectedArea: "skids" };
+    const events = [];
+    const context = vm.createContext({
+      state, cloudSessionGeneration: 0, cloudSaveTimer: undefined, pendingRemoteState: {}, lastCloudPush: "old",
+      cloudChannel: {}, clearTimeout, markExplicitSignOut: (value) => events.push(value),
+      persistLocalState() { throw new Error("Storage quota"); },
+      cloud: {
+        removeChannel: () => new Promise(() => {}),
+        auth: { signOut: async ({ scope }) => { events.push(scope); return { error: new Error("Offline") }; } }
+      },
+      console: { warn() {} }, syncHistory() {},
+      render: () => events.push("render")
+    });
+    vm.runInContext(section("function cacheWorkspaceForAccess", "function cleanCompanyState") +
+      section("async function endCloudSession", "function renderIntro"), context);
+    context[handler]();
+    assert.equal(state.companyCode, destination);
+    assert.equal(state.auth, null);
+    assert.equal(context.pendingRemoteState, null);
+    assert.deepEqual(events, [true, "local", "render"]);
+  }
 });
 
 test("a connectivity failure makes sign-in retryable without blaming the password", async () => {

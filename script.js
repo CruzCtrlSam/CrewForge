@@ -1545,6 +1545,29 @@ let cloudSaveTimer = null;
 let lastCloudPush = "";
 let pendingRemoteState = null;
 let cloudChannel = null;
+let cloudSessionGeneration = 0;
+const signedOutKey = "crewforge-explicitly-signed-out";
+let signedOutOnDevice = false;
+
+function explicitlySignedOut() {
+  if (signedOutOnDevice) return true;
+  for (const storage of ["localStorage", "sessionStorage"]) {
+    try {
+      if (window[storage].getItem(signedOutKey)) return true;
+    } catch { /* Storage may be unavailable. */ }
+  }
+  return false;
+}
+
+function markExplicitSignOut(signedOut) {
+  signedOutOnDevice = signedOut;
+  for (const storage of ["localStorage", "sessionStorage"]) {
+    try {
+      if (signedOut) window[storage].setItem(signedOutKey, "1");
+      else window[storage].removeItem(signedOutKey);
+    } catch { /* Keep the in-memory state when storage is unavailable. */ }
+  }
+}
 let ownerAdminData = { companies: [], users: [] };
 let ownerAdminLoaded = false;
 let ownerAdminLoading = false;
@@ -1745,7 +1768,9 @@ function pushCloud(immediate = false) {
     setSyncStatus("local", "Saved on this device. Cloud sync will resume when the connection is available.");
     return;
   }
+  const generation = cloudSessionGeneration;
   const save = async () => {
+    if (generation !== cloudSessionGeneration || explicitlySignedOut()) return;
     if (!navigator.onLine) {
       setSyncStatus("offline", "Offline. Changes are saved on this device.");
       return;
@@ -1753,6 +1778,7 @@ function pushCloud(immediate = false) {
     try {
       const snapshot = sharedSnapshot();
       const { data: existing, error: loadError } = await cloud.from("app_state").select("data").eq("id", workspaceId).maybeSingle();
+      if (generation !== cloudSessionGeneration) return;
       if (loadError) throw loadError;
       snapshot.foundationMaps = mergeFoundationMaps(snapshot.foundationMaps || [], existing?.data?.foundationMaps || []);
       state.foundationMaps = structuredClone(snapshot.foundationMaps);
@@ -1813,7 +1839,8 @@ async function initCloud() {
     return;
   }
   const userId = state.auth.uid;
-  const isCurrentSession = () => state.auth?.uid === userId && currentWorkspaceId() === workspaceId;
+  const generation = cloudSessionGeneration;
+  const isCurrentSession = () => generation === cloudSessionGeneration && state.auth?.uid === userId && currentWorkspaceId() === workspaceId;
   if (cloudChannel) {
     await cloud.removeChannel(cloudChannel);
     cloudChannel = null;
@@ -3420,7 +3447,7 @@ function renderCompanyLogin() {
     state.auth = null;
     state.selectedArea = "";
     state.showIntro = false;
-    if (cloud) {
+    if (cloud && !explicitlySignedOut()) {
       const { data } = await cloud.auth.getSession();
       if (data.session?.user) {
         const account = authFromSupabaseUser(data.session.user);
@@ -3430,10 +3457,10 @@ function renderCompanyLogin() {
         }
       }
     }
-    persistLocalState();
-    if (state.auth) await initCloud();
+    cacheWorkspaceForAccess();
     render();
     syncHistory();
+    if (state.auth) initCloud().catch((error) => console.warn("Cloud connection failed.", error));
   };
   $("companyButton").addEventListener("click", () => submitCompany());
   $("ownerSignInButton").addEventListener("click", () => {
@@ -3569,6 +3596,7 @@ async function loginWithPassword() {
     showToast("This account does not belong to the selected company");
     return;
   }
+  markExplicitSignOut(false);
   state.auth = account;
   state.loginEmailDraft = email;
   state.selectedRole = account.role;
@@ -3591,35 +3619,40 @@ async function loginWithPassword() {
 }
 
 async function endCloudSession() {
+  const channel = cloudChannel;
+  cloudChannel = null;
+  if (!cloud) return;
+  if (channel) Promise.resolve().then(() => cloud.removeChannel(channel))
+    .catch((error) => console.warn("Could not close workspace updates.", error));
+  const { error } = await cloud.auth.signOut({ scope: "local" });
+  if (error) throw error;
+}
+
+function logoutUser() {
+  leaveWorkspace(false);
+}
+
+function changeCompany() {
+  leaveWorkspace(true);
+}
+
+function leaveWorkspace(chooseCompany) {
+  markExplicitSignOut(true);
+  cloudSessionGeneration++;
   clearTimeout(cloudSaveTimer);
-  if (cloudChannel && cloud) {
-    await cloud.removeChannel(cloudChannel);
-    cloudChannel = null;
+  pendingRemoteState = null;
+  lastCloudPush = "";
+  state.auth = null;
+  if (chooseCompany) {
+    state.companyVerified = false;
+    state.companyCode = "";
+    state.companyName = "";
   }
-  if (cloud) await cloud.auth.signOut();
-}
-
-async function logoutUser() {
-  await endCloudSession();
-  state.auth = null;
   state.selectedArea = "";
   state.showIntro = false;
   state.activeTab = "dashboard";
-  persistLocalState();
-  render();
-  syncHistory(true);
-}
-
-async function changeCompany() {
-  await endCloudSession();
-  state.auth = null;
-  state.companyVerified = false;
-  state.companyCode = "";
-  state.companyName = "";
-  state.selectedArea = "";
-  state.showIntro = false;
-  state.activeTab = "dashboard";
-  persistLocalState();
+  cacheWorkspaceForAccess();
+  endCloudSession().catch((error) => console.warn("Cloud sign-out did not finish.", error));
   render();
   syncHistory(true);
 }
@@ -14347,7 +14380,8 @@ window.addEventListener("popstate", (event) => {
 });
 
 async function bootstrapApp() {
-  if (!publicTrainingId && cloud && state.companyVerified) {
+  if (explicitlySignedOut()) state.auth = null;
+  else if (!publicTrainingId && cloud && state.companyVerified) {
     const { data } = await cloud.auth.getSession();
     if (data.session?.user) {
       const account = authFromSupabaseUser(data.session.user);
