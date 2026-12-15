@@ -17,6 +17,7 @@ const departments = {
   skids: ["Skids", "Skids"], rebarInstall: ["Rebar Installation", "Instalación de varilla"]
 };
 let company;
+let foremen = [];
 let pendingId;
 let selectedKind;
 const escaped = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -80,6 +81,8 @@ companyForm.addEventListener("submit", async (event) => {
       statusLine.textContent = "Worker reporting is unavailable for that company name or code. / Verifique el nombre o código.";
       return;
     }
+    foremen = await workerRpc("list_worker_reporting_foremen", { p_company: company.code }).catch(() => []);
+    if (!Array.isArray(foremen)) foremen = [];
     companyForm.hidden = true;
     document.querySelector("#worker-company-name").textContent = company.name;
     menu.hidden = false;
@@ -154,6 +157,7 @@ function showReport(kind) {
         [type.id, type.label + " / " + type.labelEs]))}</select>`) : ""}
     ${inspection ? '<div id="worker-checklist"></div>' : `
       ${priorityButtons(kind === "accident" ? "High" : "")}
+      ${foremen.length ? field(["Your foreman / supervisor", "Su capataz / supervisor"], `<select name="foreman" required><option value="">Choose / Seleccione</option>${selectOptions(foremen.map((entry) => [entry.name, entry.name]))}</select>`) : ""}
       ${kind === "accident" ? field(["Person involved", "Persona involucrada"], '<input name="involved" maxlength="140">') : ""}
       ${field(["Type of incident", "Tipo de incidente"], `<select name="incidentType" required><option value="">Choose / Seleccione</option>${selectOptions(incidentTypes)}</select>`)}
       ${kind === "accident" ? field(["Injury or impact", "Lesión o impacto"], `<select name="impact" required><option value="">Choose / Seleccione</option>${selectOptions(injuryTypes)}</select>`) : ""}`}
