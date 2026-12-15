@@ -5163,18 +5163,28 @@ function renderTrainingCertificateFooter(kind, topic) {
   }).join("");
 }
 
+function renderTrainingCertificateLogos(brand) {
+  const logo = (path, label) => `<img src="${escapeHtml(new URL(path, window.location.href).href)}" alt="${escapeHtml(label)}" />`;
+  if (String(state.companyCode || "").toUpperCase() !== "VALOR") {
+    return `<div class="certificate-logo-single">${logo(brand.logo, brand.name)}</div>`;
+  }
+  return `<div class="certificate-corner-logos">
+    ${logo("./assets/certificate-reliable-rebar.png", "Reliable Re-Bar")}
+    ${logo("./assets/certificate-valor-steel.png", "Valor Steel")}
+  </div>`;
+}
+
 function printPriorTrainingCertificate(employeeIndex, recordId) {
   if (!canReviewTrainingResults()) return;
   const person = priorTrainingRoster()[employeeIndex];
   const record = person?.manualBadges?.find((entry) => entry.id === recordId);
   if (!record) return;
   const brand = currentCompanyPrintBrand();
-  const logo = new URL(brand.logo, window.location.href).href;
   const heading = record.kind === "training" ? "Certificate of Training Completion" : "Certificate of Competency Evaluation";
   const headingEs = record.kind === "training" ? "Certificado de capacitacion completada" : "Certificado de evaluacion de competencia";
   writePrintDocument(heading, `
-    <header><img src="${escapeHtml(logo)}" alt="${escapeHtml(brand.name)}" style="max-width:190px;max-height:85px" /><p class="sub">${escapeHtml(brand.name)}</p></header>
     <section class="box">
+      <header>${renderTrainingCertificateLogos(brand)}<p class="sub">${escapeHtml(brand.name)}</p></header>
       <p class="sub">Verified prior record / Registro previo verificado</p>
       <h1>${heading}</h1><h2 lang="es">${headingEs}</h2>
       <h2>${escapeHtml(person.name)}</h2>
@@ -5199,7 +5209,6 @@ function printTrainingResultCertificate(resultId) {
   const result = (state.trainingResults || []).find((entry) => entry.id === resultId);
   if (!result?.accredited) return;
   const brand = currentCompanyPrintBrand();
-  const logo = new URL(brand.logo, window.location.href).href;
   const fields = [
     ["Completed / Completado", result.completedAt],
     ["Instructor / Instructor", result.instructorName],
@@ -5213,7 +5222,7 @@ function printTrainingResultCertificate(resultId) {
   writePrintDocument("Certificate of Training Completion", `
     <section class="box" style="border-color:#ad8127;padding:28px;break-inside:avoid">
       <header style="text-align:center">
-        <img src="${escapeHtml(logo)}" alt="${escapeHtml(brand.name)}" style="max-width:210px;max-height:100px" />
+        ${renderTrainingCertificateLogos(brand)}
         <p class="sub">${escapeHtml(brand.name)}</p>
         <h1>Certificate of Training Completion</h1><h2 lang="es">Certificado de capacitacion completada</h2>
         <p>Presented to / Otorgado a</p>
@@ -5514,6 +5523,11 @@ function writePrintDocument(title, body) {
           h1, h2, h3 { margin: 0 0 8px; }
           .sub { color: #4b5563; font-weight: 700; }
           .box { border: 2px solid #9aa7b1; border-radius: 8px; padding: 14px; margin: 14px 0; }
+          .certificate-corner-logos { display: flex; justify-content: space-between; align-items: center; break-inside: avoid; }
+          .certificate-corner-logos img { display: block; height: auto; }
+          .certificate-corner-logos img:first-child { width: min(15%, 150px); }
+          .certificate-corner-logos img:last-child { width: min(23%, 230px); }
+          .certificate-logo-single img { max-width: min(100%, 210px); max-height: 100px; }
           .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
           .line { border-bottom: 1px solid #111827; min-height: 30px; margin-top: 8px; }
           .link { overflow-wrap: anywhere; font-weight: 700; }

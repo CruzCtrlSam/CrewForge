@@ -173,7 +173,7 @@ test("certificate records Safety's competence decision without rewriting a histo
     trainingCompletionCertificateTopic: () => "forklift",
     writePrintDocument(_title, body) { certificate = body; }
   });
-  vm.runInContext(section("function printTrainingResultCertificate", "function renderTrainingResults"), context);
+  vm.runInContext(section("function renderTrainingCertificateLogos", "function renderTrainingResults"), context);
   context.printTrainingResultCertificate("test");
   assert.equal(certificate, "");
   result.accredited = true;
@@ -212,7 +212,7 @@ test("Safety can correct identifying details and reprint without changing the si
     writePrintDocument(_title, body) { certificate = body; }
   });
   vm.runInContext(section("function updateTrainingResultDetails", "function deleteTrainingResult") +
-    section("function printTrainingResultCertificate", "function accreditedTrainingBadges"), context);
+    section("function renderTrainingCertificateLogos", "function accreditedTrainingBadges"), context);
   assert.doesNotMatch(context.renderTrainingResults(), /data-edit-training-result/);
   assert.match(context.updateTrainingResultDetails("test", fields), /Only Safety/);
   allowed = true;
@@ -238,4 +238,36 @@ test("Safety can correct identifying details and reprint without changing the si
   assert.match(certificate, /Original completion/);
   assert.match(certificate, /Original approver/);
   assert.doesNotMatch(certificate, /Samul|Trainr|Valr/);
+});
+
+test("Valor certificates use both corner logos while other workspaces keep their own branding", () => {
+  const record = { id: "prior", kind: "training" };
+  const state = { companyCode: "VALOR", trainingResults: [{ id: "new", accredited: true }] };
+  let certificate = "";
+  const context = vm.createContext({
+    state, canReviewTrainingResults: () => true, areas: {},
+    priorTrainingRoster: () => [{ name: "Worker", manualBadges: [record] }],
+    currentCompanyPrintBrand: () => ({ name: "Workspace", logo: "./workspace.png" }),
+    escapeHtml: (value) => String(value ?? ""), URL, window: { location: { href: "https://crewforgeapp.com/" } },
+    renderTrainingCertificateFooter: () => "", trainingCertificateTopic: () => "",
+    trainingCompletionCertificateTopic: () => "",
+    writePrintDocument(_title, body) { certificate = body; }
+  });
+  vm.runInContext(section("function renderTrainingCertificateLogos", "function renderTrainingResults"), context);
+  const assertCornerLogos = () => {
+    assert.match(certificate, /certificate-corner-logos/);
+    assert.match(certificate, /certificate-reliable-rebar\.png[\s\S]*certificate-valor-steel\.png/);
+    assert.doesNotMatch(certificate, /workspace\.png/);
+  };
+  context.printTrainingResultCertificate("new");
+  assertCornerLogos();
+  context.printPriorTrainingCertificate(0, "prior");
+  assertCornerLogos();
+  record.kind = "evaluation";
+  context.printPriorTrainingCertificate(0, "prior");
+  assertCornerLogos();
+  state.companyCode = "OTHER";
+  context.printTrainingResultCertificate("new");
+  assert.match(certificate, /workspace\.png/);
+  assert.doesNotMatch(certificate, /certificate-corner-logos/);
 });
