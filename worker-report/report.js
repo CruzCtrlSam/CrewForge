@@ -37,6 +37,22 @@ const incidentTypes = [
   ["Heat / weather", "Heat / weather · Calor o clima"],
   ["Other", "Other · Otro"]
 ];
+const locationOptions = [
+  ["Capital Ln Rebar", "Capital Ln Rebar"],
+  ["Capital Ln Solar Piles", "Capital Ln Solar Piles"],
+  ["Capital Ln Skids", "Capital Ln Skids"],
+  ["Randall St Skids", "Randall St Skids"],
+  ["Field Installation", "Field Installation · Instalación en campo"],
+  ["Other", "Other · Otro"]
+];
+const injuryTypes = [
+  ["No injury", "No injury · Sin lesión"],
+  ["First aid only", "First aid only · Solo primeros auxilios"],
+  ["Medical treatment / recordable", "Medical treatment · Tratamiento médico"],
+  ["Lost time / serious", "Lost time / serious · Tiempo perdido o grave"],
+  ["Hospitalization", "Hospitalization · Hospitalización"],
+  ["Property or equipment damage", "Property / equipment · Daño a propiedad o equipo"]
+];
 const priorityLevels = [["Low", "Low", "Baja"], ["Medium", "Medium", "Media"], ["High", "High", "Alta"]];
 const priorityButtons = (selected) => `<div class="worker-priority">
   <span class="priority-heading">${bilingual(["Priority", "Prioridad"])}</span>
@@ -126,7 +142,7 @@ function showReport(kind) {
     ${field(["Department", "Departamento"], kind === "field-audit"
       ? '<input value="Rebar Installation" disabled><input type="hidden" name="area" value="rebarInstall">'
       : `<select name="area" required><option value="">Choose department / Seleccione</option>${selectOptions(eligible.map(([id, labels]) => [id, labels.join(" / ")]))}</select>`)}
-    ${field(["Worksite or exact location", "Sitio o ubicación exacta"], '<input name="location" maxlength="200" minlength="2" required>')}
+    ${field(["Worksite or exact location", "Sitio o ubicación exacta"], `<select name="location" required><option value="">Choose / Seleccione</option>${selectOptions(locationOptions)}</select>`)}
     ${field(["Date", "Fecha"], '<input name="date" type="date" required>')}
     ${field(["Time", "Hora"], '<input name="time" type="time">')}
     ${shop ? `
@@ -140,7 +156,7 @@ function showReport(kind) {
       ${priorityButtons(kind === "accident" ? "High" : "")}
       ${kind === "accident" ? field(["Person involved", "Persona involucrada"], '<input name="involved" maxlength="140">') : ""}
       ${field(["Type of incident", "Tipo de incidente"], `<select name="incidentType" required><option value="">Choose / Seleccione</option>${selectOptions(incidentTypes)}</select>`)}
-      ${kind === "accident" ? field(["Injury or impact", "Lesión o impacto"], '<textarea name="impact" rows="2" maxlength="1200" required></textarea>') : ""}`}
+      ${kind === "accident" ? field(["Injury or impact", "Lesión o impacto"], `<select name="impact" required><option value="">Choose / Seleccione</option>${selectOptions(injuryTypes)}</select>`) : ""}`}
     ${field(["Findings, immediate actions, or people notified", "Hallazgos, acciones inmediatas o personas notificadas"],
       '<textarea name="followUp" rows="3" maxlength="2500"></textarea>')}
     <button class="primary-action" type="submit">Send to Safety <span class="es">Enviar a Seguridad</span></button>`;

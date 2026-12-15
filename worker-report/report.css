@@ -24,9 +24,12 @@
 }
 .worker-report .priority-option input { position: absolute; opacity: 0; width: 0; height: 0; }
 .worker-report .priority-option .es { display: block; font-weight: 700; font-size: .85em; }
-.worker-report .priority-low:has(input:checked) { border-color: #15803d; background: #15803d; color: #fff; }
-.worker-report .priority-medium:has(input:checked) { border-color: #b45309; background: #b45309; color: #fff; }
-.worker-report .priority-high:has(input:checked) { border-color: #b91c1c; background: #b91c1c; color: #fff; }
+.worker-report .priority-low { border-color: #15803d; background: #f0fdf4; color: #15803d; }
+.worker-report .priority-medium { border-color: #b45309; background: #fffbeb; color: #b45309; }
+.worker-report .priority-high { border-color: #b91c1c; background: #fef2f2; color: #b91c1c; }
+.worker-report .priority-low:has(input:checked) { background: #15803d; color: #fff; }
+.worker-report .priority-medium:has(input:checked) { background: #b45309; color: #fff; }
+.worker-report .priority-high:has(input:checked) { background: #b91c1c; color: #fff; }
 .worker-report .priority-option:focus-within { outline: 3px solid #2563eb; outline-offset: 2px; }
 
 @media (max-width: 600px) {
