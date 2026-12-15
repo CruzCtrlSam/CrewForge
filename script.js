@@ -2715,7 +2715,7 @@ function canManageTraining() {
 }
 
 function canManageTrainingResources() {
-  return state.selectedRole === "Safety";
+  return state.selectedRole === "Safety" || isValorPlatformOwner();
 }
 
 function canReviewTrainingResults() {
@@ -2723,7 +2723,7 @@ function canReviewTrainingResults() {
 }
 
 function canAccreditTraining() {
-  return state.selectedRole === "Safety";
+  return state.selectedRole === "Safety" || isValorPlatformOwner();
 }
 
 function roleIsProductionVisible() {
@@ -3536,7 +3536,8 @@ function authFromSupabaseUser(user) {
   const appMetadata = user?.app_metadata || {};
   const email = String(user?.email || "").toLowerCase();
   const companyCode = String(appMetadata.company_code || (email === ownerEmail ? "VALOR" : "")).toUpperCase();
-  const role = ["Admin", "Safety", "Quality", "Foreman"].includes(appMetadata.role)
+  const platformOwner = appMetadata.is_owner === true && companyCode === "VALOR";
+  const role = platformOwner ? "Admin" : ["Admin", "Safety", "Quality", "Foreman"].includes(appMetadata.role)
     ? appMetadata.role
     : email === ownerEmail ? "Admin" : "Safety";
   const area = role === "Foreman" && areas[appMetadata.area] ? appMetadata.area : "";
@@ -3551,12 +3552,21 @@ function authFromSupabaseUser(user) {
     area,
     jobIds,
     companyCode,
+    platformOwner,
     isOwner: appMetadata.is_owner === true || email === ownerEmail
   };
 }
 
 function isOwnerAccount() {
   return Boolean(state.auth?.isOwner || String(state.auth?.email || "").toLowerCase() === ownerEmail);
+}
+
+function isValorPlatformOwner(account = state.auth) {
+  return Boolean(account?.uid && account.platformOwner === true && account.companyCode === "VALOR" && state.companyCode === "VALOR");
+}
+
+function workspaceRoleLabel() {
+  return isValorPlatformOwner() ? "Platform Owner" : state.selectedRole;
 }
 
 async function loginWithPassword() {
@@ -3783,7 +3793,7 @@ function renderShell() {
           <div class="signed-in">
             <span>Signed in</span>
             <strong>${state.auth?.name || state.selectedRole}</strong>
-            <small>${state.selectedRole}</small>
+            <small>${workspaceRoleLabel()}</small>
           </div>
           ${isOwnerAccount() ? `<button class="text-button" id="ownerConsoleLink" type="button">Exit to owner console<span class="es">Salir a consola del propietario</span></button>` : ""}
           <button class="text-button" id="changeArea" type="button">Change area<span class="es">Cambiar area</span></button>
@@ -3810,7 +3820,7 @@ function renderShell() {
             </div>
           </div>
           <div class="top-actions">
-            <div class="login-pill">Viewing as<span class="es">Viendo como</span><strong>${state.auth?.name || state.selectedRole}</strong><small>${state.selectedRole}</small></div>
+            <div class="login-pill">Viewing as<span class="es">Viendo como</span><strong>${state.auth?.name || state.selectedRole}</strong><small>${workspaceRoleLabel()}</small></div>
             <div class="login-pill">Department<span class="es">Departamento</span><strong>${area().label}</strong><small>Record filter</small></div>
             ${state.selectedRole === "Foreman" ? "" : `<label class="select-label">Week starting<span class="es">Semana empieza</span><input id="weekStartSelect" type="date" value="${selectedWeekStart()}" /></label>
             <div class="login-pill date-pill">Week ending<span class="es">Semana termina</span><strong>${state.selectedWeek}</strong></div>

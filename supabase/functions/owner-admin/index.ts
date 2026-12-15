@@ -59,6 +59,9 @@ Deno.serve(async (req) => {
       const { data: target, error: targetError } = await admin.auth.admin.getUserById(id);
       if (targetError || !target.user) return response({ ok: false, error: "Account not found" }, 404);
       const metadata = target.user.app_metadata || {};
+      if (metadata.is_owner === true && cleanCode(metadata.company_code) === "VALOR") {
+        return response({ ok: false, error: "Platform Owner access is not edited here" }, 400);
+      }
       if (metadata.role === "Foreman") return response({ ok: false, error: "Job-scoped Foreman access is managed separately" }, 400);
       const code = cleanCode(metadata.company_code);
       const { data: company, error: companyError } = await admin.from("companies").select("code").eq("code", code).eq("active", true).maybeSingle();

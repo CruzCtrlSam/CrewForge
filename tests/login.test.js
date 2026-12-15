@@ -6,6 +6,30 @@ const vm = require("node:vm");
 const source = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const login = source.slice(source.indexOf("async function loginWithPassword"), source.indexOf("async function endCloudSession"));
 
+test("trusted Valor ownership combines Admin access and Safety training permissions", () => {
+  const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
+  const state = { companyCode: "VALOR" };
+  const context = vm.createContext({ state, areas: {}, ownerEmail: "owner@example.com" });
+  vm.runInContext(section("function authFromSupabaseUser", "async function loginWithPassword") +
+    section("function canManageTrainingResources", "function roleIsProductionVisible"), context);
+  const user = { id: "test", email: "owner@example.com", app_metadata: { company_code: "VALOR", role: "Safety", is_owner: true } };
+  const activate = (data) => {
+    state.auth = context.authFromSupabaseUser(data);
+    state.selectedRole = state.auth.role;
+  };
+  activate(user);
+  assert.equal(state.selectedRole, "Admin");
+  assert.equal(context.workspaceRoleLabel(), "Platform Owner");
+  assert.equal(context.canManageTrainingResources(), true);
+  assert.equal(context.canAccreditTraining(), true);
+  state.companyCode = "OTHER";
+  assert.equal(context.canAccreditTraining(), false);
+  state.companyCode = "VALOR";
+  activate({ ...user, app_metadata: { company_code: "VALOR", role: "Admin" }, user_metadata: { is_owner: true } });
+  assert.equal(context.canManageTrainingResources(), false);
+  assert.equal(context.workspaceRoleLabel(), "Admin");
+});
+
 function setup(signInWithPassword, persistLocalState = () => {}) {
   const events = [];
   const button = { disabled: false, isConnected: true };
