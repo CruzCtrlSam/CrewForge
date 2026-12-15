@@ -23,6 +23,26 @@ const escaped = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&"
 const bilingual = ([en, es]) => `${escaped(en)} <span class="es">${escaped(es)}</span>`;
 const selectOptions = (values) => values.map(([value, label]) => `<option value="${escaped(value)}">${escaped(label)}</option>`).join("");
 const field = (labels, control) => `<label>${bilingual(labels)}${control}</label>`;
+const incidentTypes = [
+  ["Slip / trip / fall", "Slip / trip / fall · Caída o tropiezo"],
+  ["Struck by object", "Struck by object · Golpeado por objeto"],
+  ["Caught in / between", "Caught in / between · Atrapado"],
+  ["Cut / laceration", "Cut / laceration · Corte o laceración"],
+  ["Overhead or rigging load", "Overhead / rigging load · Carga suspendida"],
+  ["Forklift / equipment", "Forklift / equipment · Montacargas o equipo"],
+  ["Rebar impalement / missing cap", "Rebar / missing cap · Varilla sin tapón"],
+  ["PPE issue", "PPE issue · Problema de EPP"],
+  ["Housekeeping", "Housekeeping · Orden y limpieza"],
+  ["Electrical", "Electrical · Eléctrico"],
+  ["Heat / weather", "Heat / weather · Calor o clima"],
+  ["Other", "Other · Otro"]
+];
+const priorityLevels = [["Low", "Low", "Baja"], ["Medium", "Medium", "Media"], ["High", "High", "Alta"]];
+const priorityButtons = (selected) => `<div class="worker-priority">
+  <span class="priority-heading">${bilingual(["Priority", "Prioridad"])}</span>
+  <div class="priority-group" role="radiogroup" aria-label="Priority">${priorityLevels.map(([value, en, es]) =>
+    `<label class="priority-option priority-${value.toLowerCase()}"><input type="radio" name="priority" value="${escaped(value)}"${value === selected ? " checked" : ""} required><span>${escaped(en)}<span class="es">${escaped(es)}</span></span></label>`).join("")}</div>
+</div>`;
 
 async function workerRpc(method, body) {
   const response = await fetch(companiesEndpoint + method, {
@@ -117,10 +137,10 @@ function showReport(kind) {
       `<select name="template">${selectOptions(Object.values(fieldAuditTypes).map((type) =>
         [type.id, type.label + " / " + type.labelEs]))}</select>`) : ""}
     ${inspection ? '<div id="worker-checklist"></div>' : `
+      ${priorityButtons(kind === "accident" ? "High" : "")}
       ${kind === "accident" ? field(["Person involved", "Persona involucrada"], '<input name="involved" maxlength="140">') : ""}
-      ${field(["What happened?", "¿Qué ocurrió?"], '<textarea name="description" rows="4" minlength="5" maxlength="3500" required></textarea>')}
-      ${field(kind === "near-miss" ? ["What could have happened?", "¿Qué podría haber pasado?"] : ["Injury or impact", "Lesión o impacto"],
-        '<textarea name="impact" rows="2" maxlength="1200" required></textarea>')}`}
+      ${field(["Type of incident", "Tipo de incidente"], `<select name="incidentType" required><option value="">Choose / Seleccione</option>${selectOptions(incidentTypes)}</select>`)}
+      ${kind === "accident" ? field(["Injury or impact", "Lesión o impacto"], '<textarea name="impact" rows="2" maxlength="1200" required></textarea>') : ""}`}
     ${field(["Findings, immediate actions, or people notified", "Hallazgos, acciones inmediatas o personas notificadas"],
       '<textarea name="followUp" rows="3" maxlength="2500"></textarea>')}
     <button class="primary-action" type="submit">Send to Safety <span class="es">Enviar a Seguridad</span></button>`;

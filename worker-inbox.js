@@ -2,10 +2,17 @@ const workerInboxKinds = {
   "near-miss": "Near Miss", accident: "Incident", "shop-inspection": "Shop Inspection", "field-audit": "Installation Field Audit"
 };
 const workerInboxLabels = {
-  reporter: "Submitted by", location: "Location", date: "Date", time: "Time", equipment: "Equipment",
-  shift: "Shift", template: "Inspection template", involved: "Person involved", description: "What happened",
+  priority: "Priority", reporter: "Submitted by", location: "Location", date: "Date", time: "Time", equipment: "Equipment",
+  shift: "Shift", template: "Inspection template", involved: "Person involved", incidentType: "Type of incident",
   impact: "Injury or potential impact", followUp: "Findings or follow-up"
 };
+
+function workerPriorityBadge(priority) {
+  if (typeof priority !== "string" || !priority) return "";
+  const colors = { High: "#b91c1c", Medium: "#b45309", Low: "#15803d" };
+  const color = colors[priority] || "#475569";
+  return `<span style="display:inline-block;background:${color};color:#fff;font-weight:800;border-radius:6px;padding:1px 8px;margin-right:8px;">${escapeHtml(priority.toUpperCase())}</span>`;
+}
 
 function workerInspectionTitle(entry) {
   const equipment = entry.report?.inspectionType === "machine-equipment";
@@ -28,7 +35,7 @@ function workerSafetyReportCard(entry) {
   const checks = Array.isArray(report.checklist) ? report.checklist.map((answer) =>
     `<li><strong>${escapeHtml(answer?.answer)}</strong> · ${escapeHtml(answer?.item)}</li>`).join("") : "";
   return `<details class="panel section-gap safety-audit-item">
-    <summary>${escapeHtml(workerInspectionTitle(entry) || entry.kind)} · ${escapeHtml(areas[entry.area]?.label || entry.area)} ·
+    <summary>${workerPriorityBadge(report.priority)}${escapeHtml(workerInspectionTitle(entry) || entry.kind)} · ${escapeHtml(areas[entry.area]?.label || entry.area)} ·
       ${escapeHtml(report.location)} · ${entry.reviewed_at ? "Reviewed" : "New"}</summary>
     <p>Received ${escapeHtml(new Date(entry.received_at).toLocaleString())} · Reference ${escapeHtml(entry.id)}</p>
     <dl>${fields}</dl>
