@@ -954,7 +954,7 @@ const trialSeedWeek = "2026-07-03";
 
 const SUPABASE_URL = "https://ehexrdmtqoxjywahqjmh.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_6Nal5T6ZOVJpI-yzzvGOxw_Ypre8otF";
-const SHARED_STATE_KEYS = ["weeks", "people", "customDepartments", "workerPositions", "jobs", "foundationMaps", "sheets", "production", "jobLists", "bundlePlanner", "safetyForms", "employeeIncidents", "fieldAudits", "shopInspections", "qualityChecks", "trainingCourses", "trainingResults", "trainingCertificateText", "iraApprentices", "drugTestingRoster", "drugTestingDraws", "reimbursementRequests", "foremanAliases", "hiddenForemen", "activityLog", "deletedSeedIds", "employeeRosterClearedV126", "employeeDirectoryLinkedV141"];
+const SHARED_STATE_KEYS = ["weeks", "people", "customDepartments", "workerPositions", "jobs", "foundationMaps", "sheets", "production", "jobLists", "bundlePlanner", "safetyForms", "employeeIncidents", "fieldAudits", "shopInspections", "qualityChecks", "trainingCourses", "trainingResults", "deletedTrainingResultIds", "trainingCertificateText", "iraApprentices", "drugTestingRoster", "drugTestingDraws", "reimbursementRequests", "foremanAliases", "hiddenForemen", "activityLog", "deletedSeedIds", "employeeRosterClearedV126", "employeeDirectoryLinkedV141"];
 const MAX_DEMO_DOCUMENT_BYTES = 25 * 1024 * 1024;
 const SYNC_STATUS_KEY = "crewforge-sync-status";
 const publicTrainingId = new URLSearchParams(window.location.search).get("training") || "";
@@ -1495,6 +1495,7 @@ const defaultState = {
   shopInspections: [],
   trainingCourses: [],
   trainingResults: [],
+  deletedTrainingResultIds: [],
   trainingCertificateText: {},
   iraApprentices: structuredClone(defaultIraApprentices),
   drugTestingRoster: [],
@@ -1684,6 +1685,7 @@ function cleanCompanyState(company) {
   next.qualityChecks = [];
   next.trainingCourses = [];
   next.trainingResults = [];
+  next.deletedTrainingResultIds = [];
   next.drugTestingRoster = [];
   next.drugTestingDraws = [];
   next.reimbursementRequests = [];
@@ -1724,7 +1726,15 @@ function mergeSharedState(remoteData) {
   SHARED_STATE_KEYS.forEach((key) => {
     if (remoteData && remoteData[key] !== undefined) shared[key] = remoteData[key];
   });
-  return upgradeState({ ...structuredClone(state), ...shared });
+  const next = { ...structuredClone(state), ...shared };
+  applyTrainingResultDeletions(next, state.deletedTrainingResultIds);
+  return upgradeState(next);
+}
+
+function applyTrainingResultDeletions(workspace, additionalIds = []) {
+  const deletedIds = new Set([...(workspace.deletedTrainingResultIds || []), ...additionalIds]);
+  workspace.deletedTrainingResultIds = [...deletedIds];
+  workspace.trainingResults = (workspace.trainingResults || []).filter((result) => !deletedIds.has(result.id));
 }
 
 function remoteNeedsIraRosterMigration(remoteData) {
@@ -1772,6 +1782,8 @@ function pushCloud(immediate = false) {
       if (generation !== cloudSessionGeneration) return;
       if (loadError) throw loadError;
       snapshot.foundationMaps = mergeFoundationMaps(snapshot.foundationMaps || [], existing?.data?.foundationMaps || []);
+      applyTrainingResultDeletions(snapshot, existing?.data?.deletedTrainingResultIds);
+      applyTrainingResultDeletions(state, snapshot.deletedTrainingResultIds);
       state.foundationMaps = structuredClone(snapshot.foundationMaps);
       persistLocalState();
       const serialized = JSON.stringify(snapshot);
@@ -1779,13 +1791,14 @@ function pushCloud(immediate = false) {
         setSyncStatus("synced", "Saved on this device. Shared records are up to date.");
         return;
       }
-      lastCloudPush = serialized;
       const { error } = await cloud.from("app_state").upsert({
         id: workspaceId,
         data: snapshot,
         updated_at: new Date().toISOString()
       });
       if (error) throw error;
+      if (generation !== cloudSessionGeneration) return;
+      lastCloudPush = serialized;
       setSyncStatus("synced", `Synced ${timestamp()}`);
     } catch (error) {
       setSyncStatus("pending", "Sync pending. Saved locally until connection returns.");
@@ -1992,7 +2005,8 @@ function upgradeState(next, resetToCurrentWeek = false) {
     rubric: course.rubric?.length ? course.rubric : [],
     area: course.area || next.selectedArea || "rebarInstall"
   }));
-  next.trainingResults = (next.trainingResults || []).map((result) => ({
+  applyTrainingResultDeletions(next);
+  next.trainingResults = next.trainingResults.map((result) => ({
     ...result,
     accredited: result.accredited || false,
     accreditedBy: result.accreditedBy || "",
@@ -5221,7 +5235,8 @@ function renderTrainingResults() {
                 <td>${result.accredited ? t("Trained and competent", "Capacitado y competente") : result.completionOnly ? t("100% trained", "100% capacitado") : result.passed ? "Passed" : "Needs review"}</td>
                 <td>${result.accredited ? `Accredited by ${escapeHtml(result.accreditedBy || "Safety")}<span class="es">Acreditado</span>` : `Pending<span class="es">Pendiente</span>`}</td>
                 <td>${escapeHtml(result.completedAt)}</td>
-                <td>${result.accredited ? `<button class="secondary-action table-action" data-training-certificate="${escapeHtml(result.id)}" type="button">${t("Certificate / PDF", "Certificado / PDF")}</button>` : canAccreditTraining() ? `<button class="primary-action table-action" data-accredit-training="${escapeHtml(result.id)}" type="button">Accredit<span class="es">Acreditar</span></button>` : ""}</td>
+                <td><div class="button-group">${result.accredited ? `<button class="secondary-action table-action" data-training-certificate="${escapeHtml(result.id)}" type="button">${t("Certificate / PDF", "Certificado / PDF")}</button>` : canAccreditTraining() ? `<button class="primary-action table-action" data-accredit-training="${escapeHtml(result.id)}" type="button">Accredit<span class="es">Acreditar</span></button>` : ""}
+                  ${canAccreditTraining() ? `<button class="danger-action table-action no-print" data-delete-training-result="${escapeHtml(result.id)}" type="button">${t("Delete result", "Borrar resultado")}</button>` : ""}</div></td>
               </tr>
             `).join("") : `<tr><td colspan="10">No training results yet.</td></tr>`}
           </tbody>
@@ -5650,6 +5665,9 @@ function bindTrainingEvents(publicMode = false) {
   document.querySelectorAll("[data-training-certificate]").forEach((button) => {
     button.addEventListener("click", () => printTrainingResultCertificate(button.dataset.trainingCertificate));
   });
+  document.querySelectorAll("[data-delete-training-result]").forEach((button) => {
+    button.addEventListener("click", () => deleteTrainingResult(button.dataset.deleteTrainingResult));
+  });
   $("priorTrainingForm")?.addEventListener("submit", recordPriorTraining);
   $("cancelPriorTrainingEdit")?.addEventListener("click", () => render());
   document.querySelectorAll("[data-edit-prior]").forEach((button) => button.addEventListener("click", () => editPriorTraining(button.dataset.editPrior)));
@@ -5736,6 +5754,33 @@ async function deleteTrainingFile(courseId, fileId) {
   saveState();
   render();
   showToast("Attachment deleted");
+}
+
+function deleteTrainingResult(resultId) {
+  if (!canAccreditTraining()) return;
+  const result = (state.trainingResults || []).find((entry) => entry.id === resultId);
+  if (!result) return;
+  const details = `${result.employeeName} / ${result.courseTitle} / ${result.completedAt || ""}`;
+  const warning = result.accredited
+    ? "\nThis also removes its badge and ability to print a certificate from CrewForge.\nEsto tambien elimina su insignia y la opcion de imprimir el certificado."
+    : "";
+  if (!confirm(`Delete this result? / Borrar este resultado?\n${details}${warning}`)) return;
+  const previous = {
+    trainingResults: state.trainingResults,
+    deletedTrainingResultIds: state.deletedTrainingResultIds,
+    activityLog: [...(state.activityLog || [])]
+  };
+  applyTrainingResultDeletions(state, [resultId]);
+  logActivity("Training result deleted", { recordId: resultId, course: result.courseTitle, employee: result.employeeName });
+  try {
+    saveState();
+  } catch (error) {
+    Object.assign(state, previous);
+    console.warn("Training result deletion could not be saved.", error);
+    return showToast("Could not save the deletion. The result was kept. / No se pudo guardar. Se conservo el resultado.");
+  }
+  render();
+  showToast("Training result deleted / Resultado eliminado");
 }
 
 function accreditTrainingResult(resultId) {
