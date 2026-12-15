@@ -1631,9 +1631,26 @@ function companyStateKey(companyCode) {
   return `${COMPANY_STATE_PREFIX}${String(companyCode || "").toUpperCase()}`;
 }
 
+function readCompanyCache(companyCode) {
+  const encoded = localStorage.getItem(companyStateKey(companyCode));
+  const json = encoded?.startsWith("lz1:") ? LZString.decompressFromUTF16(encoded.slice(4)) : encoded;
+  return JSON.parse(json || "null");
+}
+
 function persistLocalState(target = state) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(target));
-  if (target.companyCode) localStorage.setItem(companyStateKey(target.companyCode), JSON.stringify(target));
+  const pointer = JSON.stringify({ workspacePointer: true, companyCode: target.companyCode || "" });
+  if (!target.companyCode) {
+    localStorage.setItem(STORAGE_KEY, pointer);
+    return;
+  }
+  const key = companyStateKey(target.companyCode);
+  const json = JSON.stringify(target);
+  const compressed = typeof LZString !== "undefined" ? "lz1:" + LZString.compressToUTF16(json) : json;
+  const shell = localStorage.getItem(STORAGE_KEY);
+  // Free the old duplicate first only if the company cache already has exactly that data.
+  if (shell && shell === localStorage.getItem(key)) localStorage.setItem(STORAGE_KEY, pointer);
+  localStorage.setItem(key, compressed.length < json.length ? compressed : json);
+  localStorage.setItem(STORAGE_KEY, pointer);
 }
 
 function cacheWorkspaceForAccess() {
@@ -1681,7 +1698,7 @@ function cleanCompanyState(company) {
 
 function stateForCompany(company) {
   try {
-    const saved = JSON.parse(localStorage.getItem(companyStateKey(company.code)) || "null");
+    const saved = readCompanyCache(company.code);
     if (saved) {
       return upgradeState({ ...structuredClone(defaultState), ...saved, companyCode: company.code, companyName: company.name, companyVerified: true, selectedArea: "", showIntro: false }, true);
     }
@@ -1691,7 +1708,7 @@ function stateForCompany(company) {
   if (company.code === "VALOR") {
     try {
       const legacy = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (legacy && (!legacy.companyCode || legacy.companyCode === "VALOR")) {
+      if (legacy && !legacy.workspacePointer && (!legacy.companyCode || legacy.companyCode === "VALOR")) {
         return upgradeState({ ...structuredClone(defaultState), ...legacy, companyCode: company.code, companyName: company.name, companyVerified: true, selectedArea: "", showIntro: false }, true);
       }
     } catch {
@@ -1782,7 +1799,9 @@ function pushCloud(immediate = false) {
 }
 
 function setSyncStatus(status, message) {
-  localStorage.setItem(SYNC_STATUS_KEY, JSON.stringify({ status, message, at: new Date().toISOString() }));
+  try {
+    localStorage.setItem(SYNC_STATUS_KEY, JSON.stringify({ status, message, at: new Date().toISOString() }));
+  } catch { /* A status label should not prevent saving the records. */ }
   document.querySelectorAll("[data-sync-message]").forEach((element) => {
     element.innerHTML = `${escapeHtml(message)}<span class="es">Guardado localmente hasta sincronizar.</span>`;
     element.className = `sync-banner ${status}`;
@@ -1857,9 +1876,8 @@ document.addEventListener("focusout", () => {
 function loadState() {
   try {
     const shell = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    const saved = shell?.companyCode
-      ? JSON.parse(localStorage.getItem(companyStateKey(shell.companyCode)) || "null") || shell
-      : shell;
+    const saved = (shell?.companyCode && readCompanyCache(shell.companyCode)) ||
+      (shell?.workspacePointer ? null : shell);
     if (!saved) return upgradeState(structuredClone(defaultState), true);
     return upgradeState({ ...structuredClone(defaultState), ...saved, selectedArea: "", showIntro: false }, true);
   } catch {
@@ -5420,7 +5438,7 @@ async function saveTrainingCourse() {
       console.warn("Training upload cleanup failed.", cleanupError);
     }
     if (error?.name !== "QuotaExceededError") throw error;
-    return showToast("Training not saved: browser storage is full or the files are too large. / No se guardo: almacenamiento lleno o archivos demasiado grandes.");
+    return showToast("Training not saved: this device's offline storage is full. Your form is still open. / No se guardo: el almacenamiento local esta lleno. El formulario sigue abierto.");
   }
   render();
   showToast("Training saved");
