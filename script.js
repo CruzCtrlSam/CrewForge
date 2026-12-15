@@ -5580,6 +5580,17 @@ function submitTrainingResult() {
   else render();
 }
 
+function openTrainingTab(tab) {
+  const allowed = trainingTabs(canManageTrainingResources(), canReviewTrainingResults());
+  if (!allowed.some(({ id }) => id === tab)) return;
+  const certificateForm = $("trainingCertificateTextForm");
+  if (tab !== state.selectedTrainingTab && certificateForm?.dataset.dirty &&
+    !confirm("Discard unsaved certificate text? / Desechar cambios sin guardar?")) return;
+  if (tab === state.selectedTrainingTab) return;
+  state.selectedTrainingTab = tab;
+  render();
+}
+
 function bindTrainingEvents(publicMode = false) {
   const certificateForm = $("trainingCertificateTextForm");
   certificateForm?.addEventListener("submit", saveTrainingCertificateText);
@@ -5632,11 +5643,7 @@ function bindTrainingEvents(publicMode = false) {
     button.addEventListener("click", () => printPriorTrainingCertificate(Number(button.dataset.priorEmployee), button.dataset.priorCertificate));
   });
   document.querySelectorAll("[data-training-tab]").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.selectedTrainingTab = button.dataset.trainingTab || "library";
-      saveState();
-      render();
-    });
+    button.addEventListener("click", () => openTrainingTab(button.dataset.trainingTab || "library"));
   });
   if ($("trainingTemplate")) $("trainingTemplate").addEventListener("change", loadTrainingTemplate);
   if ($("saveTrainingCourse")) $("saveTrainingCourse").addEventListener("click", saveTrainingCourse);

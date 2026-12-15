@@ -7,6 +7,28 @@ const source = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const rubrics = fs.readFileSync(require.resolve("../training-rubrics.js"), "utf8");
 const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
 
+test("training tabs navigate without saving the workspace and respect available tabs", () => {
+  const state = { selectedTrainingTab: "library" };
+  let renders = 0;
+  const certificateForm = { dataset: {} };
+  const context = vm.createContext({
+    state, $: () => certificateForm, trainingTabs: () => [{ id: "library" }, { id: "results" }],
+    canManageTrainingResources: () => false, canReviewTrainingResults: () => true,
+    render: () => { renders++; }, confirm: () => false,
+    saveState: () => { throw new Error("Storage quota"); }
+  });
+  vm.runInContext(section("function openTrainingTab", "function bindTrainingEvents"), context);
+  context.openTrainingTab("builder");
+  assert.equal(state.selectedTrainingTab, "library");
+  certificateForm.dataset.dirty = "true";
+  context.openTrainingTab("results");
+  assert.equal(state.selectedTrainingTab, "library");
+  delete certificateForm.dataset.dirty;
+  context.openTrainingTab("results");
+  assert.equal(state.selectedTrainingTab, "results");
+  assert.equal(renders, 1);
+});
+
 test("every training template has a distinct rubric with bilingual stages, objectives, and sign-offs", () => {
   const templates = vm.runInNewContext(rubrics + section("const competencyTemplates", "const reimbursementCategories") +
     "\ncompetencyTemplates", { mc() {}, yn() {}, textq() {}, defaultTrainingQuestions: () => [] });
