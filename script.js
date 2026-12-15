@@ -5203,6 +5203,7 @@ function printTrainingResultCertificate(resultId) {
   const fields = [
     ["Completed / Completado", result.completedAt],
     ["Instructor / Instructor", result.instructorName],
+    ["Company / Compania", result.companyName],
     ["Equipment or topic / Equipo o tema", result.equipment],
     ["Location / Lugar", result.location],
     ["Training status / Estado de capacitacion", "Trained and competent / Capacitado y competente"],
@@ -5228,6 +5229,7 @@ function printTrainingResultCertificate(resultId) {
 
 function renderTrainingResults() {
   const results = state.trainingResults || [];
+  const canEdit = canAccreditTraining();
   return `
     <div class="training-results section-gap">
       <div class="split">
@@ -5254,12 +5256,14 @@ function renderTrainingResults() {
                 <td>${result.accredited ? `Accredited by ${escapeHtml(result.accreditedBy || "Safety")}<span class="es">Acreditado</span>` : `Pending<span class="es">Pendiente</span>`}</td>
                 <td>${escapeHtml(result.completedAt)}</td>
                 <td><div class="button-group">${result.accredited ? `<button class="secondary-action table-action" data-training-certificate="${escapeHtml(result.id)}" type="button">${t("Certificate / PDF", "Certificado / PDF")}</button>` : canAccreditTraining() ? `<button class="primary-action table-action" data-accredit-training="${escapeHtml(result.id)}" type="button">Accredit<span class="es">Acreditar</span></button>` : ""}
-                  ${canAccreditTraining() ? `<button class="danger-action table-action no-print" data-delete-training-result="${escapeHtml(result.id)}" type="button">${t("Delete result", "Borrar resultado")}</button>` : ""}</div></td>
+                  ${canEdit ? `<button class="secondary-action table-action no-print" data-edit-training-result="${escapeHtml(result.id)}" type="button">${t("Edit details", "Editar detalles")}</button>
+                    <button class="danger-action table-action no-print" data-delete-training-result="${escapeHtml(result.id)}" type="button">${t("Delete result", "Borrar resultado")}</button>` : ""}</div></td>
               </tr>
             `).join("") : `<tr><td colspan="10">No training results yet.</td></tr>`}
           </tbody>
         </table>
       </div>
+      ${canEdit ? '<dialog id="trainingResultEditDialog" class="training-result-edit-dialog" aria-labelledby="trainingResultEditHeading"></dialog>' : ""}
     </div>
   `;
 }
@@ -5686,6 +5690,9 @@ function bindTrainingEvents(publicMode = false) {
   document.querySelectorAll("[data-delete-training-result]").forEach((button) => {
     button.addEventListener("click", () => deleteTrainingResult(button.dataset.deleteTrainingResult));
   });
+  document.querySelectorAll("[data-edit-training-result]").forEach((button) => {
+    button.addEventListener("click", () => openTrainingResultEdit(button.dataset.editTrainingResult));
+  });
   $("priorTrainingForm")?.addEventListener("submit", recordPriorTraining);
   $("cancelPriorTrainingEdit")?.addEventListener("click", () => render());
   document.querySelectorAll("[data-edit-prior]").forEach((button) => button.addEventListener("click", () => editPriorTraining(button.dataset.editPrior)));
@@ -5772,6 +5779,65 @@ async function deleteTrainingFile(courseId, fileId) {
   saveState();
   render();
   showToast("Attachment deleted");
+}
+
+function openTrainingResultEdit(resultId) {
+  if (!canAccreditTraining()) return;
+  const dialog = $("trainingResultEditDialog");
+  const result = (state.trainingResults || []).find((entry) => entry.id === resultId);
+  if (!dialog || !result) return;
+  dialog.innerHTML = `
+    <form id="trainingResultEditForm">
+      <h3 id="trainingResultEditHeading">${t("Edit training details", "Editar detalles de capacitacion")}</h3>
+      <label>${t("Employee name", "Nombre del empleado")}<input name="employeeName" value="${escapeHtml(result.employeeName || "")}" required autofocus /></label>
+      <label>${t("Instructor name", "Nombre del instructor")}<input name="instructorName" value="${escapeHtml(result.instructorName || "")}" /></label>
+      <label>${t("Company name", "Nombre de la compania")}<input name="companyName" value="${escapeHtml(result.companyName || "")}" /></label>
+      <p id="trainingResultEditError" role="alert" hidden></p>
+      <div class="action-row section-gap">
+        <button class="primary-action" type="submit">${t("Save details", "Guardar detalles")}</button>
+        <button class="secondary-action" id="cancelTrainingResultEdit" type="button">${t("Cancel", "Cancelar")}</button>
+      </div>
+    </form>`;
+  $("cancelTrainingResultEdit").addEventListener("click", () => dialog.close());
+  $("trainingResultEditForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const error = updateTrainingResultDetails(resultId, new FormData(event.currentTarget));
+    if (error) {
+      const message = $("trainingResultEditError");
+      message.textContent = error;
+      message.hidden = false;
+      return;
+    }
+    dialog.close();
+    render();
+  });
+  dialog.showModal();
+}
+
+function updateTrainingResultDetails(resultId, fields) {
+  if (!canAccreditTraining()) return "Only Safety can edit training results. / Solo Seguridad puede editar los resultados.";
+  const results = state.trainingResults || [];
+  const result = results.find((entry) => entry.id === resultId);
+  if (!result) return "Training result no longer exists. / El resultado ya no existe.";
+  const details = Object.fromEntries(["employeeName", "instructorName", "companyName"]
+    .map((key) => [key, String(fields.get(key) || "").trim()]));
+  if (!details.employeeName) return "Employee name is required. / Se requiere el nombre del empleado.";
+  const changes = Object.keys(details).filter((key) => details[key] !== (result[key] || ""));
+  if (!changes.length) return "";
+  const corrected = { ...result, ...details };
+  const activityLog = [...(state.activityLog || [])];
+  state.trainingResults = results.map((entry) => entry === result ? corrected : entry);
+  logActivity("Training result details corrected", { recordId: resultId, course: result.courseTitle, employee: corrected.employeeName, fields: changes.join(", ") });
+  try {
+    saveState();
+  } catch (error) {
+    state.trainingResults = results;
+    state.activityLog = activityLog;
+    console.warn("Training result correction could not be saved.", error);
+    return "Could not save the correction. / No se pudo guardar la correccion.";
+  }
+  showToast("Training details updated. / Detalles de capacitacion actualizados.");
+  return "";
 }
 
 function deleteTrainingResult(resultId) {

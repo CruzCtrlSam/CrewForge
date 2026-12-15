@@ -183,3 +183,59 @@ test("certificate records Safety's competence decision without rewriting a histo
   assert.doesNotMatch(certificate, /Quiz score|Needs review|authorization to operate/);
   assert.equal(result.score, 50);
 });
+
+test("Safety can correct identifying details and reprint without changing the signed record", () => {
+  const original = {
+    id: "test", employeeName: "Samul Cruz", instructorName: "Trainr", companyName: "Valr Steel",
+    courseTitle: "Forklift", signature: "original-signature", completedAt: "Original completion",
+    accredited: true, accreditedBy: "Original approver", accreditedAt: "Original accreditation"
+  };
+  const other = { id: "other" };
+  const state = { trainingResults: [original, other], activityLog: [] };
+  const fields = new Map(Object.entries({
+    employeeName: "  Samuel Cruz ", instructorName: "Trainer", companyName: "Valor Steel",
+    completedAt: "changed", accreditedBy: "changed", signature: "changed"
+  }));
+  let allowed = false;
+  let fail = false;
+  let certificate = "";
+  let saves = 0;
+  const context = vm.createContext({
+    state, canAccreditTraining: () => allowed, canReviewTrainingResults: () => true,
+    t: (en) => en, escapeHtml: (value) => String(value ?? ""),
+    saveState() { if (fail) throw Error("Storage full"); saves++; },
+    logActivity(action, details) { state.activityLog.unshift({ action, ...details }); },
+    console: { warn() {} }, showToast() {},
+    currentCompanyPrintBrand: () => ({ name: "Workspace", logo: "./logo.png" }),
+    window: { location: { href: "https://crewforgeapp.com/" } }, URL,
+    renderTrainingCertificateFooter: () => "", trainingCompletionCertificateTopic: () => "forklift",
+    writePrintDocument(_title, body) { certificate = body; }
+  });
+  vm.runInContext(section("function updateTrainingResultDetails", "function deleteTrainingResult") +
+    section("function printTrainingResultCertificate", "function accreditedTrainingBadges"), context);
+  assert.doesNotMatch(context.renderTrainingResults(), /data-edit-training-result/);
+  assert.match(context.updateTrainingResultDetails("test", fields), /Only Safety/);
+  allowed = true;
+  assert.match(context.renderTrainingResults(), /data-edit-training-result="test"/);
+  assert.match(context.updateTrainingResultDetails("test", new Map()), /Employee name is required/);
+  fail = true;
+  assert.match(context.updateTrainingResultDetails("test", fields), /Could not save/);
+  assert.equal(state.trainingResults[0], original);
+  assert.equal(state.activityLog.length, 0);
+  fail = false;
+  assert.equal(context.updateTrainingResultDetails("test", fields), "");
+  assert.deepEqual({ ...state.trainingResults[0] }, {
+    ...original, employeeName: "Samuel Cruz", instructorName: "Trainer", companyName: "Valor Steel"
+  });
+  assert.equal(state.trainingResults[1], other);
+  assert.equal(state.activityLog[0].recordId, "test");
+  assert.equal(context.updateTrainingResultDetails("test", fields), "");
+  assert.equal(saves, 1);
+  context.printTrainingResultCertificate("test");
+  assert.match(certificate, /Samuel Cruz/);
+  assert.match(certificate, /Trainer/);
+  assert.match(certificate, /Valor Steel/);
+  assert.match(certificate, /Original completion/);
+  assert.match(certificate, /Original approver/);
+  assert.doesNotMatch(certificate, /Samul|Trainr|Valr/);
+});

@@ -1516,6 +1516,7 @@ textarea {
 
 .prior-signature-dialog,
 .training-signature-dialog,
+.training-result-edit-dialog,
 .accident-email-dialog {
   width: min(640px, calc(100% - 24px));
   max-height: calc(100dvh - 24px);
@@ -1527,9 +1528,18 @@ textarea {
 
 .prior-signature-dialog::backdrop,
 .training-signature-dialog::backdrop,
+.training-result-edit-dialog::backdrop,
 .accident-email-dialog::backdrop {
   background: rgb(7 20 38 / 68%);
 }
+
+.training-result-edit-dialog { color: var(--ink); }
+.training-result-edit-dialog label {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+.training-result-edit-dialog [role="alert"] { color: var(--red); }
 
 .accident-email-dialog label {
   display: grid;
