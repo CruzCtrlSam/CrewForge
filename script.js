@@ -4688,21 +4688,29 @@ function renderRubricText(en, es) {
 }
 
 function renderCompetencyRubric(rubric = []) {
+  if (!rubric.length) return `<p class="sub">${t("No rubric stages yet.", "Aun no hay etapas de evaluacion.")}</p>`;
   return `
-    <div class="table-wrap compact-table">
+    <div class="table-wrap compact-table competency-rubric-table">
       <table>
         <thead><tr><th>${t("Stage", "Etapa")}</th><th>${t("Objective", "Objetivo")}</th><th>${t("Sign-off", "Aprobacion")}</th></tr></thead>
         <tbody>
-          ${rubric.length ? rubric.map((stage, index) => `
+          ${rubric.map((stage, index) => `
             <tr>
               <td><strong>${index + 1}. ${renderRubricText(stage.title, stage.titleEs)}</strong></td>
               <td>${renderRubricText(stage.objective, stage.objectiveEs)}</td>
               <td>${renderRubricText(stage.signoffBy, stage.signoffByEs)}</td>
             </tr>
-          `).join("") : `<tr><td colspan="3">No rubric stages yet.</td></tr>`}
+          `).join("")}
         </tbody>
       </table>
     </div>
+    <ol class="competency-rubric-mobile">
+      ${rubric.map((stage) => `<li>
+        <strong>${renderRubricText(stage.title, stage.titleEs)}</strong>
+        <p>${renderRubricText(stage.objective, stage.objectiveEs)}</p>
+        <p>${renderRubricText(`Sign-off: ${stage.signoffBy || ""}`, stage.signoffByEs ? `Aprobacion: ${stage.signoffByEs}` : "")}</p>
+      </li>`).join("")}
+    </ol>
   `;
 }
 
@@ -5812,12 +5820,16 @@ function bindSignaturePad(canvasId, clearButtonId, maxScale = Infinity) {
   const ctx = canvas.getContext("2d");
   let drawing = false;
   let last = null;
+  let drawingWidth;
+  let drawingHeight;
   const resize = () => {
     const rect = canvas.getBoundingClientRect();
+    drawingWidth = Math.max(1, canvas.clientWidth);
+    drawingHeight = Math.max(1, canvas.clientHeight);
     const scale = Math.min(window.devicePixelRatio || 1, maxScale);
     const existing = canvas.dataset.hasInk === "true" ? canvas.toDataURL("image/png") : "";
-    canvas.width = Math.max(1, Math.floor(rect.width * scale));
-    canvas.height = Math.max(1, Math.floor(rect.height * scale));
+    canvas.width = Math.max(1, Math.floor(drawingWidth * scale));
+    canvas.height = Math.max(1, Math.floor(drawingHeight * scale));
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -5831,7 +5843,11 @@ function bindSignaturePad(canvasId, clearButtonId, maxScale = Infinity) {
   };
   const point = (event) => {
     const rect = canvas.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    // Map the resized display back to the existing bitmap without clearing the signature.
+    return {
+      x: (event.clientX - rect.left - canvas.clientLeft) * drawingWidth / Math.max(1, canvas.clientWidth),
+      y: (event.clientY - rect.top - canvas.clientTop) * drawingHeight / Math.max(1, canvas.clientHeight)
+    };
   };
   const start = (event) => {
     drawing = true;
@@ -5859,8 +5875,7 @@ function bindSignaturePad(canvasId, clearButtonId, maxScale = Infinity) {
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
   $(clearButtonId)?.addEventListener("click", () => {
-    const rect = canvas.getBoundingClientRect();
-    ctx.clearRect(0, 0, rect.width, rect.height);
+    ctx.clearRect(0, 0, drawingWidth + 1, drawingHeight + 1);
     canvas.dataset.hasInk = "false";
   });
 }

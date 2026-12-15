@@ -1920,6 +1920,24 @@ textarea {
   width: min(820px, 100%);
 }
 
+.public-training-card .training-runner label,
+.public-training-card .training-runner .sub {
+  color: var(--muted);
+}
+
+.competency-rubric-mobile {
+  display: none;
+}
+
+@media screen and (max-width: 600px) {
+  .competency-rubric-table { display: none; }
+  .competency-rubric-mobile { display: block; margin: 0; padding-inline-start: 24px; overflow-wrap: anywhere; }
+  .competency-rubric-mobile li + li { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+  .competency-rubric-mobile p { margin: 4px 0 0; }
+  .training-runner input, .training-runner select { min-height: 44px; font-size: 16px; }
+  .training-runner #clearTrainingSignature, .training-runner #submitTrainingResult { min-height: 44px; }
+}
+
 .offline-note {
   border: 2px dashed #8ba0ad;
   border-radius: 8px;
