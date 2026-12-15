@@ -86,6 +86,46 @@ test("prior signatures are saved only on the selected record and cannot be overw
   assert.equal(saves, 1);
 });
 
+test("the signature dialog keeps only a signature confirmed with Done", () => {
+  const element = () => ({
+    addEventListener(event, callback) { this[event] = callback; }
+  });
+  const fields = Object.fromEntries([
+    "openTrainingSignature", "trainingSignaturePreview", "trainingSignatureError", "trainingSignatureAction",
+    "trainingSignaturePad", "clearTrainingSignature", "cancelTrainingSignature", "doneTrainingSignature"
+  ].map((id) => [id, element()]));
+  const dialog = { showModal() { this.open = true; }, close() { this.open = false; } };
+  fields.trainingSignatureDialog = dialog;
+  fields.trainingSignaturePad.toDataURL = () => ink;
+  let ink = "";
+  let bindings = 0;
+  const context = vm.createContext({
+    $: (id) => fields[id], t: (en) => en, signaturePadHasInk: () => Boolean(ink),
+    bindSignaturePad() { bindings++; fields.clearTrainingSignature.click = () => { ink = ""; }; }
+  });
+  vm.runInContext(section("function bindTrainingSignature", "function signaturePadHasInk"), context);
+  context.bindTrainingSignature();
+  fields.openTrainingSignature.click();
+  fields.doneTrainingSignature.click();
+  assert.equal(dialog.open, true);
+  assert.equal(fields.trainingSignatureError.hidden, false);
+  ink = "first";
+  fields.doneTrainingSignature.click();
+  assert.equal(dialog.open, false);
+  assert.equal(fields.trainingSignaturePreview.src, "first");
+  fields.openTrainingSignature.click();
+  assert.equal(ink, "");
+  ink = "discarded";
+  fields.cancelTrainingSignature.click();
+  assert.equal(dialog.open, false);
+  assert.equal(fields.trainingSignaturePreview.src, "first");
+  fields.openTrainingSignature.click();
+  ink = "replacement";
+  fields.doneTrainingSignature.click();
+  assert.equal(fields.trainingSignaturePreview.src, "replacement");
+  assert.equal(bindings, 1);
+});
+
 test("signed completion uses the selected company's address without a quiz score", () => {
   const fields = {
     submitTrainingResult: { dataset: { courseId: "test", publicTraining: "true" } },
@@ -94,13 +134,13 @@ test("signed completion uses the selected company's address without a quiz score
     trainingInstructorName: { value: "Trainer" },
     trainingCompanyName: { value: "Valor Steel 2" },
     trainingLocation: { value: "Tampered" },
-    trainingSignaturePad: { toDataURL: () => "signed" }
+    trainingSignaturePreview: { getAttribute: () => signed ? "signed" : null }
   };
   const state = { trainingCourses: [{ id: "test", title: "Orientation" }] };
   let signed = false;
   let feedback;
   const context = vm.createContext({
-    state, $: (id) => fields[id], signaturePadHasInk: () => signed,
+    state, $: (id) => fields[id],
     document: { querySelectorAll: () => [] }, collectTrainingEvaluationResponses: () => [],
     publicTrainingId: "test", timestamp: () => "2026-12-08",
     logActivity() {}, saveState() {}, renderPublicTraining() {}, showToast(message) { feedback = message; }

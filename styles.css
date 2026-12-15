@@ -1515,6 +1515,7 @@ textarea {
 }
 
 .prior-signature-dialog,
+.training-signature-dialog,
 .accident-email-dialog {
   width: min(640px, calc(100% - 24px));
   max-height: calc(100dvh - 24px);
@@ -1525,6 +1526,7 @@ textarea {
 }
 
 .prior-signature-dialog::backdrop,
+.training-signature-dialog::backdrop,
 .accident-email-dialog::backdrop {
   background: rgb(7 20 38 / 68%);
 }
@@ -1917,13 +1919,81 @@ textarea {
 }
 
 .public-training-card {
-  width: min(820px, 100%);
+  width: min(960px, 100%);
 }
 
-.public-training-card .training-runner label,
 .public-training-card .training-runner .sub {
   color: var(--muted);
 }
+
+.training-panel .training-builder label,
+.training-panel .training-runner label,
+.login-card.public-training-card .training-runner label,
+.training-runner .training-signature-field {
+  color: var(--ink);
+}
+
+.training-builder label .es,
+.training-runner label .es,
+.training-signature-field > .es {
+  color: #185679;
+}
+
+.training-builder :is(input, textarea)::placeholder,
+.training-runner :is(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.competency-rubric-table table { table-layout: fixed; }
+.competency-rubric-table th,
+.competency-rubric-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.competency-rubric-table th:first-child { width: 30%; }
+.competency-rubric-table th:last-child { width: 20%; }
+
+.training-runner .training-session-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+}
+.training-signature-field {
+  grid-column: 1 / -1;
+  font-weight: 800;
+  min-width: 0;
+}
+.training-signature-trigger {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 76px;
+  margin-top: 6px;
+  padding: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 2px dashed var(--blue-dark);
+  border-radius: 8px;
+}
+.training-signature-trigger img {
+  max-width: 100%;
+  height: 72px;
+  object-fit: contain;
+}
+.training-signature-dialog {
+  width: min(840px, calc(100% - 24px));
+  background: var(--panel);
+  color: var(--ink);
+}
+.training-signature-dialog .signature-pad {
+  display: block;
+  height: clamp(110px, 48dvh, 320px);
+  margin: 12px 0;
+}
+.training-signature-dialog button { min-height: 44px; }
+.training-signature-dialog p[role="alert"] { color: var(--red); }
 
 .competency-rubric-mobile {
   display: none;
@@ -1935,7 +2005,7 @@ textarea {
   .competency-rubric-mobile li + li { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
   .competency-rubric-mobile p { margin: 4px 0 0; }
   .training-runner input, .training-runner select { min-height: 44px; font-size: 16px; }
-  .training-runner #clearTrainingSignature, .training-runner #submitTrainingResult { min-height: 44px; }
+  .training-runner #submitTrainingResult { min-height: 44px; }
 }
 
 .offline-note {

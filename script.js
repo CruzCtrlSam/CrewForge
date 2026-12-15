@@ -4747,13 +4747,13 @@ function trainingCourseCard(course) {
   `;
 }
 
-function trainingAttachmentRow(courseId, file) {
+function trainingAttachmentRow(courseId, file, publicMode = false) {
   return `
     <div class="attachment-row">
       <span><strong>${escapeHtml(file.name)}</strong> · ${fileSize(file.size)}</span>
       <span class="attachment-actions">
         <button class="secondary-action table-action" data-training-file="${courseId}" data-file-id="${file.id}" type="button">Open<span class="es">Abrir</span></button>
-        ${canManageTrainingResources() ? `<button class="danger-action table-action" data-delete-training-file="${courseId}" data-file-id="${file.id}" type="button">Delete<span class="es">Borrar</span></button>` : ""}
+        ${!publicMode && canManageTrainingResources() ? `<button class="danger-action table-action" data-delete-training-file="${courseId}" data-file-id="${file.id}" type="button">Delete<span class="es">Borrar</span></button>` : ""}
       </span>
     </div>
   `;
@@ -4806,8 +4806,8 @@ function renderTrainingRunner(course, publicMode) {
           ${renderCompetencyRubric(course.rubric)}
         </div>
       ` : ""}
-      ${course.files?.length ? `<div class="attachment-list">${course.files.map((file) => trainingAttachmentRow(course.id, file)).join("")}</div>` : `<div class="notice">No files attached yet.<span class="es">No hay archivos todavia.</span></div>`}
-      <div class="form-grid section-gap">
+      ${course.files?.length ? `<div class="attachment-list">${course.files.map((file) => trainingAttachmentRow(course.id, file, publicMode)).join("")}</div>` : `<div class="notice">No files attached yet.<span class="es">No hay archivos todavia.</span></div>`}
+      <div class="form-grid training-session-fields section-gap">
         ${publicMode ? `
           <label>${t("Employee name", "Nombre del empleado")}<input id="trainingEmployeeName" autocomplete="name" /></label>
           <label>${t("Trainer name", "Nombre del instructor")}<input id="trainingInstructorName" /></label>
@@ -4817,12 +4817,22 @@ function renderTrainingRunner(course, publicMode) {
         `}
         <label>${t("Company name", "Nombre de la compania")}<select id="trainingCompanyName" required><option value="">Select company / Seleccione</option>${[...trainingCompanyAddresses.keys()].map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")}</select></label>
         <label>${t("Address / location", "Direccion / ubicacion")}<input id="trainingLocation" readonly /></label>
-        <label class="wide-field">Employee signature<span class="es">Firma del empleado</span>
-          <div class="signature-pad-wrap">
-            <canvas id="trainingSignaturePad" class="signature-pad" width="720" height="180" aria-label="Employee signature"></canvas>
-            <button class="secondary-action table-action" id="clearTrainingSignature" type="button">Clear signature<span class="es">Borrar firma</span></button>
-          </div>
-        </label>
+        <div class="training-signature-field">${t("Employee signature", "Firma del empleado")}
+          <button class="training-signature-trigger" id="openTrainingSignature" type="button" aria-haspopup="dialog">
+            <img id="trainingSignaturePreview" alt="" hidden />
+            <span id="trainingSignatureAction">${t("Tap or click to sign", "Toque o haga clic para firmar")}</span>
+          </button>
+          <dialog id="trainingSignatureDialog" class="training-signature-dialog" aria-labelledby="trainingSignatureHeading">
+            <h3 id="trainingSignatureHeading">${t("Employee signature", "Firma del empleado")}</h3>
+            <canvas id="trainingSignaturePad" class="signature-pad" aria-label="Sign here / Firme aqui"></canvas>
+            <p id="trainingSignatureError" role="alert" hidden>${t("Sign before tapping Done.", "Firme antes de tocar Listo.")}</p>
+            <div class="action-row">
+              <button class="primary-action" id="doneTrainingSignature" type="button">${t("Done", "Listo")}</button>
+              <button class="secondary-action" id="clearTrainingSignature" type="button">${t("Clear", "Borrar")}</button>
+              <button class="secondary-action" id="cancelTrainingSignature" type="button">${t("Cancel", "Cancelar")}</button>
+            </div>
+          </dialog>
+        </div>
       </div>
       ${!publicMode && course.rubric?.length ? renderCompetencyStageSignoffs(course.rubric) : ""}
       ${evaluationChecklist.length ? renderTrainingEvaluationChecklist(evaluationChecklist) : ""}
@@ -5578,7 +5588,7 @@ function submitTrainingResult() {
   const instructorName = trainingSelectedName("trainingInstructorName");
   const companyName = $("trainingCompanyName")?.value.trim() || "";
   const location = trainingCompanyAddresses.get(companyName) || "";
-  const signature = signaturePadHasInk("trainingSignaturePad") ? $("trainingSignaturePad").toDataURL("image/png") : "";
+  const signature = $("trainingSignaturePreview")?.getAttribute("src") || "";
   if (!employeeName || !instructorName || !companyName || !location || !signature) {
     showToast("Employee, instructor, company, location, and signature required");
     return;
@@ -5717,7 +5727,7 @@ function bindTrainingEvents(publicMode = false) {
   document.querySelectorAll("[data-accredit-training]").forEach((button) => {
     button.addEventListener("click", () => accreditTrainingResult(button.dataset.accreditTraining));
   });
-  bindSignaturePad("trainingSignaturePad", "clearTrainingSignature");
+  bindTrainingSignature();
   if (publicMode) return;
 }
 
@@ -5806,6 +5816,36 @@ function accreditTrainingResult(resultId) {
   saveState();
   render();
   showToast(`${result.employeeName} training accredited`);
+}
+
+function bindTrainingSignature() {
+  const dialog = $("trainingSignatureDialog");
+  if (!dialog) return;
+  const trigger = $("openTrainingSignature");
+  const preview = $("trainingSignaturePreview");
+  const error = $("trainingSignatureError");
+  let bound = false;
+  trigger.addEventListener("click", () => {
+    error.hidden = true;
+    dialog.showModal();
+    if (!bound) {
+      bindSignaturePad("trainingSignaturePad", "clearTrainingSignature", 1);
+      bound = true;
+    }
+    $("clearTrainingSignature").click();
+  });
+  $("trainingSignaturePad").addEventListener("pointerdown", () => { error.hidden = true; });
+  $("cancelTrainingSignature").addEventListener("click", () => dialog.close());
+  $("doneTrainingSignature").addEventListener("click", () => {
+    if (!signaturePadHasInk("trainingSignaturePad")) {
+      error.hidden = false;
+      return;
+    }
+    preview.src = $("trainingSignaturePad").toDataURL("image/png");
+    preview.hidden = false;
+    $("trainingSignatureAction").innerHTML = t("Replace signature", "Reemplazar firma");
+    dialog.close();
+  });
 }
 
 function signaturePadHasInk(canvasId) {
