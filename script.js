@@ -263,14 +263,6 @@ const trainingQuestionTypes = [
   { id: "yes_no_na", label: "Yes / No / N/A", es: "Si / No / N/A" },
   { id: "text", label: "Written response", es: "Respuesta escrita" }
 ];
-const competencyStages = [
-  ["orientation", "Orientation & General Safety", "General safety rules, PPE, visual ID system, emergency procedures", "Safety"],
-  ["hazards", "Machine-Specific Hazard & Guarding Review", "Hazards, guards, emergency stops, and lockout/tagout points", "Trainer"],
-  ["setup", "Setup & Prep", "Material staging, tooling changes, start-up, and pre-use checks", "Trainer"],
-  ["supervised", "Supervised Operation", "Production under direct supervision until the trainee is consistent", "Trainer"],
-  ["independent", "Independent Operation Evaluation", "Unassisted cycle from setup through shutdown, observed by trainer and Safety", "Trainer + Safety"],
-  ["certification", "Certification & Badge Issuance", "Final approval, employee badge, and refresher date recorded", "Safety"]
-].map(([id, title, objective, signoffBy]) => ({ id, title, objective, signoffBy }));
 const competencyTemplates = [
   {
     id: "bender-operator",
@@ -279,7 +271,6 @@ const competencyTemplates = [
     equipment: "Bender",
     role: "Machine Operator",
     description: "Covers machine parts, guarding, pinch points, tooling setup, lockout/tagout, PPE, material support, quality checks, shutdown, and final observed operation.",
-    rubric: competencyStages,
     questions: [
       mc("q1", "What is the name of the upper moving component of a press brake that applies force to bend the material?", ["Die (lower tool)", "Punch (upper tool)", "Back gauge", "Ram plate"], "B", "\u00bfCu\u00e1l es el nombre del componente superior m\u00f3vil de una dobladora que aplica fuerza para doblar el material?", ["Matriz (dado inferior)", "Punz\u00f3n (herramienta superior)", "Tope trasero", "Placa del ariete"]),
       mc("q2", "What is the function of the die on a press brake?", ["To hold the back gauge in place", "To clamp the material from the top", "To receive the material and give the bend its shape and angle", "To control ram speed"], "C", "\u00bfCu\u00e1l es la funci\u00f3n de la matriz (dado) en una dobladora de prensa?", ["Sujetar el tope trasero en su lugar", "Sujetar el material desde arriba", "Recibir el material y dar forma y \u00e1ngulo al doblez", "Controlar la velocidad del ariete"]),
@@ -305,7 +296,6 @@ const competencyTemplates = [
     equipment: "Radius Bender",
     role: "Machine Operator",
     description: "Covers roll functions, radius adjustment, flat spots, material support, roll pinch points, LOTO, rated capacity, roll condition, and final observed operation.",
-    rubric: competencyStages,
     questions: [
       mc("q1", "What are the three main rolls on a plate/section radius bender and what is each one's function?", ["Two feed rolls (drive the material) and one bending roll (adjusts up/down to apply curvature); their relative positions determine the radius", "Top roll (cuts), bottom roll (feeds), side roll (guides)", "Pinch roll, pressure roll, and ejector roll", "Two bending rolls and one cutting roll"], "A", "\u00bfCu\u00e1les son los tres rodillos principales de una radiadora y cu\u00e1l es la funci\u00f3n de cada uno?", ["Dos rodillos de alimentaci\u00f3n (impulsan el material) y un rodillo de doblado (sube/baja para aplicar curvatura); su posici\u00f3n relativa determina el radio", "Rodillo superior (corta), rodillo inferior (alimenta), rodillo lateral (gu\u00eda)", "Rodillo de presi\u00f3n, rodillo de apriete y rodillo expulsor", "Dos rodillos de doblado y un rodillo de corte"]),
       mc("q2", "How does the radius of the bend change when you raise or lower the center bending roll?", ["Raising the roll produces a larger (flatter) radius; lowering it has no effect", "Raising the center roll closer to the material produces a tighter (smaller) radius; lowering it away produces a larger (flatter) radius", "The roll position only affects speed, not radius", "Roll position has no effect \u2014 radius is set by machine speed"], "B", "\u00bfC\u00f3mo cambia el radio del doblez al subir o bajar el rodillo central de doblado?", ["Subir el rodillo produce un radio mayor (m\u00e1s plano); bajarlo no tiene efecto", "Subir el rodillo central hacia el material produce un radio m\u00e1s cerrado (menor); bajarlo produce un radio mayor (m\u00e1s plano)", "La posici\u00f3n del rodillo solo afecta la velocidad, no el radio", "La posici\u00f3n del rodillo no tiene efecto: el radio lo fija la velocidad de la m\u00e1quina"]),
@@ -331,7 +321,6 @@ const competencyTemplates = [
     equipment: "Shear Line",
     role: "Machine Operator",
     description: "Covers shear blades, hold-downs, back gauge, blade clearance, guards, hand placement, LOTO, sharp edges, stacking, and shutdown.",
-    rubric: competencyStages,
     questions: [
       mc("q1", "What are the two main cutting blades on a hydraulic shear and how do they produce the cut?", ["The upper moving blade (ram blade) descends to meet the fixed lower blade (bed blade); the shearing action separates the material between them", "Two rotating saw blades that cut from opposite sides", "A punch and die set that stamps through the material", "Two horizontal blades that squeeze the material from both sides"], "A", "\u00bfCu\u00e1les son las dos cuchillas principales de una Guillotina hidr\u00e1ulica y c\u00f3mo producen el corte?", ["La cuchilla superior m\u00f3vil (ariete) desciende para encontrarse con la cuchilla inferior fija (de la mesa); la acci\u00f3n de Guillotinamiento separa el material entre ellas", "Dos hojas de sierra rotativas que cortan desde lados opuestos", "Un juego de punz\u00f3n y dado que estampa el material", "Dos cuchillas horizontales que comprimen el material desde ambos lados"]),
       mc("q2", "What is the purpose of the hold-down clamps (material clamps) on a hydraulic shear?", ["To guide the blade during the cut", "To clamp and secure the sheet firmly to the bed just before and during the cut, preventing movement, buckling, or lifting of the material", "To measure the sheet length automatically", "To return the blade to home position after each cut"], "B", "\u00bfCu\u00e1l es la funci\u00f3n de las prensas de sujeci\u00f3n (prensa-chapas) en una Guillotina hidr\u00e1ulica?", ["Guiar la cuchilla durante el corte", "Sujetar y asegurar firmemente la varilla contra la mesa justo antes y durante el corte, evitando el movimiento, el pandeo o el levantamiento del material", "Medir la longitud de la varilla autom\u00e1ticamente", "Devolver la cuchilla a la posici\u00f3n de inicio despu\u00e9s de cada corte"]),
@@ -357,7 +346,6 @@ const competencyTemplates = [
     equipment: "Bender / Press Brake",
     role: "Machine Helper",
     description: "Covers helper positioning, machine-control boundaries, PPE, material handling, communication with the operator, and when to stop work.",
-    rubric: competencyStages.map((stage) => ({ ...stage, title: stage.title.replace("Machine-Specific", "Helper Task") })),
     questions: [
       mc("q1", "As a helper at the press brake, where must you NEVER position your hands or body during a bend cycle?", ["Behind the back gauge", "In the area between the punch and die, or anywhere near the die zone when the ram is moving", "To the side of the machine bed", "Near the foot pedal"], "B", "Como ayudante en la dobladora, \u00bfd\u00f3nde NUNCA debes colocar tus manos o cuerpo durante un ciclo de doblez?", ["Detr\u00e1s del tope trasero", "En la zona entre el punz\u00f3n y la matriz, o en cualquier lugar cerca de la zona de la matriz cuando el ariete est\u00e1 en movimiento", "A un lado de la mesa de la m\u00e1quina", "Cerca del pedal de operaci\u00f3n"]),
       mc("q2", "Who is the only person authorized to activate the press brake foot pedal or hand control?", ["Either the operator or the helper, whoever is ready first", "The helper, to free up the operator's hands", "The primary operator only \u2014 helpers never activate the machine controls", "The supervisor on duty"], "C", "\u00bfQui\u00e9n es la \u00fanica persona autorizada para activar el pedal o el control de mano de la dobladora?", ["El operador o el ayudante, quien est\u00e9 listo primero", "El ayudante, para liberar las manos del operador", "Solo el operador principal: los ayudantes nunca activan los controles de la m\u00e1quina", "El supervisor de turno"]),
@@ -378,7 +366,6 @@ const competencyTemplates = [
     equipment: "Radius Bender",
     role: "Machine Helper",
     description: "Covers helper positioning, machine-control boundaries, PPE, material handling, communication with the operator, and when to stop work.",
-    rubric: competencyStages.map((stage) => ({ ...stage, title: stage.title.replace("Machine-Specific", "Helper Task") })),
     questions: [
       mc("q1", "As a helper at the radius bender, where must your hands NEVER be when the rolls are turning?", ["On the outfeed side of the machine", "Near or in the nip (pinch) point between any of the rolls \u2014 hands must stay well clear of all roll entry points while the machine is running", "On the side frame of the machine", "Near the control panel"], "B", "Como ayudante en la radiadora, \u00bfd\u00f3nde NUNCA deben estar tus manos cuando los rodillos est\u00e1n girando?", ["En el lado de salida de la m\u00e1quina", "Cerca o dentro del punto de pellizco entre cualquiera de los rodillos: las manos deben mantenerse bien alejadas de todos los puntos de entrada de los rodillos mientras la m\u00e1quina est\u00e1 en marcha", "En el bastidor lateral de la m\u00e1quina", "Cerca del panel de control"]),
       mc("q2", "When supporting the leading end of a long plate being rolled, how far should you stand from the rolls?", ["As close as possible to guide the plate precisely into the rolls", "At a safe distance on the outfeed side, supporting the weight of the material without pulling or pushing it toward the rolls", "Directly in front of the roll entry point", "Behind the machine near the back panel"], "B", "Al soportar el extremo delantero de una placa larga que se est\u00e1 rolando, \u00bfa qu\u00e9 distancia debes pararte de los rodillos?", ["Lo m\u00e1s cerca posible para guiar la placa con precisi\u00f3n hacia los rodillos", "A una distancia segura en el lado de salida, soportando el peso del material sin jalar ni empujarlo hacia los rodillos", "Directamente frente al punto de entrada de los rodillos", "Detr\u00e1s de la m\u00e1quina cerca del panel trasero"]),
@@ -399,7 +386,6 @@ const competencyTemplates = [
     equipment: "Shear Line",
     role: "Machine Helper",
     description: "Covers helper positioning, machine-control boundaries, PPE, material handling, communication with the operator, and when to stop work.",
-    rubric: competencyStages.map((stage) => ({ ...stage, title: stage.title.replace("Machine-Specific", "Helper Task") })),
     questions: [
       mc("q1", "As a helper at the shear line, where must you NEVER stand or reach during a cut cycle?", ["Behind the back gauge", "In front of or over the blade line, or anywhere inside the cutting zone \u2014 the blade descends at high speed and force", "To the side of the sheet being cut", "Near the hold-down clamp controls"], "B", "Como ayudante en la guillotina, \u00bfd\u00f3nde NUNCA debes pararte ni meter la mano durante un ciclo de corte?", ["Detr\u00e1s del tope trasero", "Frente a la l\u00ednea de la cuchilla o dentro de la zona de corte: la cuchilla desciende a alta velocidad y con gran fuerza", "A un lado de la l\u00e1mina que se est\u00e1 cortando", "Cerca de los controles de la prensa de sujeci\u00f3n"]),
       mc("q2", "When assisting with a large sheet on the shear, where should the helper be positioned?", ["Directly in front of the blade to guide the sheet edge into position", "On the side or outfeed end of the sheet, supporting its weight without reaching over or in front of the blade line", "Behind the back gauge to push the material forward", "Anywhere that is most convenient"], "B", "Al asistir con una l\u00e1mina grande en la guillotina, \u00bfd\u00f3nde debe posicionarse el ayudante?", ["Directamente frente a la cuchilla para guiar el borde de la l\u00e1mina hacia su posici\u00f3n", "A un lado o en el extremo de salida de la l\u00e1mina, soportando su peso sin alcanzar sobre ni frente a la l\u00ednea de la cuchilla", "Detr\u00e1s del tope trasero para empujar el material hacia adelante", "En el lugar que resulte m\u00e1s conveniente"]),
@@ -419,8 +405,7 @@ const competencyTemplates = [
     title: `${equipment} Operator Competency`,
     equipment,
     role: "Machine Operator",
-    description: `Uses the standard six-stage competency plan for ${equipment}. Safety can add the exact company questions and answer key before assigning the training.`,
-    rubric: competencyStages,
+    description: `Covers ${equipment} inspection, equipment-specific hazards, setup, and observed operation.`,
     questions: [
       yn("q1", `Has the trainee reviewed the specific hazards, guards, e-stops, and LOTO points for the ${equipment}?`, "Yes"),
       yn("q2", `Can the trainee complete setup and pre-use inspection on the ${equipment} without prompting?`, "Yes"),
@@ -435,7 +420,6 @@ const competencyTemplates = [
     equipment: "Rigging",
     role: "All field/shop employees",
     description: "Documents practical rigging knowledge, inspection habits, signaling awareness, load control, and Safety accreditation.",
-    rubric: competencyStages.map((stage) => ({ ...stage, title: stage.title.replace("Machine-Specific", "Task-Specific") })),
     questions: [
       yn("q1", "Can the employee inspect rigging before use and remove damaged rigging from service?", "Yes"),
       yn("q2", "Can the employee explain load control, pinch points, and communication before a lift?", "Yes"),
@@ -449,7 +433,6 @@ const competencyTemplates = [
     equipment: "Forklift",
     role: "Authorized forklift operators",
     description: "Covers powered industrial truck operation, inspection, load stability, pedestrian traffic, ramps, workplace conditions, practical evaluation, refresher triggers, and certification recordkeeping.",
-    rubric: competencyStages,
     evaluationChecklist: [
       { id: "pre_use", label: "Completed pre-use inspection and identified defects that require removal from service", labelEs: "Completo la inspeccion previa e identifico defectos que requieren retirar el equipo de servicio" },
       { id: "mount_dismount", label: "Mounted, dismounted, adjusted seat, and used seatbelt correctly", labelEs: "Subio, bajo, ajusto el asiento y uso el cinturon correctamente" },
@@ -481,7 +464,6 @@ const competencyTemplates = [
     equipment: "Crane",
     role: "Crane operators / operators in training",
     description: "Covers equipment-specific safe operation, load/capacity information, power line hazards, ground/support conditions, operational aids, assigned hoisting activities, and documented evaluation.",
-    rubric: competencyStages,
     evaluationChecklist: [
       { id: "pre_use", label: "Completed pre-use inspection of pendant/radio controls, hook, latch, wire rope or chain, bridge/trolley, limit devices, and visible defects", labelEs: "Completo inspeccion previa de botonera/radio control, gancho, seguro, cable o cadena, puente/trole, limites y defectos visibles" },
       { id: "controls", label: "Identified hoist, bridge, trolley, emergency stop, warning device, and direction controls before operating", labelEs: "Identifico controles de polipasto, puente, trole, paro de emergencia, advertencia y direccion antes de operar" },
@@ -510,7 +492,6 @@ const competencyTemplates = [
     equipment: "Skytrak / Telehandler",
     role: "Machine Operator",
     description: "Covers pre-operation inspection, boom/load charts, stability on uneven ground, outriggers if equipped, attachments, overhead hazards, and final observed operation.",
-    rubric: competencyStages,
     evaluationChecklist: [
       { id: "pre_use", label: "Completed pre-use inspection of tires, forks/attachment, boom, hydraulics, alarms, and visible damage", labelEs: "Completo inspeccion previa de llantas, unas/accesorio, pluma, hidraulicos, alarmas y dano visible" },
       { id: "mount_dismount", label: "Mounted, dismounted, adjusted seat, and used seatbelt correctly", labelEs: "Subio, bajo, ajusto el asiento y uso el cinturon correctamente" },
@@ -542,7 +523,6 @@ const competencyTemplates = [
     equipment: "Crane signals",
     role: "Signal persons",
     description: "Covers hand/radio signals, signal application, crane limitations, swing/stopping dynamics, boom deflection, practical demonstration, documentation, and retraining if performance shows a gap.",
-    rubric: competencyStages.map((stage) => ({ ...stage, title: stage.title.replace("Machine-Specific", "Task-Specific") })),
     questions: [
       mc("q1", "What must a signal person know and understand?", ["Only the operator's name", "The type of signals used and how to apply them correctly", "Only the load weight", "Only where the truck is parked"], "B"),
       mc("q2", "What crane behavior should a signal person understand?", ["Swinging and stopping loads and boom deflection", "Paint color", "Fuel brand", "Office paperwork"], "A"),
@@ -558,7 +538,6 @@ const competencyTemplates = [
     equipment: "Aerial lift / boom lift / scissor lift",
     role: "Authorized lift operators",
     description: "Covers fall, electrical, struck-by, falling object, tip-over, ejection, load capacity, pre-start inspections, manufacturer instructions, worksite hazards, PPE, and practical demonstration.",
-    rubric: competencyStages,
     questions: [
       mc("q1", "Who may operate an aerial lift?", ["Anyone on the crew", "Only trained and authorized workers", "Only the newest employee", "Anyone with a harness"], "B"),
       mc("q2", "What hazards must the operator recognize?", ["Fall, electrical, struck-by, falling object, tip-over, ejection, and entanglement hazards", "Only bad weather", "Only vehicle traffic", "Only sharp edges"], "A"),
@@ -575,7 +554,6 @@ const competencyTemplates = [
     equipment: "Machine guarding / LOTO",
     role: "Machine operators, helpers, maintenance, supervisors",
     description: "Covers point-of-operation hazards, ingoing nip points, rotating parts, guards, danger zones, energy sources, authorized/affected employee roles, lock/tag limitations, and retraining triggers.",
-    rubric: competencyStages.map((stage) => ({ ...stage, title: stage.title.replace("Machine-Specific", "Task-Specific") })),
     questions: [
       mc("q1", "What is the point of operation?", ["Where work is performed on the material", "The break room", "The electrical panel only", "The parking area"], "A"),
       mc("q2", "What hazards should guarding protect against?", ["Point of operation, nip points, rotating parts, flying chips, and sparks", "Only dust", "Only noise", "Only housekeeping"], "A"),
@@ -592,7 +570,6 @@ const competencyTemplates = [
     equipment: "Fall protection",
     role: "Employees exposed to fall hazards",
     description: "Covers fall hazard recognition, correct use/inspection of fall protection systems, employee roles, controlled access/warning systems when used, material handling, overhead protection, certification record, and retraining triggers.",
-    rubric: competencyStages.map((stage) => ({ ...stage, title: stage.title.replace("Machine-Specific", "Task-Specific") })),
     questions: [
       mc("q1", "What is the first thing fall protection training should help employees do?", ["Recognize fall hazards", "Work faster", "Avoid paperwork", "Choose lunch area"], "A"),
       mc("q2", "What must employees understand about fall protection systems?", ["Correct use, inspection, maintenance, disassembly, and limitations", "Only the brand name", "Only the color", "Only storage location"], "A"),
@@ -608,7 +585,6 @@ const competencyTemplates = [
     equipment: "Heat exposure",
     role: "All employees / supervisors",
     description: "Covers heat illness signs and symptoms, first aid, emergency response, acclimatization, personal risk factors, hydration, electrolyte replacement, rest breaks, shade/cooling areas, and supervisor response.",
-    rubric: competencyStages.map((stage) => ({ ...stage, title: stage.title.replace("Machine-Specific", "Topic Review") })),
     questions: [
       mc("q1", "What should workers be trained to recognize during hot work?", ["Signs and symptoms of heat-related illness", "Only production goals", "Only lunch schedule", "Only wind speed"], "A"),
       mc("q2", "What should happen when a worker shows possible heat illness symptoms?", ["Provide first aid immediately and contact emergency help when needed", "Wait until the end of shift", "Send them to work alone", "Ignore it if they drank water"], "A"),
@@ -624,7 +600,6 @@ const competencyTemplates = [
     equipment: "Fire extinguisher",
     role: "Employees / designated extinguisher users",
     description: "Covers evacuation expectations, alarm/emergency response, basic extinguisher principles, incipient-stage fire hazards, designated-user training, and annual awareness where extinguishers are provided for employee use.",
-    rubric: competencyStages.map((stage) => ({ ...stage, title: stage.title.replace("Machine-Specific", "Topic Review") })),
     questions: [
       mc("q1", "Before attempting to use an extinguisher, what should happen first?", ["Sound the alarm and follow emergency procedures", "Close your eyes", "Move closer without checking conditions", "Ask payroll"], "A"),
       mc("q2", "What type of fire response is extinguisher training generally focused on?", ["Incipient-stage/small developing fires when safe and authorized", "Fully involved fires", "Any fire no matter size", "Only outdoor fires"], "A"),
@@ -640,10 +615,9 @@ const competencyTemplates = [
     equipment: "General",
     role: "All employees",
     description: "Blank template for new company training, customer-required training, or future equipment.",
-    rubric: competencyStages,
     questions: defaultTrainingQuestions()
   }
-];
+].map((template) => ({ ...template, rubric: trainingTemplateRubric(template.id) }));
 const reimbursementCategories = ["Fuel", "Hotel", "Meals", "Supplies", "Tools", "Parking/Tolls", "Mileage", "Other"];
 const reimbursementStatuses = ["Pending", "Approved", "Denied", "Paid"];
 const qcBendLetters = ["A", "B", "C", "D", "E", "F", "G", "H", "K"];
@@ -4645,20 +4619,19 @@ function renderTraining() {
           <h3>Create training / certification<span class="es">Crear capacitacion / certificacion</span></h3>
           <div class="template-picker">
             <label>Competency template<span class="es">Plantilla de competencia</span><select id="trainingTemplate">${setOptions(competencyTemplates, selectedTemplate?.id || "", (template) => `${template.category} - ${template.title}`, (template) => template.id)}</select></label>
-            <button class="secondary-action" id="loadTrainingTemplate" type="button">Load template<span class="es">Cargar plantilla</span></button>
           </div>
           <div class="form-grid">
             <label>Training title<span class="es">Titulo</span><input id="trainingTitle" value="${escapeHtml(selectedTemplate?.title || "")}" placeholder="Fall protection, heat illness, rigging basics..." /></label>
             <label>Machine / topic<span class="es">Maquina / tema</span><input id="trainingEquipment" value="${escapeHtml(selectedTemplate?.equipment || "")}" placeholder="Bender, rigging, forklift..." /></label>
-            <label>Training type<span class="es">Tipo</span><select id="trainingType">${setOptions(["Machine competency", "Safety training", "Company policy", "Client required", "Custom"], selectedTemplate?.category === "Machine operator" ? "Machine competency" : "Safety training")}</select></label>
+            <label>Training type<span class="es">Tipo</span><select id="trainingType">${setOptions(["Machine competency", "Safety training", "Company policy", "Client required", "Custom"], trainingTemplateType(selectedTemplate))}</select></label>
             <label>Role / audience<span class="es">Rol / audiencia</span><input id="trainingRole" value="${escapeHtml(selectedTemplate?.role || "")}" placeholder="Operator, helper, all employees..." /></label>
             <label>Job / site<span class="es">Trabajo / sitio</span><select id="trainingJob">${setOptions([{ id: "", name: "General / all jobs" }, ...jobs], "", (job) => job.name, (job) => job.id)}</select></label>
             <label>Training files (online upload)<span class="es">Archivos de capacitacion (carga en linea)</span><input id="trainingFiles" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.mp4,.mov,.png,.jpg,.jpeg,.webp" multiple /></label>
-            <label class="wide-field">Description / instructions<span class="es">Descripcion / instrucciones</span><textarea id="trainingDescription" placeholder="Training materials or instructions">${escapeHtml(selectedTemplate?.description || "")}</textarea></label>
+            <label class="wide-field">Description / instructions<span class="es">Descripcion / instrucciones</span><textarea id="trainingDescription" rows="4" placeholder="Training materials or instructions">${escapeHtml(selectedTemplate?.description || "")}</textarea></label>
           </div>
           <div class="competency-rubric-preview">
             <h4>Fixed competency rubric<span class="es">Rubrica fija de competencia</span></h4>
-            ${renderCompetencyRubric(selectedTemplate?.rubric || [])}
+            <div id="trainingRubricPreview">${renderCompetencyRubric(selectedTemplate?.rubric || [])}</div>
           </div>
           <div class="action-row">
             <button class="primary-action" id="saveTrainingCourse" type="button">${t("Save training", "Guardar capacitacion")}</button>
@@ -4678,17 +4651,21 @@ function renderTraining() {
   `;
 }
 
+function renderRubricText(en, es) {
+  return escapeHtml(en || "") + (es ? `<span class="es" lang="es">${escapeHtml(es)}</span>` : "");
+}
+
 function renderCompetencyRubric(rubric = []) {
   return `
     <div class="table-wrap compact-table">
       <table>
-        <thead><tr><th>Stage</th><th>Objective</th><th>Sign-off</th></tr></thead>
+        <thead><tr><th>${t("Stage", "Etapa")}</th><th>${t("Objective", "Objetivo")}</th><th>${t("Sign-off", "Aprobacion")}</th></tr></thead>
         <tbody>
           ${rubric.length ? rubric.map((stage, index) => `
             <tr>
-              <td><strong>${index + 1}. ${escapeHtml(stage.title)}</strong></td>
-              <td>${escapeHtml(stage.objective)}</td>
-              <td>${escapeHtml(stage.signoffBy)}</td>
+              <td><strong>${index + 1}. ${renderRubricText(stage.title, stage.titleEs)}</strong></td>
+              <td>${renderRubricText(stage.objective, stage.objectiveEs)}</td>
+              <td>${renderRubricText(stage.signoffBy, stage.signoffByEs)}</td>
             </tr>
           `).join("") : `<tr><td colspan="3">No rubric stages yet.</td></tr>`}
         </tbody>
@@ -4823,8 +4800,8 @@ function renderCompetencyStageSignoffs(rubric = []) {
       ${rubric.map((stage, index) => `
         <div class="competency-stage-row">
           <div>
-            <strong>${index + 1}. ${escapeHtml(stage.title)}</strong>
-            <span class="sub">${escapeHtml(stage.objective)} · ${escapeHtml(stage.signoffBy)}</span>
+            <strong>${index + 1}. ${renderRubricText(stage.title, stage.titleEs)}</strong>
+            <span class="sub">${renderRubricText(stage.objective, stage.objectiveEs)}${renderRubricText(stage.signoffBy, stage.signoffByEs)}</span>
           </div>
           <select data-competency-stage="${escapeHtml(stage.id)}">
             ${setOptions(["Not reviewed", "Complete", "Needs review", "N/A"], "Not reviewed")}
@@ -5304,10 +5281,34 @@ function trainingShareUrl(courseId) {
   return url.toString();
 }
 
-function loadTrainingTemplate() {
-  state.selectedTrainingTemplate = $("trainingTemplate")?.value || competencyTemplates[0]?.id || "";
-  saveState();
-  render();
+function trainingTemplateType(template) {
+  if (template?.id === "custom-competency") return "Custom";
+  return template?.category === "Machine operator" ? "Machine competency" : "Safety training";
+}
+
+function trainingTemplateDefaults(template) {
+  return {
+    trainingTitle: template.title,
+    trainingEquipment: template.equipment,
+    trainingType: trainingTemplateType(template),
+    trainingRole: template.role || "",
+    trainingDescription: template.description
+  };
+}
+
+function loadTrainingTemplate(event) {
+  const select = event.currentTarget;
+  const previous = competencyTemplates.find(({ id }) => id === state.selectedTrainingTemplate) || competencyTemplates[0];
+  const template = competencyTemplates.find(({ id }) => id === select.value);
+  if (!template || template === previous) return;
+  if (Object.entries(trainingTemplateDefaults(previous)).some(([id, value]) => $(id).value !== value) &&
+    !confirm("Replace edited template fields? / Reemplazar los campos editados de la plantilla?")) {
+    select.value = previous.id;
+    return;
+  }
+  for (const [id, value] of Object.entries(trainingTemplateDefaults(template))) $(id).value = value;
+  $("trainingRubricPreview").innerHTML = renderCompetencyRubric(template.rubric);
+  state.selectedTrainingTemplate = template.id;
 }
 
 const trainingBucket = "crewforge-training";
@@ -5637,7 +5638,6 @@ function bindTrainingEvents(publicMode = false) {
       render();
     });
   });
-  if ($("loadTrainingTemplate")) $("loadTrainingTemplate").addEventListener("click", loadTrainingTemplate);
   if ($("trainingTemplate")) $("trainingTemplate").addEventListener("change", loadTrainingTemplate);
   if ($("saveTrainingCourse")) $("saveTrainingCourse").addEventListener("click", saveTrainingCourse);
   if ($("submitTrainingResult")) $("submitTrainingResult").addEventListener("click", submitTrainingResult);
