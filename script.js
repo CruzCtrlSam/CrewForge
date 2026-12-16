@@ -6678,13 +6678,22 @@ function renderDashboard() {
   return `
     <section class="printable-report dashboard-report">
       ${reportHeader("Dashboard", state.selectedWeek)}
-      <div class="metric-grid">
-      <article class="metric"><span>Hours</span><strong>${number(totalHours(sheet))}</strong><small>Current week</small></article>
-      <article class="metric"><span>Timesheet status</span><strong>${sheet.status}</strong><small>${sheet.foreman || "No foreman selected"}</small></article>
-      <article class="metric"><span>Production</span><strong>${pct}%</strong><small>${number(totals.completed)} of ${number(totals.planned)}</small></article>
-      <article class="metric"><span>Delays</span><strong>${totals.delayed}</strong><small>Reported production delays</small></article>
-      <article class="metric"><span>Safety</span><strong>${weeklySafety}</strong><small>Records this week</small></article>
-      <article class="metric"><span>Audits</span><strong>${weeklyAudits}</strong><small>Field checks this week</small></article>
+      <div class="dashboard-pillars">
+        <section class="dashboard-pillar pillar-safety">
+          <h3>${t("Safety & Compliance", "Seguridad y cumplimiento")}</h3>
+          <div class="pillar-metric"><span>Safety</span><strong>${weeklySafety}</strong><small>Records this week</small></div>
+          <div class="pillar-metric"><span>Audits</span><strong>${weeklyAudits}</strong><small>Field checks this week</small></div>
+        </section>
+        <section class="dashboard-pillar pillar-production">
+          <h3>${t("Production", "Produccion")}</h3>
+          <div class="pillar-metric"><span>Production</span><strong>${pct}%</strong><small>${number(totals.completed)} of ${number(totals.planned)}</small></div>
+          <div class="pillar-metric"><span>Delays</span><strong>${totals.delayed}</strong><small>Reported production delays</small></div>
+        </section>
+        <section class="dashboard-pillar pillar-labor">
+          <h3>${t("Labor & Timesheets", "Mano de obra y horas")}</h3>
+          <div class="pillar-metric"><span>Hours</span><strong>${number(totalHours(sheet))}</strong><small>Current week</small></div>
+          <div class="pillar-metric"><span>Timesheet status</span><strong>${sheet.status}</strong><small>${sheet.foreman || "No foreman selected"}</small></div>
+        </section>
       </div>
     <section class="panel report-panel">
       <div class="split">

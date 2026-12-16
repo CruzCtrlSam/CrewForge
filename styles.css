@@ -898,6 +898,62 @@ h3 {
   font-weight: 700;
 }
 
+.dashboard-pillars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.dashboard-pillar {
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-top: 4px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 18px;
+}
+
+.dashboard-pillar.pillar-safety { border-top-color: var(--red); }
+.dashboard-pillar.pillar-production { border-top-color: var(--gold); }
+.dashboard-pillar.pillar-labor { border-top-color: var(--blue-dark); }
+
+.dashboard-pillar > h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+
+.dashboard-pillar .pillar-metric {
+  padding: 10px 0;
+  border-top: 1px solid var(--soft);
+}
+
+.dashboard-pillar .pillar-metric:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.pillar-metric span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.pillar-metric strong {
+  display: block;
+  margin: 6px 0 2px;
+  font-size: 26px;
+}
+
+.pillar-metric small {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+@media (max-width: 1000px) {
+  .dashboard-pillars { grid-template-columns: 1fr; }
+}
+
 .tracker-summary-bar {
   position: sticky;
   top: 12px;
