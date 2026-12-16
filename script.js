@@ -3309,9 +3309,37 @@ function showToast(message) {
   toastTimer = setTimeout(() => $("toast").classList.remove("visible"), 2200);
 }
 
+let forceAreaPicker = false;
+
+function rememberedAreaKey() {
+  return "crewforge:lastArea:" + (state.companyCode || "") + ":" + (state.auth?.uid || state.auth?.email || "");
+}
+
+function rememberArea(areaId) {
+  try { localStorage.setItem(rememberedAreaKey(), areaId); } catch (error) { /* storage unavailable */ }
+}
+
+function rememberedArea() {
+  try {
+    const id = localStorage.getItem(rememberedAreaKey());
+    if (id && visibleAreaEntries().some(([areaId]) => areaId === id)) return id;
+  } catch (error) { /* storage unavailable */ }
+  return "";
+}
+
+function applyRememberedArea(areaId) {
+  state.selectedArea = areaId;
+  state.showIntro = false;
+  if (state.auth?.role === "Foreman") state.activeTab = "foundationProgress";
+  else if (state.auth?.role === "Quality" && ["rebarFab", "rebarInstall"].includes(areaId)) state.activeTab = "qualityControl";
+  else state.activeTab = isFieldEntryMode() ? "timesheet" : "dashboard";
+}
+
 function setArea(areaId) {
   if (state.auth?.role === "Foreman" && areaId !== state.auth.area) return showToast("This department is not assigned to this account");
   state.selectedArea = areaId;
+  forceAreaPicker = false;
+  if (state.auth && !isOwnerAccount() && areaId) rememberArea(areaId);
   state.showIntro = false;
   state.activeTab = state.auth?.role === "Foreman" ? "foundationProgress" : state.auth ? (isFieldEntryMode() ? "timesheet" : "dashboard") : "dashboard";
   if (state.auth?.role === "Quality" && ["rebarFab", "rebarInstall"].includes(areaId)) state.activeTab = "qualityControl";
@@ -3865,6 +3893,7 @@ function renderShell() {
     changeTab(button.dataset.tab);
   }));
   $("changeArea").addEventListener("click", () => {
+    forceAreaPicker = true;
     state.selectedArea = "";
     state.showIntro = false;
     renderWorkspaceNavigationChange();
@@ -14592,7 +14621,11 @@ function render() {
   else if (!state.auth) renderLogin();
   else if (isOwnerAccount() && state.activeTab === "ownerAdmin") renderOwnerConsole();
   else if (state.showIntro) renderIntro();
-  else if (!state.selectedArea) renderGate();
+  else if (!state.selectedArea) {
+    const remembered = (!forceAreaPicker && !isOwnerAccount()) ? rememberedArea() : "";
+    if (remembered) { applyRememberedArea(remembered); renderShell(); }
+    else renderGate();
+  }
   else renderShell();
 }
 
