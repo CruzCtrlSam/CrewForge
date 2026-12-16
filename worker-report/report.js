@@ -214,6 +214,10 @@ reportForm.addEventListener("submit", async (event) => {
   report.checklist = [...reportForm.querySelectorAll("[data-check]")].map((control) => ({
     item: control.dataset.check, answer: control.value
   }));
+  if (selectedKind === "near-miss" || selectedKind === "accident") {
+    report.description = [report.incidentType, report.involved, report.followUp]
+      .map((value) => (value || "").trim()).filter(Boolean).join(" \u2014 ");
+  }
   pendingId ||= crypto.randomUUID();
   button.disabled = true;
   statusLine.textContent = "Sending to Safety…";
