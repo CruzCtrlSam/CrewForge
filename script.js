@@ -2783,20 +2783,18 @@ function canManageSafetyCases() {
 const shopInspectionAreas = ["rebarFab", "solarPiles", "skids"];
 
 const workspaceNavGroups = [
-  ["Safety", "Seguridad", ["safetyCases", "workerSafetyInbox", "inspectionLog", "safety", "audits", "employeeIncidents", "drugTesting"]],
-  ["Training", "Capacitacion", ["training"]],
-  ["Projects", "Proyectos", ["foundationProgress", "jobs", "iraCompliance", "documents", "bundlePlanner"]],
-  ["Quality", "Calidad", ["qualityControl"]],
-  ["People", "Personas", ["setup", "timesheet"]]
+  ["Safety & Compliance", "Seguridad y cumplimiento", ["safetyCases", "workerSafetyInbox", "inspectionLog", "safety", "audits", "employeeIncidents", "drugTesting", "training", "iraCompliance"], "safety"],
+  ["Production", "Produccion", ["foundationProgress", "jobs", "documents", "bundlePlanner", "qualityControl", "production", "deliverables", "reimbursements"], "production"],
+  ["Labor & Timesheets", "Mano de obra y horas", ["timesheet", "setup", "employeeReports"], "labor"]
 ];
 
 function renderWorkspaceNavigation(tabs) {
-  return workspaceNavGroups.map(([en, es, ids]) => {
+  return workspaceNavGroups.map(([en, es, ids, pillar]) => {
     const options = tabs.filter(([id]) => ids.includes(id));
     if (!options.length) return "";
     const buttons = options.map(([id, label, labelEs]) => `<button class="nav-tab ${state.activeTab === id ? "active" : ""}" data-tab="${id}" type="button" ${state.activeTab === id ? 'aria-current="page"' : ""}>${label}<span class="es">${labelEs}</span></button>`).join("");
     if (options.length === 1 && options[0][1] === en) return buttons;
-    return `<details class="workspace-nav-group" ${options.some(([id]) => id === state.activeTab) ? "open" : ""}>
+    return `<details class="workspace-nav-group nav-pillar-${pillar || ""}" ${options.some(([id]) => id === state.activeTab) ? "open" : ""}>
       <summary>${en}<span class="es">${es}</span></summary>${buttons}
     </details>`;
   }).join("");

@@ -568,6 +568,15 @@ h3 {
   cursor: pointer;
 }
 
+.workspace-nav-group > summary {
+  border-left: 3px solid transparent;
+  padding-left: 9px;
+}
+
+.workspace-nav-group.nav-pillar-safety > summary { border-left-color: var(--red); }
+.workspace-nav-group.nav-pillar-production > summary { border-left-color: var(--gold); }
+.workspace-nav-group.nav-pillar-labor > summary { border-left-color: var(--blue-dark); }
+
 .workspace-nav-group .nav-tab {
   display: block;
   width: 100%;
