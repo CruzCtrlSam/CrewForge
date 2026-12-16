@@ -3339,7 +3339,7 @@ function setArea(areaId) {
   if (state.auth?.role === "Foreman" && areaId !== state.auth.area) return showToast("This department is not assigned to this account");
   state.selectedArea = areaId;
   forceAreaPicker = false;
-  if (state.auth && !isOwnerAccount() && areaId) rememberArea(areaId);
+  if (state.auth && areaId) rememberArea(areaId);
   state.showIntro = false;
   state.activeTab = state.auth?.role === "Foreman" ? "foundationProgress" : state.auth ? (isFieldEntryMode() ? "timesheet" : "dashboard") : "dashboard";
   if (state.auth?.role === "Quality" && ["rebarFab", "rebarInstall"].includes(areaId)) state.activeTab = "qualityControl";
@@ -3643,13 +3643,8 @@ async function loginWithPassword() {
   state.loginEmailDraft = email;
   state.selectedRole = account.role;
   state.showIntro = false;
-  if (account.isOwner) {
-    state.selectedArea = "";
-    state.activeTab = "ownerAdmin";
-  } else {
-    state.selectedArea = account.role === "Foreman" ? account.area : "";
-    state.activeTab = account.role === "Foreman" ? "foundationProgress" : account.role === "Quality" ? "qualityControl" : "training";
-  }
+  state.selectedArea = account.role === "Foreman" ? account.area : "";
+  state.activeTab = account.role === "Foreman" ? "foundationProgress" : account.role === "Quality" ? "qualityControl" : "training";
   try {
     persistLocalState();
   } catch (error) {
@@ -14622,7 +14617,7 @@ function render() {
   else if (isOwnerAccount() && state.activeTab === "ownerAdmin") renderOwnerConsole();
   else if (state.showIntro) renderIntro();
   else if (!state.selectedArea) {
-    const remembered = (!forceAreaPicker && !isOwnerAccount()) ? rememberedArea() : "";
+    const remembered = !forceAreaPicker ? rememberedArea() : "";
     if (remembered) { applyRememberedArea(remembered); renderShell(); }
     else renderGate();
   }

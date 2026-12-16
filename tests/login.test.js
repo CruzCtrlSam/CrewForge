@@ -97,6 +97,7 @@ test("the owner can enter Valor and select a department when browser storage is 
   const context = vm.createContext({
     state, isOwnerAccount: () => true, isFieldEntryMode: () => false, ensureAreaForeman() {},
     persistLocalState() { throw new Error("Storage quota"); }, pendingRemoteState: null,
+    rememberArea() {}, forceAreaPicker: false,
     console: { warn() {} }, syncHistory() {},
     render: () => screens.push([state.selectedArea, state.activeTab])
   });
