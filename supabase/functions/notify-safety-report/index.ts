@@ -24,6 +24,7 @@ const KIND_LABELS: Record<string, string> = {
   "field-audit": "Field Audit",
 };
 const PRIORITY_COLORS: Record<string, string> = { HIGH: "#b91c1c", MEDIUM: "#b45309", LOW: "#15803d" };
+const PRIORITY_EMOJI: Record<string, string> = { HIGH: "🔴", MEDIUM: "🟡", LOW: "🟢" };
 const esc = (v: unknown) =>
   String(v ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
 
@@ -57,7 +58,7 @@ Deno.serve(async (req) => {
     const priority = String(report.priority ?? "").toUpperCase();
     const pColor = PRIORITY_COLORS[priority] ?? "#475569";
     const kindLabel = KIND_LABELS[row.kind] ?? row.kind;
-    const subject = `[${priority || "—"}] ${kindLabel} · ${report.location ?? row.area}`;
+    const subject = `${PRIORITY_EMOJI[priority] ?? "⚪"} [${priority || "—"}] ${kindLabel} · ${report.location ?? row.area}`;
 
     const rows: [string, string][] = [
       ["Priority", priority || "—"],
