@@ -5512,3 +5512,11 @@ tr:last-child td {
 .safety-audit-item .form-grid {
   margin: 0.75rem 0;
 }
+
+.training-attestation {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-weight: 700;
+}
+.training-attestation input { margin-top: 3px; width: 20px; height: 20px; flex: none; }

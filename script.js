@@ -4946,6 +4946,7 @@ function renderTrainingRunner(course, publicMode) {
       </div>
       ${!publicMode && course.rubric?.length ? renderCompetencyStageSignoffs(course.rubric) : ""}
       ${evaluationChecklist.length ? renderTrainingEvaluationChecklist(evaluationChecklist) : ""}
+      ${publicMode ? `<label class="training-attestation section-gap"><input type="checkbox" id="trainingReviewed" /><span>${t("I have reviewed all the training content above.", "He revisado todo el contenido de la capacitacion.")}</span></label>` : ""}
       <div class="action-row section-gap">
         <button class="primary-action" id="submitTrainingResult" data-course-id="${course.id}" data-public-training="${publicMode ? "true" : "false"}" type="button">${t("Submit signed training", "Enviar capacitacion firmada")}</button>
       </div>
@@ -5660,6 +5661,9 @@ function writePrintDocument(title, body) {
 function showTrainingAccess(courseId) {
   const course = (state.trainingCourses || []).find((entry) => entry.id === courseId);
   if (!course) return;
+  if (button?.dataset.publicTraining === "true" && !$("trainingReviewed")?.checked) {
+    return showToast("Confirm you reviewed the training content first. / Confirme que reviso el contenido primero.");
+  }
   const link = trainingShareUrl(courseId);
   writePrintDocument(`Training access - ${course.title}`, `
     <h1>${escapeHtml(course.title)}</h1>
