@@ -173,7 +173,7 @@ test("certificate records Safety's competence decision without rewriting a histo
     trainingCompletionCertificateTopic: () => "forklift",
     writePrintDocument(_title, body) { certificate = body; }
   });
-  vm.runInContext(section("function renderTrainingCertificateLogos", "function renderTrainingResults"), context);
+  vm.runInContext(section("function renderTrainingCertificateLogos", "function renderTrainingResults") + section("function dateOnly", "function actorName"), context);
   context.printTrainingResultCertificate("test");
   assert.equal(certificate, "");
   result.accredited = true;
@@ -212,7 +212,7 @@ test("Safety can correct identifying details and reprint without changing the si
     writePrintDocument(_title, body) { certificate = body; }
   });
   vm.runInContext(section("function updateTrainingResultDetails", "function deleteTrainingResult") +
-    section("function renderTrainingCertificateLogos", "function accreditedTrainingBadges"), context);
+    section("function renderTrainingCertificateLogos", "function accreditedTrainingBadges") + section("function dateOnly", "function actorName"), context);
   assert.doesNotMatch(context.renderTrainingResults(), /data-edit-training-result/);
   assert.match(context.updateTrainingResultDetails("test", fields), /Only Safety/);
   allowed = true;
@@ -253,7 +253,7 @@ test("Valor certificates use both corner logos while other workspaces keep their
     trainingCompletionCertificateTopic: () => "",
     writePrintDocument(_title, body) { certificate = body; }
   });
-  vm.runInContext(section("function renderTrainingCertificateLogos", "function renderTrainingResults"), context);
+  vm.runInContext(section("function renderTrainingCertificateLogos", "function renderTrainingResults") + section("function dateOnly", "function actorName"), context);
   const assertCornerLogos = () => {
     assert.match(certificate, /certificate-corner-logos/);
     assert.match(certificate, /certificate-reliable-rebar\.png[\s\S]*certificate-valor-steel\.png/);

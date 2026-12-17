@@ -2499,6 +2499,12 @@ function timestamp() {
   });
 }
 
+function dateOnly(value) {
+  if (!value) return "";
+  const parsed = new Date(value);
+  return isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
 function actorName() {
   return state.auth?.name || state.currentForeman || state.selectedRole || "Unknown";
 }
@@ -5314,14 +5320,14 @@ function printTrainingResultCertificate(resultId) {
   if (!result?.accredited) return;
   const brand = currentCompanyPrintBrand();
   const fields = [
-    ["Completed / Completado", result.completedAt],
+    ["Completed / Completado", dateOnly(result.completedAt)],
     ["Instructor / Instructor", result.instructorName],
     ["Company / Compania", result.companyName],
     ["Equipment or topic / Equipo o tema", result.equipment],
     ["Location / Lugar", result.location],
     ["Training status / Estado de capacitacion", "Trained and competent / Capacitado y competente"],
     ["Accredited by / Acreditado por", result.accreditedBy],
-    ["Accreditation date / Fecha de acreditacion", result.accreditedAt]
+    ["Accreditation date / Fecha de acreditacion", dateOnly(result.accreditedAt)]
   ];
   writePrintDocument("Certificate of Training Completion", `
     <section class="box" style="border-color:#ad8127;padding:28px;break-inside:avoid">
@@ -5908,6 +5914,10 @@ function openTrainingResultEdit(resultId) {
   const completedDate = isNaN(completedParsed.getTime())
     ? ""
     : `${completedParsed.getFullYear()}-${String(completedParsed.getMonth() + 1).padStart(2, "0")}-${String(completedParsed.getDate()).padStart(2, "0")}`;
+  const accreditedParsed = new Date(result.accreditedAt);
+  const accreditedDate = isNaN(accreditedParsed.getTime())
+    ? ""
+    : `${accreditedParsed.getFullYear()}-${String(accreditedParsed.getMonth() + 1).padStart(2, "0")}-${String(accreditedParsed.getDate()).padStart(2, "0")}`;
   dialog.innerHTML = `
     <form id="trainingResultEditForm">
       <h3 id="trainingResultEditHeading">${t("Edit training details", "Editar detalles de capacitacion")}</h3>
@@ -5915,6 +5925,7 @@ function openTrainingResultEdit(resultId) {
       <label>${t("Instructor name", "Nombre del instructor")}<input name="instructorName" value="${escapeHtml(result.instructorName || "")}" /></label>
       <label>${t("Company name", "Nombre de la compania")}<input name="companyName" value="${escapeHtml(result.companyName || "")}" /></label>
       <label>${t("Date", "Fecha")}<input type="date" name="completedDate" value="${completedDate}" /></label>
+      <label>${t("Accreditation date", "Fecha de acreditacion")}<input type="date" name="accreditedDate" value="${accreditedDate}" /></label>
       <p id="trainingResultEditError" role="alert" hidden></p>
       <div class="action-row section-gap">
         <button class="primary-action" type="submit">${t("Save details", "Guardar detalles")}</button>
@@ -5951,6 +5962,14 @@ function updateTrainingResultDetails(resultId, fields) {
     const parsed = new Date(y, (m || 1) - 1, d || 1);
     if (!isNaN(parsed.getTime())) {
       details.completedAt = parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    }
+  }
+  const accreditedInput = String(fields.get("accreditedDate") || "").trim();
+  if (accreditedInput && result.accreditedAt) {
+    const [y, m, d] = accreditedInput.split("-").map(Number);
+    const parsed = new Date(y, (m || 1) - 1, d || 1);
+    if (!isNaN(parsed.getTime())) {
+      details.accreditedAt = parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
     }
   }
   const changes = Object.keys(details).filter((key) => details[key] !== (result[key] || ""));
