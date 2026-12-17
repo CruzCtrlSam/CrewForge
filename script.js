@@ -5904,12 +5904,17 @@ function openTrainingResultEdit(resultId) {
   const dialog = $("trainingResultEditDialog");
   const result = (state.trainingResults || []).find((entry) => entry.id === resultId);
   if (!dialog || !result) return;
+  const completedParsed = new Date(result.completedAt);
+  const completedDate = isNaN(completedParsed.getTime())
+    ? ""
+    : `${completedParsed.getFullYear()}-${String(completedParsed.getMonth() + 1).padStart(2, "0")}-${String(completedParsed.getDate()).padStart(2, "0")}`;
   dialog.innerHTML = `
     <form id="trainingResultEditForm">
       <h3 id="trainingResultEditHeading">${t("Edit training details", "Editar detalles de capacitacion")}</h3>
       <label>${t("Employee name", "Nombre del empleado")}<input name="employeeName" value="${escapeHtml(result.employeeName || "")}" required autofocus /></label>
       <label>${t("Instructor name", "Nombre del instructor")}<input name="instructorName" value="${escapeHtml(result.instructorName || "")}" /></label>
       <label>${t("Company name", "Nombre de la compania")}<input name="companyName" value="${escapeHtml(result.companyName || "")}" /></label>
+      <label>${t("Date", "Fecha")}<input type="date" name="completedDate" value="${completedDate}" /></label>
       <p id="trainingResultEditError" role="alert" hidden></p>
       <div class="action-row section-gap">
         <button class="primary-action" type="submit">${t("Save details", "Guardar detalles")}</button>
@@ -5940,6 +5945,14 @@ function updateTrainingResultDetails(resultId, fields) {
   const details = Object.fromEntries(["employeeName", "instructorName", "companyName"]
     .map((key) => [key, String(fields.get(key) || "").trim()]));
   if (!details.employeeName) return "Employee name is required. / Se requiere el nombre del empleado.";
+  const dateInput = String(fields.get("completedDate") || "").trim();
+  if (dateInput) {
+    const [y, m, d] = dateInput.split("-").map(Number);
+    const parsed = new Date(y, (m || 1) - 1, d || 1);
+    if (!isNaN(parsed.getTime())) {
+      details.completedAt = parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    }
+  }
   const changes = Object.keys(details).filter((key) => details[key] !== (result[key] || ""));
   if (!changes.length) return "";
   const corrected = { ...result, ...details };
