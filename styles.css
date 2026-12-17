@@ -5527,3 +5527,176 @@ body.pillar-hub-bg {
   background-position: center;
   background-repeat: no-repeat;
 }
+
+
+/* Safety training course editor: independent of the horizontal library cards. */
+#trainingCourseEditor {
+  width: min(980px, calc(100vw - 32px)) !important;
+  max-width: calc(100vw - 32px) !important;
+  max-height: calc(100dvh - 32px) !important;
+  padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#trainingCourseEditor > h3 {
+  position: sticky;
+  top: -20px;
+  z-index: 2;
+  margin: -20px -20px 16px;
+  padding: 18px 20px;
+  border-bottom: 1px solid #dce2e5;
+  background: var(--panel, #fff);
+}
+#trainingCourseEditForm > .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px 20px;
+  margin-bottom: 24px;
+}
+#trainingCourseEditor label {
+  gap: 5px;
+  align-content: start;
+  font-size: 13px;
+  line-height: 1.35;
+}
+#trainingCourseEditor input:not([type="checkbox"]),
+#trainingCourseEditor select,
+#trainingCourseEditor textarea {
+  min-width: 0;
+  width: 100%;
+  min-height: 42px;
+  font: 400 14px/1.5 Inter, system-ui, sans-serif;
+  border: 1px solid #b8c2ca;
+}
+#trainingCourseEditor textarea {
+  display: block;
+  min-height: 7em;
+  max-height: 26em;
+  padding: 10px 12px;
+  resize: vertical;
+  field-sizing: content;
+}
+#trainingCourseEditor input[type="checkbox"] {
+  width: 18px;
+  min-height: 18px;
+  flex: 0 0 18px;
+}
+#trainingCourseEditor section > h4 {
+  font-size: 16px;
+  margin: 24px 0 10px;
+}
+#trainingCourseEditor [data-course-edit-row] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 14px 16px 12px;
+  border: 1px solid #d6dde2;
+  background: #f8fafb;
+  border-radius: 10px;
+  min-width: 0;
+}
+#trainingCourseEditor [data-course-edit-row] > .form-grid {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+  align-items: start;
+}
+#trainingCourseEditor [data-course-edit-row="content"] > .form-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+#trainingCourseEditor [data-course-edit-row="rubric"] label:has(textarea) {
+  grid-column: 1 / -1;
+}
+#trainingCourseEditor [data-course-edit-row] > .action-row {
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid #e3e8ed;
+}
+#trainingCourseEditor [data-row-action] {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 5px 10px;
+  min-height: 34px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #fff;
+  border: 1px solid #c5cdd4;
+  color: #263448;
+}
+#trainingCourseEditor [data-row-action="remove"] {
+  color: #aa302d;
+  border-color: #edd1cf;
+}
+#trainingCourseEditor [data-row-action] .es {
+  font-size: 10px;
+  margin-top: 1px;
+}
+#trainingCourseEditor [data-course-edit-row]:first-child [data-row-action="up"],
+#trainingCourseEditor [data-course-edit-row]:last-child [data-row-action="down"] {
+  visibility: hidden;
+}
+#trainingCourseEditor [data-add-course-row] {
+  margin: 3px 0 6px;
+  min-height: 38px;
+  background: #fff;
+  border: 1px dashed #9baaba;
+  color: #263448;
+  font-size: 13px;
+}
+#trainingCourseEditForm > .action-row:last-child {
+  position: sticky;
+  bottom: -20px;
+  z-index: 2;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: 16px -20px -20px;
+  padding: 12px 20px;
+  background: var(--panel, #fff);
+  border-top: 1px solid #dce2e5;
+  box-shadow: 0 -4px 14px rgb(7 20 38 / 6%);
+}
+#trainingCourseEditForm > .action-row:last-child > button {
+  width: auto;
+}
+@media (max-width: 620px) {
+  #trainingCourseEditor {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: calc(100dvh - 16px) !important;
+    padding: 12px;
+  }
+  #trainingCourseEditor > h3 {
+    top: -12px;
+    margin: -12px -12px 12px;
+    padding: 12px;
+    font-size: 16px;
+  }
+  #trainingCourseEditForm > .form-grid,
+  #trainingCourseEditor [data-course-edit-row] > .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #trainingCourseEditor [data-course-edit-row] {
+    padding: 12px;
+  }
+  #trainingCourseEditor input:not([type="checkbox"]),
+  #trainingCourseEditor textarea,
+  #trainingCourseEditor select {
+    font-size: 16px;
+  }
+  #trainingCourseEditor [data-row-action] {
+    min-height: 40px;
+    padding: 5px 8px;
+  }
+  #trainingCourseEditForm > .action-row:last-child {
+    bottom: -12px;
+    margin: 14px -12px -12px;
+    padding: 10px 12px;
+  }
+}
