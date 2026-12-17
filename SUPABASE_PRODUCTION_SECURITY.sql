@@ -1,6 +1,9 @@
 begin;
-
 alter table public.app_state enable row level security;
+drop policy if exists "crewforge_demo_read" on public.app_state;
+drop policy if exists "crewforge_demo_insert" on public.app_state;
+drop policy if exists "crewforge_demo_update" on public.app_state;
+revoke all on table public.app_state from public;
 
 revoke all on table public.app_state from anon;
 revoke all on table public.app_state from authenticated;
