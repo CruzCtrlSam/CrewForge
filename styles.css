@@ -117,7 +117,7 @@
 
 body {
   margin: 0;
-  background: linear-gradient(180deg, #071426, #0b2036 55%, #071426);
+  background: linear-gradient(rgba(7, 20, 38, 0.78), rgba(11, 32, 54, 0.86)), url("./assets/foundation-bg.jpg") center / cover no-repeat #071426;
   color: var(--ink);
   font-family: Inter, Arial, sans-serif;
 }
