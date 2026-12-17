@@ -112,7 +112,7 @@ const employeeIncidentCategories = [
   ["Equipment misuse or damage", "Uso indebido o dano de equipo"],
   ["Lockout/tagout violation", "Incumplimiento de bloqueo/etiquetado"],
   ["PPE violation", "Incumplimiento de EPP"],
-  ["Near miss", "Cuasi incidente"],
+  ["Near miss", "Casi accidente"],
   ["Property damage", "Dano a propiedad"],
   ["Other", "Otro"]
 ];
@@ -9212,7 +9212,7 @@ function canManageSafetyForms() {
 
 const safetyCaseTypes = [
   ["Accident Report", "Injury or illness", "Lesion o enfermedad"],
-  ["Near Miss", "Near miss", "Cuasi incidente"],
+  ["Near Miss", "Near miss", "Casi accidente"],
   ["Property / Vehicle Damage", "Property or vehicle damage", "Dano material o vehicular"]
 ];
 const safetyCaseStatuses = ["Open", "Investigating", "Closed"];
@@ -9282,7 +9282,7 @@ function renderValorSafetyDashboard(today) {
         [en, cases.filter((record) => record.type === type).length]))}
     </div>
     <section class="section-gap" id="valorQrDashboard" data-year="${year}">
-      <h3>${t("Approved QR near misses", "Cuasi incidentes QR aprobados")}</h3>
+      <h3>${t("Approved QR near misses", "Casi accidentes QR aprobados")}</h3>
       <div id="valorQrDashboardResults" role="status"></div>
     </section>
   </div>`;

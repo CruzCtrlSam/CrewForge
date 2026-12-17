@@ -7,7 +7,7 @@ const statusLine = document.querySelector("#worker-status");
 const companiesEndpoint = "https://ehexrdmtqoxjywahqjmh.supabase.co/rest/v1/rpc/";
 const publishableKey = "sb_publishable_6Nal5T6ZOVJpI-yzzvGOxw_Ypre8otF";
 const steps = {
-  "near-miss": ["Near Miss", "Cuasi incidente"], accident: ["Report an Incident", "Reportar un incidente"],
+  "near-miss": ["Near Miss", "Casi accidente"], accident: ["Report an Incident", "Reportar un incidente"],
   "shop-inspection": ["Shop Inspection", "Inspección de taller"],
   "machine-inspection": ["Machine / Equipment Inspection", "Inspección de maquinaria / equipo"],
   "field-audit": ["Installation Field Audit", "Auditoría de campo de instalación"]
