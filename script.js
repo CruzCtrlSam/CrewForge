@@ -4721,7 +4721,8 @@ function trainingTabs(manageResources, reviewResults) {
     ...(manageResources ? [{ id: "builder", label: "Create training", labelEs: "Crear capacitacion" }] : []),
     ...(reviewResults ? [{ id: "prior", label: "Prior Training", labelEs: "Capacitacion previa" }] : []),
     ...(manageResources ? [{ id: "certificateText", label: "Certificate Text", labelEs: "Texto del certificado" }] : []),
-    ...(reviewResults ? [{ id: "results", label: "Results", labelEs: "Resultados" }] : [])
+    ...(reviewResults ? [{ id: "results", label: "Results", labelEs: "Resultados" }] : []),
+    ...(reviewResults ? [{ id: "submissions", label: "Worker Submissions", labelEs: "Envios de trabajadores" }] : [])
   ];
 }
 
@@ -4787,6 +4788,7 @@ function renderTraining() {
         ${selectedCourse ? `<section id="openTrainingCourse" class="section-gap" tabindex="-1" aria-label="${escapeHtml(selectedCourse.title)}">${renderTrainingRunner(selectedCourse, false)}</section>` : ""}
       </div>` : ""}
       ${activeTrainingTab === "results" && reviewResults ? renderTrainingResults() : ""}
+      ${activeTrainingTab === "submissions" && reviewResults ? renderTrainingSubmissions() : ""}
       ${activeTrainingTab === "prior" && reviewResults ? renderPriorTraining() : ""}
       ${activeTrainingTab === "certificateText" && manageResources ? renderTrainingCertificateTextSettings() : ""}
     </section>
@@ -5903,6 +5905,7 @@ function bindTrainingEvents(publicMode = false) {
   document.querySelectorAll("[data-accredit-training]").forEach((button) => {
     button.addEventListener("click", () => accreditTrainingResult(button.dataset.accreditTraining));
   });
+  bindTrainingSubmissions();
   bindTrainingSignature();
   if (publicMode) return;
 }
@@ -6060,6 +6063,97 @@ function deleteTrainingResult(resultId) {
   }
   render();
   showToast("Training result deleted / Resultado eliminado");
+}
+
+let trainingSubmissionsCache = [];
+
+function renderTrainingSubmissions() {
+  if (!canReviewTrainingResults()) return "";
+  return `<section class="panel">
+    <div class="split">
+      <h2>${t("Worker training submissions", "Envios de capacitacion")}</h2>
+      <button class="secondary-action" id="refreshTrainingSubmissions" type="button">${t("Refresh", "Actualizar")}</button>
+    </div>
+    <p class="sub">${t("Signed completions sent through training links. Accredit to issue the certificate.", "Capacitaciones firmadas enviadas por los enlaces. Acredite para emitir el certificado.")}</p>
+    <div id="trainingSubmissionsResults" class="section-gap" aria-live="polite">${t("Loading\u2026", "Cargando\u2026")}</div>
+  </section>`;
+}
+
+function trainingSubmissionCard(sub) {
+  const s = sub.submission || {};
+  return `<article class="document-card section-gap">
+    <div>
+      <h3>${escapeHtml(s.employeeName || "")}</h3>
+      <p class="sub">${escapeHtml(s.courseTitle || "")} &middot; ${escapeHtml(s.companyName || "")} &middot; ${escapeHtml(dateOnly(s.completedAt) || "")}</p>
+      ${s.instructorName ? `<p class="sub">${t("Trainer", "Instructor")}: ${escapeHtml(s.instructorName)}</p>` : ""}
+      ${s.signature ? `<img src="${escapeHtml(s.signature)}" alt="signature" style="max-height:60px;border:1px solid var(--line);border-radius:6px;background:#fff" />` : ""}
+    </div>
+    <div class="document-actions">
+      ${canAccreditTraining() ? `<button class="primary-action table-action" data-accredit-submission="${escapeHtml(sub.id)}" type="button">${t("Accredit", "Acreditar")}</button>` : ""}
+      <button class="secondary-action table-action" data-dismiss-submission="${escapeHtml(sub.id)}" type="button">${t("Dismiss", "Descartar")}</button>
+    </div>
+  </article>`;
+}
+
+function bindTrainingSubmissions() {
+  const output = $("trainingSubmissionsResults");
+  if (!output || !canReviewTrainingResults()) return;
+  const company = String(state.companyCode || "").toUpperCase();
+  const reload = async () => {
+    if (!cloud) { output.textContent = t("Connect to review submissions.", "Conectese para revisar los envios."); return; }
+    output.textContent = t("Loading\u2026", "Cargando\u2026");
+    const { data, error } = await cloud.from("training_submissions").select("*").eq("company_code", company).is("reviewed_at", null).order("received_at", { ascending: false });
+    if (error) { output.textContent = t("Could not load submissions.", "No se pudieron cargar los envios."); return; }
+    trainingSubmissionsCache = data || [];
+    output.innerHTML = trainingSubmissionsCache.length
+      ? trainingSubmissionsCache.map(trainingSubmissionCard).join("")
+      : `<p class="empty-state">${t("No pending submissions.", "No hay envios pendientes.")}</p>`;
+  };
+  $("refreshTrainingSubmissions")?.addEventListener("click", reload);
+  output.addEventListener("click", (event) => {
+    const acc = event.target.closest("[data-accredit-submission]");
+    const dis = event.target.closest("[data-dismiss-submission]");
+    if (acc) return acceptTrainingSubmission(acc.dataset.accreditSubmission);
+    if (dis) return dismissTrainingSubmission(dis.dataset.dismissSubmission);
+  });
+  reload();
+}
+
+async function acceptTrainingSubmission(id) {
+  if (!canAccreditTraining()) return showToast("Only Safety can accredit training");
+  const sub = (trainingSubmissionsCache || []).find((entry) => entry.id === id);
+  if (!sub) return;
+  if (!confirm("Confirm that you have verified this employee is trained and competent for this topic or equipment. / Confirme que verifico la capacitacion y competencia del empleado.")) return;
+  const payload = sub.submission || {};
+  const result = {
+    ...payload,
+    id: `training-result-${Date.now()}`,
+    accredited: true,
+    accreditedBy: actorName(),
+    accreditedAt: timestamp(),
+    sourceSubmissionId: sub.id
+  };
+  state.trainingResults = [result, ...(state.trainingResults || [])];
+  logActivity("Training accredited from worker submission", { course: payload.courseTitle, employee: payload.employeeName });
+  saveState();
+  try {
+    await cloud.from("training_submissions").update({ reviewed_at: new Date().toISOString(), reviewed_by: state.auth?.uid }).eq("id", sub.id);
+  } catch (error) {
+    console.warn("Could not mark submission reviewed.", error);
+  }
+  render();
+  showToast(`${payload.employeeName || "Training"} accredited`);
+}
+
+async function dismissTrainingSubmission(id) {
+  if (!canReviewTrainingResults()) return;
+  if (!confirm("Dismiss this submission? / \u00bfDescartar este envio?")) return;
+  try {
+    await cloud.from("training_submissions").update({ reviewed_at: new Date().toISOString(), reviewed_by: state.auth?.uid }).eq("id", id);
+  } catch (error) {
+    console.warn("Could not dismiss submission.", error);
+  }
+  render();
 }
 
 function accreditTrainingResult(resultId) {
