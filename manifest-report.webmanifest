@@ -1,0 +1,13 @@
+{
+  "name": "CrewForge Reporting",
+  "short_name": "Reporting",
+  "description": "Report a near miss, incident, or inspection.",
+  "start_url": "/worker-report/?company=VALOR",
+  "scope": "/worker-report/",
+  "display": "standalone",
+  "background_color": "#0c1b2e",
+  "theme_color": "#0c1b2e",
+  "icons": [
+    { "src": "/assets/crewforge-app-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

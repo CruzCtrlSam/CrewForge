@@ -245,3 +245,39 @@ if (startingCompany) {
   companyForm.elements.company.value = startingCompany.slice(0, 120);
   companyForm.requestSubmit();
 }
+
+
+// Add-to-Home-Screen: real install prompt on Android, Share-sheet steps on iPhone.
+(function () {
+  const installBtn = document.getElementById("worker-install");
+  const help = document.getElementById("worker-install-help");
+  if (!installBtn) return;
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("../service-worker.js").catch(() => {});
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+  let deferred = null;
+  if (!standalone) {
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      deferred = event;
+      installBtn.hidden = false;
+    });
+    if (isIos) installBtn.hidden = false;
+  }
+  installBtn.addEventListener("click", async () => {
+    if (deferred) {
+      deferred.prompt();
+      await deferred.userChoice.catch(() => {});
+      deferred = null;
+      installBtn.hidden = true;
+      return;
+    }
+    if (help) {
+      help.hidden = false;
+      help.textContent = isIos
+        ? "Tap the Share button, then \u201cAdd to Home Screen.\u201d / Toque Compartir y luego \u201cAgregar a inicio.\u201d"
+        : "Open your browser menu and choose \u201cAdd to Home Screen\u201d or \u201cInstall.\u201d / Abra el men\u00fa del navegador y elija \u201cAgregar a inicio.\u201d";
+    }
+  });
+  window.addEventListener("appinstalled", () => { installBtn.hidden = true; if (help) help.hidden = true; });
+})();

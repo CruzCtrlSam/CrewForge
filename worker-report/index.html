@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1b2e">
   <title>Worker reporting | CrewForge</title>
   <link rel="icon" href="../assets/crewforge-favicon.png">
+  <link rel="apple-touch-icon" href="../assets/crewforge-app-icon.png">
+  <link rel="manifest" href="../manifest-report.webmanifest">
   <link rel="stylesheet" href="../styles.css?v=200">
   <link rel="stylesheet" href="./report.css?v=214">
 </head>
@@ -12,6 +15,8 @@
   <main class="worker-report">
     <a href="../">CrewForge sign-in</a>
     <h1>Worker reporting <span class="es">Reportes de trabajadores</span></h1>
+    <button class="text-button" id="worker-install" type="button" hidden>Add to Home Screen <span class="es">Agregar a la pantalla de inicio</span></button>
+    <p class="sub" id="worker-install-help" hidden></p>
     <form id="worker-company">
       <label>Company name or code <span class="es">Nombre o código de la compañía</span>
         <input name="company" autocomplete="organization" maxlength="120" required>
@@ -32,6 +37,6 @@
   </main>
   <script src="../shop-inspections.js?v=214"></script>
   <script src="../field-audit-templates.js?v=205"></script>
-  <script src="./report.js?v=231"></script>
+  <script src="./report.js?v=242"></script>
 </body>
 </html>
