@@ -5161,7 +5161,7 @@ function trainingAttachmentRow(courseId, file, publicMode = false) {
     <div class="attachment-row">
       <span><strong>${escapeHtml(file.name)}</strong> · ${fileSize(file.size)}</span>
       <span class="attachment-actions">
-        <button class="secondary-action table-action" data-training-file="${courseId}" data-file-id="${file.id}" type="button">Open<span class="es">Abrir</span></button>
+        <button class="secondary-action table-action" data-training-file="${escapeHtml(courseId)}" data-file-id="${escapeHtml(file.id)}" type="button">Open<span class="es">Abrir</span></button>
         ${!publicMode && canManageTrainingResources() ? `<button class="danger-action table-action" data-delete-training-file="${courseId}" data-file-id="${file.id}" type="button">Delete<span class="es">Borrar</span></button>` : ""}
       </span>
     </div>
@@ -6212,7 +6212,7 @@ function bindTrainingEvents(publicMode = false) {
     button.addEventListener("click", () => deleteTrainingCourse(button.dataset.deleteTraining));
   });
   document.querySelectorAll("[data-training-file]").forEach((button) => {
-    button.addEventListener("click", () => openTrainingAttachment(button.dataset.trainingFile, button.dataset.fileId));
+    button.addEventListener("click", () => openTrainingAttachment(button.dataset.trainingFile, button.dataset.fileId, publicMode));
   });
   document.querySelectorAll("[data-delete-training-file]").forEach((button) => {
     button.addEventListener("click", () => deleteTrainingFile(button.dataset.deleteTrainingFile, button.dataset.fileId));
@@ -6225,10 +6225,19 @@ function bindTrainingEvents(publicMode = false) {
   if (publicMode) return;
 }
 
-async function openTrainingAttachment(courseId, fileId) {
-  const course = state.trainingCourses?.find((entry) => entry.id === courseId);
+async function openTrainingAttachment(courseId, fileId, publicMode = false) {
+  const course = publicMode ? getPublicTrainingCourse() : state.trainingCourses?.find((entry) => entry.id === courseId);
+  if (course?.id !== courseId) return;
   const file = course?.files?.find((entry) => entry.id === fileId);
-  if (!file?.storagePath) return openRecordFile("trainingCourses", courseId, fileId);
+  const unavailable = "Training file unavailable. Ask Safety to check the attachment. / Archivo no disponible. Consulte con Seguridad.";
+  if (!file?.storagePath) {
+    if (!/^data:[^,;]*;base64,/i.test(file?.dataUrl || "")) return showToast(unavailable);
+    const link = document.createElement("a");
+    link.href = file.dataUrl;
+    link.download = file.name || "training-resource";
+    link.click();
+    return;
+  }
   if (!cloud || !navigator.onLine) return showToast("Connect to open this training file. / Conectese para abrir el archivo.");
   const popup = window.open("", "_blank");
   if (!popup) return showToast("Allow popups to open this training file.");
@@ -6240,7 +6249,7 @@ async function openTrainingAttachment(courseId, fileId) {
     popup.location.replace(data.signedUrl);
   } catch {
     popup.close();
-    showToast("Training file unavailable. Sign in to your company and retry. / Archivo no disponible. Inicie sesion e intente de nuevo.");
+    showToast(unavailable);
   }
 }
 
@@ -6623,8 +6632,12 @@ function publicTrainingBody(course) {
   return `<div class="notice">Training course not found. Ask Safety/Admin for a fresh link.<span class="es">No se encontro la capacitacion.</span></div>`;
 }
 
+function getPublicTrainingCourse() {
+  return state.trainingCourses?.find((entry) => entry.id === publicTrainingId) || publicTrainingCourse;
+}
+
 function renderPublicTraining() {
-  const course = (state.trainingCourses || []).find((entry) => entry.id === publicTrainingId) || publicTrainingCourse;
+  const course = getPublicTrainingCourse();
   $("app").innerHTML = `
     <main class="login-screen public-training-screen">
       <section class="login-card public-training-card">
