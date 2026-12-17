@@ -9462,9 +9462,7 @@ function renderValorNearMissReview() {
     <div class="split">
       <div><h3>${t("Worker reporting link", "Enlace para trabajadores")}</h3>
         <a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>
-        <p><a href="${asset("./assets/valor-near-miss-qr.png")}" download>${t("Download QR code", "Descargar codigo QR")}</a></p>
       </div>
-      <img src="${asset("./assets/valor-near-miss-qr.png")}" width="132" height="132" alt="QR: ${url}">
     </div>
     <label>${t("Submission month", "Mes de envio")}<input id="valorNearMissMonth" type="month" value="${escapeHtml(valorNearMissMonth || localDateInputValue().slice(0, 7))}"></label>
     <p id="valorNearMissStatus" role="status"></p>
