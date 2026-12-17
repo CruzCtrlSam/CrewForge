@@ -86,6 +86,7 @@ companyForm.addEventListener("submit", async (event) => {
     companyForm.hidden = true;
     document.querySelector("#worker-company-name").textContent = company.name;
     menu.hidden = false;
+    if (company.code === "VALOR") document.body.classList.add("worker-report-bg");
     statusLine.textContent = "";
   } catch {
     statusLine.textContent = "Could not check the company. Try again when connected. / Intente de nuevo cuando tenga conexión.";
@@ -98,6 +99,7 @@ document.querySelector("#worker-change-company").addEventListener("click", () =>
   if (!canSwitchReport()) return;
   company = null;
   menu.hidden = true;
+  document.body.classList.remove("worker-report-bg");
   companyForm.hidden = false;
   reportForm.hidden = true;
   reportForm.innerHTML = "";

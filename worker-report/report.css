@@ -35,3 +35,11 @@
 @media (max-width: 600px) {
   .worker-report { margin: .6rem; padding: .85rem; }
 }
+
+body.worker-report-bg {
+  background-image: linear-gradient(rgba(7, 20, 38, 0.72), rgba(7, 20, 38, 0.9)), url("../assets/worker-report-bg.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  min-height: 100dvh;
+}
