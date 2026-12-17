@@ -21,8 +21,8 @@ function workerInspectionTitle(entry) {
 
 function renderWorkerSafetyInbox() {
   return `<section class="panel">
-    <h2>${t("Worker Safety Inbox", "Reportes de trabajadores")}</h2>
-    <p>${state.auth?.role === "Foreman" ? "Access only reports from your assigned department." : "Review worker submissions from all departments."}</p>
+    <h2>${t("Worker Safety Inbox", "Reportes de trabajadores")} \u2014 ${escapeHtml(areas[state.selectedArea]?.label || state.selectedArea || "")}</h2>
+    <p>${t("Showing worker submissions for the selected department. Change the department filter to see another.", "Mostrando reportes del departamento seleccionado. Cambie el filtro de departamento para ver otro.")}</p>
     <button class="secondary-action" type="button" id="refreshWorkerInbox">Refresh / Actualizar</button>
     <div id="workerSafetyInboxResults" class="section-gap" aria-live="polite">Loading worker submissions…</div>
   </section>`;
@@ -194,7 +194,7 @@ function bindWorkerSafetyInbox() {
     let query = cloud.from("worker_safety_inbox").select("*")
       .eq("company_code", company.toUpperCase()).order("received_at", { ascending: false });
     const offset = append ? entries.length : 0;
-    if (!log && state.auth?.role === "Foreman") query = query.eq("area", department);
+    if (!log) query = query.eq("area", department);
     if (log) query = query.eq("area", department).in("kind", ["shop-inspection", "field-audit"])
       .order("id", { ascending: false }).range(offset, offset + 49);
     else query = query.limit(100);
