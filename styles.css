@@ -1949,6 +1949,7 @@ textarea {
 }
 
 .training-badge {
+  overflow-wrap: anywhere;
   display: inline-flex;
   flex-direction: column;
   gap: 2px;
@@ -1964,6 +1965,9 @@ textarea {
 .training-badge small {
   color: var(--muted);
   font-size: 0.72rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .training-badge.visual-badge {

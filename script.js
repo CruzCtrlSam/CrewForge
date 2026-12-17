@@ -760,7 +760,7 @@ const rebarFabForemen = ["Daniel Medrano", "Hipolito Pereda"];
 const solarPilesForemen = ["Daniel Medrano", "Hipolito Pereda"];
 const appName = "CrewForge";
 const appTagline = "Crew time and job progress, forged into one.";
-const assetVersion = "66";
+const assetVersion = "67";
 const asset = (path) => `${path}?v=${assetVersion}`;
 const companyPrintBranding = {
   VALOR: { name: "Valor Steel", logo: "./assets/valor-steel-logo.png" }
