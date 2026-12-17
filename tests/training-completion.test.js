@@ -129,6 +129,7 @@ test("the signature dialog keeps only a signature confirmed with Done", () => {
 test("signed completion uses the selected company's address without a quiz score", () => {
   const fields = {
     submitTrainingResult: { dataset: { courseId: "test", publicTraining: "true" } },
+    trainingReviewed: { checked: true },
     trainingEmployeeName: { value: "__manual__" },
     trainingEmployeeNameManual: { value: " Worker " },
     trainingInstructorName: { value: "Trainer" },
@@ -139,25 +140,30 @@ test("signed completion uses the selected company's address without a quiz score
   const state = { trainingCourses: [{ id: "test", title: "Orientation" }] };
   let signed = false;
   let feedback;
+  let inserted;
   const context = vm.createContext({
     state, $: (id) => fields[id],
     document: { querySelectorAll: () => [] }, collectTrainingEvaluationResponses: () => [],
     publicTrainingId: "test", timestamp: () => "2026-12-08",
+    publicTrainingCourse: null, publicTrainingCompanyCode: "VALOR", publicTrainingSubmitted: false,
+    crypto: { randomUUID: () => "sub-1" },
+    cloud: { from: () => ({ insert: (row) => { inserted = row; return Promise.resolve({ error: null }); } }) },
     logActivity() {}, saveState() {}, renderPublicTraining() {}, showToast(message) { feedback = message; }
   });
   vm.runInContext(section("const trainingCompanyAddresses", "function renderTrainingRunner") +
     section("function submitTrainingResult", "function bindTrainingEvents"), context);
   context.submitTrainingResult();
-  assert.equal(state.trainingResults, undefined);
+  assert.equal(inserted, undefined);
   signed = true;
   context.submitTrainingResult();
-  const result = state.trainingResults[0];
+  const result = inserted.submission;
   assert.equal(result.employeeName, "Worker");
   assert.equal(result.location, "500 Randall St, Rhome, TX 76078");
   assert.equal(result.completionOnly, true);
   assert.equal(result.score, null);
   assert.equal(result.passed, false);
-  assert.match(feedback, /100% trained/);
+  assert.equal(inserted.company_code, "VALOR");
+  assert.equal(inserted.training_id, "test");
   assert.equal(vm.runInContext('trainingCompanyAddresses.get("Valor Steel")', context), "224 Capital Ln, Rhome, TX 76078");
   assert.equal(vm.runInContext('trainingCompanyAddresses.get("Reliable Rebar")', context), "224 Capital Ln, Rhome, TX 76078");
 });

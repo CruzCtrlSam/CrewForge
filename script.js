@@ -5597,6 +5597,7 @@ async function saveTrainingCourse() {
     if (error?.name !== "QuotaExceededError") throw error;
     return showToast("Training not saved: this device's offline storage is full. Your form is still open. / No se guardo: el almacenamiento local esta lleno. El formulario sigue abierto.");
   }
+  publishTrainingShare(course, companyCode);
   render();
   showToast("Training saved");
 }
@@ -5608,7 +5609,28 @@ function selectTrainingCourse(courseId) {
   if (state.selectedTrainingCourse) $("openTrainingCourse")?.focus();
 }
 
+function trainingShareRecord(course) {
+  const { questions, ...rest } = course || {};
+  return rest;
+}
+
+async function publishTrainingShare(course, companyCode) {
+  if (!cloud || !course?.id) return;
+  try {
+    await cloud.from("training_shares").upsert({
+      id: course.id,
+      company_code: String(companyCode || state.companyCode || "").toUpperCase(),
+      course: trainingShareRecord(course),
+      updated_at: new Date().toISOString()
+    });
+  } catch (error) {
+    console.warn("Could not publish training share.", error);
+  }
+}
+
 async function copyTrainingLink(courseId) {
+  const course = (state.trainingCourses || []).find((entry) => entry.id === courseId);
+  if (course) await publishTrainingShare(course, state.companyCode);
   const link = trainingShareUrl(courseId);
   try {
     await navigator.clipboard.writeText(link);
@@ -5714,7 +5736,7 @@ async function deleteTrainingCourse(courseId) {
 function submitTrainingResult() {
   const button = $("submitTrainingResult");
   const courseId = button?.dataset.courseId || publicTrainingId;
-  const course = (state.trainingCourses || []).find((entry) => entry.id === courseId);
+  const course = (state.trainingCourses || []).find((entry) => entry.id === courseId) || publicTrainingCourse;
   if (!course) return;
   const employeeName = trainingSelectedName("trainingEmployeeName");
   const instructorName = trainingSelectedName("trainingInstructorName");
@@ -5755,6 +5777,25 @@ function submitTrainingResult() {
     completedAt: timestamp(),
     createdBy: button?.dataset.publicTraining === "true" ? employeeName : actorName()
   };
+  if (button?.dataset.publicTraining === "true") {
+    const companyCode = String(publicTrainingCompanyCode || state.companyCode || "").toUpperCase();
+    const failed = () => {
+      button.disabled = false;
+      showToast("Could not send your completion. Check your connection and retry. / No se pudo enviar. Revise su conexion e intente de nuevo.");
+    };
+    button.disabled = true;
+    cloud.from("training_submissions").insert({
+      id: crypto.randomUUID(),
+      company_code: companyCode,
+      training_id: course.id,
+      submission: result
+    }).then(({ error }) => {
+      if (error) return failed();
+      publicTrainingSubmitted = true;
+      renderPublicTraining();
+    }).catch(failed);
+    return;
+  }
   state.trainingResults = [result, ...(state.trainingResults || [])];
   logActivity("Signed training completed", { course: course.title, employee: employeeName });
   saveState();
@@ -6140,8 +6181,41 @@ function bindSignaturePad(canvasId, clearButtonId, maxScale = Infinity) {
   });
 }
 
+let publicTrainingCourse = null;
+let publicTrainingCompanyCode = "";
+let publicTrainingLoading = false;
+let publicTrainingTried = false;
+let publicTrainingSubmitted = false;
+
+async function loadPublicTrainingShare() {
+  if (!cloud || publicTrainingLoading || publicTrainingTried || !publicTrainingId) return;
+  publicTrainingLoading = true;
+  publicTrainingTried = true;
+  renderPublicTraining();
+  try {
+    const { data } = await cloud.from("training_shares").select("course, company_code").eq("id", publicTrainingId).maybeSingle();
+    if (data?.course) {
+      publicTrainingCourse = data.course;
+      publicTrainingCompanyCode = data.company_code || "";
+    }
+  } catch (error) {
+    console.warn("Could not load the shared training.", error);
+  }
+  publicTrainingLoading = false;
+  renderPublicTraining();
+}
+
+function publicTrainingBody(course) {
+  if (publicTrainingSubmitted) {
+    return `<div class="notice">${t("Thank you. Your signed completion was sent to Safety.", "Gracias. Su registro firmado fue enviado a Seguridad.")}</div>`;
+  }
+  if (course) return renderTrainingRunner(course, true);
+  if (publicTrainingLoading) return `<p class="sub">${t("Loading training\u2026", "Cargando capacitacion\u2026")}</p>`;
+  return `<div class="notice">Training course not found. Ask Safety/Admin for a fresh link.<span class="es">No se encontro la capacitacion.</span></div>`;
+}
+
 function renderPublicTraining() {
-  const course = (state.trainingCourses || []).find((entry) => entry.id === publicTrainingId);
+  const course = (state.trainingCourses || []).find((entry) => entry.id === publicTrainingId) || publicTrainingCourse;
   $("app").innerHTML = `
     <main class="login-screen public-training-screen">
       <section class="login-card public-training-card">
@@ -6151,11 +6225,12 @@ function renderPublicTraining() {
           <img class="login-wordmark" src="${asset("./assets/crewforge-logo-lockup.png")}" alt="CrewForge" />
         </div>
         <div class="eyebrow">Public Training<span class="es">Capacitacion publica</span></div>
-        ${course ? renderTrainingRunner(course, true) : `<div class="notice">Training course not found. Ask Safety/Admin for a fresh link.<span class="es">No se encontro la capacitacion.</span></div>`}
+        ${publicTrainingBody(course)}
       </section>
     </main>
   `;
-  bindTrainingEvents(true);
+  if (course && !publicTrainingSubmitted) bindTrainingEvents(true);
+  if (!course && !publicTrainingLoading && !publicTrainingTried && !publicTrainingSubmitted) loadPublicTrainingShare();
 }
 
 function trailerTotals() {
