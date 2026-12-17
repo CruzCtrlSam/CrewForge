@@ -9310,6 +9310,43 @@ async function loadValorQrDashboard() {
     `<li><span>${escapeHtml(areas[shop].label)}</span><meter min="0" max="${Math.max(1, ...counts)}" value="${counts[index]}" aria-label="${escapeHtml(areas[shop].label)}"></meter><strong>${counts[index]}</strong></li>`).join("")}</ul>`;
 }
 
+function createIncidentFromWorkerReport(entry) {
+  if (!canManageSafetyCases()) return;
+  const report = entry.report || {};
+  const type = entry.kind === "accident" ? "Accident Report" : "Near Miss";
+  const notes = [
+    report.incidentType ? `Type of incident: ${report.incidentType}` : "",
+    report.priority ? `Priority: ${report.priority}` : "",
+    report.involved ? `Person involved: ${report.involved}` : "",
+    report.impact ? `Injury or impact: ${report.impact}` : "",
+    report.followUp ? `Findings / notes: ${report.followUp}` : "",
+    report.reporter ? `Reported by: ${report.reporter}` : "",
+    report.foreman ? `Foreman: ${report.foreman}` : "",
+    `Source: Worker Safety Inbox report ${entry.id}`
+  ].filter(Boolean).join("\n");
+  const record = {
+    id: `safety-${crypto.randomUUID()}`,
+    type,
+    date: report.date || localDateInputValue(),
+    location: report.location || areas[entry.area]?.label || entry.area,
+    notes,
+    files: [],
+    area: entry.area,
+    createdAt: timestamp(),
+    createdBy: actorName(),
+    status: "Saved",
+    sourceWorkerReportId: entry.id
+  };
+  state.safetyForms.unshift(record);
+  state.selectedArea = entry.area;
+  selectedSafetyCaseId = record.id;
+  safetyCasePage = "cases";
+  state.activeTab = "safetyCases";
+  saveState();
+  render();
+  showToast(t("Incident created from this report. Start the investigation here.", "Incidente creado desde este reporte. Inicie la investigacion aqui."));
+}
+
 function renderSafetyCases() {
   if (!canManageSafetyCases()) return "";
   const cases = safetyCasesForArea();

@@ -43,6 +43,7 @@ function workerSafetyReportCard(entry) {
     <div class="action-row">
       <button class="secondary-action" type="button" data-worker-report-csv="${escapeHtml(entry.id)}">${t("Download CSV", "Descargar CSV")}</button>
       <button class="secondary-action" type="button" data-worker-report-pdf="${escapeHtml(entry.id)}">${t("Save as PDF", "Guardar como PDF")}</button>
+      ${isWorkerInspection(entry) ? "" : `<button class="primary-action" type="button" data-create-incident="${escapeHtml(entry.id)}">${t("Create incident", "Crear incidente")}</button>`}
       ${entry.reviewed_at ? "" : `<button class="secondary-action" type="button" data-review-worker-report="${escapeHtml(entry.id)}">${t("Mark reviewed", "Marcar revisada")}</button>`}
       <button class="danger-action" type="button" data-delete-worker-report="${escapeHtml(entry.id)}">${t("Delete", "Eliminar")}</button>
     </div>
@@ -230,6 +231,16 @@ function bindWorkerSafetyInbox() {
       const id = exportButton.dataset.workerReportCsv || exportButton.dataset.workerReportPdf;
       const entry = entries.find((item) => item.id === id);
       if (entry) exportWorkerInspection(entry, Boolean(exportButton.dataset.workerReportPdf));
+      return;
+    }
+    const incidentButton = event.target.closest("[data-create-incident]");
+    if (incidentButton) {
+      if (!isCurrent() || incidentButton.disabled || !canReadWorkerReports()) return;
+      const entry = entries.find((item) => item.id === incidentButton.dataset.createIncident);
+      if (!entry) return;
+      incidentButton.disabled = true;
+      cloud.rpc("review_worker_safety_report", { p_id: entry.id }).catch(() => {});
+      createIncidentFromWorkerReport(entry);
       return;
     }
     const deleteButton = event.target.closest("[data-delete-worker-report]");
