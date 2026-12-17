@@ -1,8 +1,8 @@
-const CACHE_NAME = "crewforge-v236";
+const CACHE_NAME = "crewforge-v237";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=236",
+  "./styles.css?v=237",
   "./foundation-progress.js?v=177",
   "./ira-compliance.js?v=177",
   "./shop-inspections.js?v=214",
@@ -13,7 +13,7 @@ const APP_SHELL = [
   "./worker-inbox.js?v=213",
   "./training-rubrics.js?v=219",
   "./vendor/lz-string.min.js?v=1.5.0",
-  "./script.js?v=236",
+  "./script.js?v=237",
   "./worker-report/",
   "./worker-report/report.css?v=214",
   "./worker-report/report.js?v=231",
@@ -27,6 +27,9 @@ const APP_SHELL = [
   "./assets/valor-steel-logo.png",
   "./assets/certificate-reliable-rebar.png",
   "./assets/certificate-valor-steel.png",
+  "./assets/pillar-safety.png",
+  "./assets/pillar-production.png",
+  "./assets/pillar-labor.png",
   "./assets/crewforge-favicon.png",
   "./assets/laurel-wind-foundation-map.jpg",
   "./assets/accident-body-front.png",

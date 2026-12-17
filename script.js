@@ -3845,13 +3845,8 @@ function renderPillarHub() {
       </section>
       <section class="area-grid pillar-grid">
         ${cards.map(([en, es, ids, pillar]) => `
-          <button class="area-card pillar-card nav-pillar-${pillar}" type="button" data-pillar="${pillar}">
-            <span class="pillar-card-bar"></span>
-            <span>
-              <strong>${en}</strong>
-              <span class="es">${es}</span>
-            </span>
-            <span class="sub">${(workspacePillarMeta[pillar] || ["", ""])[0]}<span class="es">${(workspacePillarMeta[pillar] || ["", ""])[1]}</span></span>
+          <button class="pillar-card nav-pillar-${pillar}" type="button" data-pillar="${pillar}" aria-label="${en} / ${es}">
+            <img src="${asset("./assets/pillar-" + pillar + ".png")}" alt="${en} / ${es}" />
           </button>
         `).join("")}
       </section>

@@ -577,18 +577,24 @@ h3 {
 .workspace-nav-group.nav-pillar-production > summary { border-left-color: var(--gold); }
 .workspace-nav-group.nav-pillar-labor > summary { border-left-color: var(--blue-dark); }
 
-.pillar-card { position: relative; }
-.pillar-card .pillar-card-bar {
-  display: block;
-  width: 48px;
-  height: 5px;
-  border-radius: 4px;
-  margin-bottom: 12px;
-  background: var(--line);
+.pillar-grid { align-items: start; }
+.pillar-card {
+  padding: 0;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: transparent;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
 }
-.pillar-card.nav-pillar-safety .pillar-card-bar { background: var(--red); }
-.pillar-card.nav-pillar-production .pillar-card-bar { background: var(--gold); }
-.pillar-card.nav-pillar-labor .pillar-card-bar { background: var(--blue-dark); }
+.pillar-card img { display: block; width: 100%; height: auto; }
+.pillar-card:hover,
+.pillar-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--gold-bright);
+  box-shadow: 0 18px 44px rgba(7, 20, 38, 0.3);
+}
 
 .nav-back-sections { display: block; margin-bottom: 8px; }
 .active-pillar {
