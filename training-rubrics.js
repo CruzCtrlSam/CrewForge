@@ -75,6 +75,10 @@ const trainingRubricTopics = {
     ["Alarm and evacuation","Alarma y evacuacion","Review site alarms, escape routes, and the limits of employee extinguisher use.","Revisar alarmas, rutas de evacuacion y limites del uso de extintores por empleados."],
     ["Role-specific scenario","Escenario segun la funcion","Verify evacuation decisions and, for designated users, evaluate the assigned extinguisher procedure.","Verificar decisiones de evacuacion y, para usuarios designados, evaluar el procedimiento asignado."]
   ],
+  "welding-hot-work": [
+    ["Hot work setup and permit","Preparacion y permiso de trabajo en caliente","Verify the permit, 35-ft combustible controls, ventilation, screens, and fire watch before work.","Verificar el permiso, el control de combustibles a 35 pies, la ventilacion, las pantallas y la vigilancia de incendios antes del trabajo."],
+    ["Observed welding/cutting and shutdown","Soldadura/corte y cierre observados","Observe safe equipment use, PPE, cylinder handling, and proper shutdown with the fire-watch period.","Observar el uso seguro del equipo, el EPP, el manejo de cilindros y el cierre correcto con el periodo de vigilancia de incendios."]
+  ],
   "custom-competency": [
     ["Task scope and hazards","Alcance y peligros de la tarea","Document company-specific duties, hazards, restrictions, and expected performance.","Documentar tareas, peligros, restricciones y desempeno esperado de la compania."],
     ["Observed task or knowledge check","Tarea observada o verificacion de conocimientos","Record the evidence against the company-defined evaluation criteria.","Registrar la evidencia segun los criterios definidos por la compania."]
