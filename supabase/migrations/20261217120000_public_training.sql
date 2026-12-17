@@ -3,7 +3,7 @@ begin;
 -- Shared training courses: readable by anyone with the link (anon),
 -- published/updated by the course's own company (Safety/Admin).
 create table if not exists public.training_shares (
-  id uuid primary key,
+  id text primary key,
   company_code text not null,
   course jsonb not null,
   updated_at timestamptz not null default now()
@@ -28,9 +28,9 @@ grant insert, update, delete on public.training_shares to authenticated;
 -- Public training submissions: anyone can submit a completion for a real
 -- shared training; the owning company's Safety/Admin reads and reviews them.
 create table if not exists public.training_submissions (
-  id uuid primary key,
+  id text primary key,
   company_code text not null,
-  training_id uuid not null,
+  training_id text not null,
   submission jsonb not null,
   received_at timestamptz not null default now(),
   reviewed_at timestamptz,
