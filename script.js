@@ -5146,8 +5146,7 @@ function trainingCourseCard(course) {
       </div>
       <div class="document-actions">
         <button class="secondary-action table-action" data-copy-training="${course.id}" type="button">Copy link<span class="es">Copiar enlace</span></button>
-        <button class="secondary-action table-action" data-qr-training="${course.id}" type="button">Show access<span class="es">Ver acceso</span></button>
-        <button class="secondary-action table-action" data-print-training-access="${course.id}" type="button">Print access<span class="es">Imprimir acceso</span></button>
+        <button class="secondary-action table-action" data-qr-training="${escapeHtml(course.id)}" type="button">Share QR code<span class="es">Compartir codigo QR</span></button>
         <button class="primary-action table-action" data-select-training="${escapeHtml(course.id)}" aria-expanded="${course.id === state.selectedTrainingCourse}" type="button">${course.id === state.selectedTrainingCourse ? t("Close", "Cerrar") : t("Open", "Abrir")}</button>
         ${canManageTrainingResources() ? `<button class="secondary-action table-action" data-edit-training-course="${escapeHtml(course.id)}" type="button">Edit<span class="es">Editar</span></button>` : ""}
         ${canManageTrainingResources() ? `<button class="danger-action table-action" data-delete-training="${course.id}" type="button">Delete<span class="es">Borrar</span></button>` : ""}
@@ -5751,6 +5750,7 @@ function renderEmployeeBadgeCards(person, canManageManual = false) {
 
 function trainingShareUrl(courseId) {
   const url = new URL(window.location.href);
+  url.search = "";
   url.searchParams.set("training", courseId);
   url.hash = "";
   return url.toString();
@@ -5947,12 +5947,12 @@ async function copyTrainingLink(courseId) {
   }
 }
 
-function writePrintDocument(title, body) {
-  const page = window.open("", "_blank", "width=820,height=920");
+function writePrintDocument(title, body, page = window.open("", "_blank", "width=820,height=920")) {
   if (!page) {
     showToast("Allow popups to print this sheet");
     return;
   }
+  page.document.open();
   page.document.write(`
     <!doctype html>
     <html>
@@ -5971,6 +5971,8 @@ function writePrintDocument(title, body) {
           .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
           .line { border-bottom: 1px solid #111827; min-height: 30px; margin-top: 8px; }
           .link { overflow-wrap: anywhere; font-weight: 700; }
+          .training-share-qr { width: min(100%, 260px); break-inside: avoid; }
+          .training-share-qr svg { display: block; width: 100%; height: auto; }
           ol { padding-left: 24px; }
           li { margin: 16px 0; break-inside: avoid; }
           .option { margin: 7px 0 0 18px; }
@@ -5987,31 +5989,39 @@ function writePrintDocument(title, body) {
   page.document.close();
 }
 
-function showTrainingAccess(courseId) {
+async function showTrainingAccess(courseId) {
   const course = (state.trainingCourses || []).find((entry) => entry.id === courseId);
   if (!course) return;
-  if (button?.dataset.publicTraining === "true" && !$("trainingReviewed")?.checked) {
-    return showToast("Confirm you reviewed the training content first. / Confirme que reviso el contenido primero.");
+  // Open within the click gesture so browsers allow the preview.
+  const page = window.open("", "_blank", "width=820,height=920");
+  if (!page) return showToast("Allow popups to show the training QR code. / Permita ventanas emergentes para ver el codigo QR.");
+  page.document.body.textContent = "Publishing worker link... / Publicando enlace...";
+  const error = await publishTrainingShare(course, state.companyCode);
+  if (page.closed) return;
+  if (error) {
+    page.document.body.textContent = "Could not publish the QR link. / No se pudo publicar el enlace QR. " + error;
+    return;
   }
   const link = trainingShareUrl(courseId);
+  let qrMarkup = "";
+  try {
+    const svg = await TrainingQRCode.toString(link, { margin: 4, errorCorrectionLevel: "M" });
+    qrMarkup = `<div class="training-share-qr" role="img" aria-label="Training QR code / Codigo QR de capacitacion">${svg}</div>`;
+  } catch (error) {
+    console.warn("Could not generate training QR code.", error);
+    qrMarkup = "<p>QR code unavailable. Use the link below. / Codigo QR no disponible. Use el enlace abajo.</p>";
+  }
+  if (page.closed) return;
   writePrintDocument(`Training access - ${course.title}`, `
+    <main>
     <h1>${escapeHtml(course.title)}</h1>
-    <p class="sub">Worker assessment access / Acceso a evaluacion del trabajador</p>
     <div class="box">
-      <h2>Open this link on the employee device</h2>
-      <p>Abra este enlace en el telefono o tableta del empleado.</p>
-      <p class="link">${escapeHtml(link)}</p>
+      ${qrMarkup}
+      <p>Scan with your phone camera or open the link. No account needed.<br />Escanee con la camara de su telefono o abra el enlace. No necesita una cuenta.</p>
+      <p><a class="link" href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>
     </div>
-    <div class="box">
-      <p class="sub">Private QR note / Nota de QR privado</p>
-      <p>CrewForge will not send this link to an outside QR website. Use the printed link for now; a fully local QR generator should be added before relying on QR in the field.</p>
-      <p>CrewForge no enviara este enlace a una pagina externa de QR. Use el enlace impreso por ahora; se debe agregar un generador de QR local antes de depender del QR en campo.</p>
-    </div>
-  `);
-}
-
-function printTrainingAccessSheet(courseId) {
-  showTrainingAccess(courseId);
+    </main>
+  `, page);
 }
 
 async function deleteTrainingCourse(courseId) {
@@ -6197,9 +6207,6 @@ function bindTrainingEvents(publicMode = false) {
   });
   document.querySelectorAll("[data-qr-training]").forEach((button) => {
     button.addEventListener("click", () => showTrainingAccess(button.dataset.qrTraining));
-  });
-  document.querySelectorAll("[data-print-training-access]").forEach((button) => {
-    button.addEventListener("click", () => printTrainingAccessSheet(button.dataset.printTrainingAccess));
   });
   document.querySelectorAll("[data-delete-training]").forEach((button) => {
     button.addEventListener("click", () => deleteTrainingCourse(button.dataset.deleteTraining));
