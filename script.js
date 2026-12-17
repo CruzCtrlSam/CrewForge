@@ -4828,8 +4828,187 @@ function renderCompetencyRubric(rubric = []) {
 }
 
 function trainingEvaluationChecklistForCourse(course) {
-  if (course?.evaluationChecklist?.length) return course.evaluationChecklist;
+  if (course?.evaluationChecklistEdited || course?.evaluationChecklist?.length) return course.evaluationChecklist || [];
   return competencyTemplates.find((template) => template.id === course?.templateId)?.evaluationChecklist || [];
+}
+
+
+function trainingContentSections(course = {}) {
+  if (Array.isArray(course.contentSections)) return course.contentSections;
+  const description = String(course.description || "");
+  if (!description) return [];
+  // Convert the preloaded bilingual text into separately editable blocks.
+  if (description.includes("ENGLISH —") && description.includes("ESPAÑOL —")) {
+    return description.split(/\n\n+/).filter(Boolean).map((part, index) => {
+      const newline = part.indexOf("\n");
+      return { id: "legacy-content-" + index, title: newline < 0 ? "" : part.slice(0, newline), body: newline < 0 ? part : part.slice(newline + 1) };
+    });
+  }
+  return [{ id: "legacy-content-0", title: "", body: description }];
+}
+
+function trainingCoursePreview(course) {
+  const text = trainingContentSections(course).map((section) => [section.title, section.body].filter(Boolean).join(" — ")).join(" ").replace(/\s+/g, " ").trim();
+  return text.length > 180 ? text.slice(0, 177).trimEnd() + "…" : text || "No instructions";
+}
+
+function trainingResourceUrl(value) {
+  try { const url = new URL(value); return ["https:", "http:"].includes(url.protocol) ? url.href : ""; } catch { return ""; }
+}
+
+function renderTrainingCourseContent(course) {
+  const sections = trainingContentSections(course);
+  if (!sections.length) return "";
+  return sections.map((section) => `
+    <div class="section-gap">
+      ${section.title ? `<h4>${escapeHtml(section.title)}</h4>` : ""}
+      ${section.body ? `<div class="sub" style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(section.body)}</div>` : ""}
+      ${trainingResourceUrl(section.url) ? `<a href="${escapeHtml(trainingResourceUrl(section.url))}" target="_blank" rel="noopener noreferrer">Open resource / Abrir recurso</a>` : ""}
+    </div>
+  `).join("");
+}
+
+function trainingEditorRow(kind, entry = {}) {
+  const id = entry.id || crypto.randomUUID();
+  const field = (key, label, multiline = false) => `<label>${label}${multiline
+    ? `<textarea rows="4" data-edit-field="${key}">${escapeHtml(entry[key] || "")}</textarea>`
+    : `<input data-edit-field="${key}" value="${escapeHtml(entry[key] || "")}" />`}</label>`;
+  const fields = kind === "content" ? field("title", "Section title / Titulo") + field("body", "Content / Contenido", true) + field("url", "Optional resource URL / Enlace opcional")
+    : kind === "rubric" ? field("title", "Stage / Etapa") + field("titleEs", "Stage in Spanish / Etapa en español") + field("objective", "Objective / Objetivo", true) + field("objectiveEs", "Spanish objective / Objetivo en español", true) + field("signoffBy", "Sign-off by / Aprobado por") + field("signoffByEs", "Spanish sign-off / Aprobacion en español")
+    : field("label", "Checklist item") + field("labelEs", "Punto en español");
+  return `<div class="document-card section-gap" data-course-edit-row="${kind}" data-row-id="${escapeHtml(id)}">
+    <div class="form-grid">${fields}</div>
+    <div class="action-row">
+      <button class="secondary-action table-action" type="button" data-row-action="up">↑ Move up<span class="es">Subir</span></button>
+      <button class="secondary-action table-action" type="button" data-row-action="down">↓ Move down<span class="es">Bajar</span></button>
+      <button class="danger-action table-action" type="button" data-row-action="remove">Remove<span class="es">Quitar</span></button>
+    </div>
+  </div>`;
+}
+
+function trainingEditorValues(dialog, kind) {
+  return Array.from(dialog.querySelectorAll(`[data-course-edit-row="${kind}"]`)).map((row) => ({
+    id: row.dataset.rowId,
+    ...Object.fromEntries(Array.from(row.querySelectorAll("[data-edit-field]")).map((input) => [input.dataset.editField, input.value.trim()]))
+  })).filter((row) => Object.entries(row).some(([key, value]) => key !== "id" && value));
+}
+
+function openTrainingCourseEditor(courseId) {
+  if (!state.auth || !canManageTrainingResources()) return;
+  const course = (state.trainingCourses || []).find((entry) => entry.id === courseId);
+  if (!course || $("trainingCourseEditor")) return;
+  const dialog = document.createElement("dialog");
+  dialog.id = "trainingCourseEditor";
+  dialog.className = "training-signature-dialog";
+  dialog.style.cssText = "width:min(850px,95vw);max-width:95vw;max-height:90vh;overflow:auto";
+  dialog.setAttribute("aria-labelledby", "trainingEditorHeading");
+  const areaOptions = [{ id: "all", name: "All departments / Todos los departamentos" }, ...Object.entries(areas).map(([id, value]) => ({ id, name: value.label }))];
+  if (course.area && !areaOptions.some((item) => item.id === course.area)) areaOptions.push({ id: course.area, name: course.area });
+  const types = [...new Set(["Machine competency", "Safety training", "Company policy", "Client required", "Custom", course.trainingType || "Training"])];
+  const jobs = [{ id: "", name: "General / all jobs" }, ...(state.jobs || [])];
+  if (course.jobId && !jobs.some((job) => job.id === course.jobId)) jobs.push({ id: course.jobId, name: course.jobName || course.jobId });
+  dialog.innerHTML = `
+    <h3 id="trainingEditorHeading">Edit training / Editar capacitacion</h3>
+    <form id="trainingCourseEditForm">
+      <div class="form-grid">
+        <label>Training title / Titulo<input id="editTrainingTitle" value="${escapeHtml(course.title || "")}" required /></label>
+        <label>Topic / Tema<input id="editTrainingEquipment" value="${escapeHtml(course.equipment || "")}" /></label>
+        <label>Audience / Audiencia<input id="editTrainingRole" value="${escapeHtml(course.role || "")}" /></label>
+        <label>Type / Tipo<select id="editTrainingType">${types.map((type) => `<option value="${escapeHtml(type)}" ${type === (course.trainingType || "Training") ? "selected" : ""}>${escapeHtml(type)}</option>`).join("")}</select></label>
+        <label>Department / Departamento<select id="editTrainingArea">${areaOptions.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === (course.area || "all") ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}</select></label>
+        <label>Job / Trabajo<select id="editTrainingJob">${jobs.map((job) => `<option value="${escapeHtml(job.id)}" ${job.id === (course.jobId || "") ? "selected" : ""}>${escapeHtml(job.name)}</option>`).join("")}</select></label>
+      </div>
+      ${[["content","Course content / Contenido",trainingContentSections(course)],["rubric","Practical sign-off stages / Etapas de evaluacion",course.rubric || []],["checklist","Evaluation checklist / Lista de evaluacion",trainingEvaluationChecklistForCourse(course)]].map(([kind, heading, entries]) => `
+        <section class="section-gap"><h4>${heading}</h4>
+          <div data-course-edit-list="${kind}">${entries.map((entry) => trainingEditorRow(kind, entry)).join("")}</div>
+          <button class="secondary-action" type="button" data-add-course-row="${kind}">Add ${kind === "content" ? "section" : "item"}<span class="es">Agregar</span></button>
+        </section>`).join("")}
+      <section class="section-gap">
+        <h4>Resources / Recursos</h4>
+        <p class="sub">Uncheck any file to remove it from this course. Files are not deleted from storage.</p>
+        ${(course.files || []).map((file) => `<label style="display:flex;align-items:center;gap:.5rem"><input type="checkbox" data-keep-training-file="${escapeHtml(file.id)}" checked /> ${escapeHtml(file.name)}</label>`).join("")}
+        <label>Add files / Agregar archivos<input id="editTrainingFiles" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.mp4,.mov,.png,.jpg,.jpeg,.webp" multiple /></label>
+      </section>
+      <p class="sub">Save updates the course without changing previous training records. Use Copy link after saving to publish the current version for workers.</p>
+      <div class="action-row section-gap">
+        <button class="primary-action" type="submit" id="saveTrainingEdits">Save changes<span class="es">Guardar cambios</span></button>
+        <button type="button" class="secondary-action" id="cancelTrainingEdits">Cancel<span class="es">Cancelar</span></button>
+      </div>
+    </form>`;
+  $("app").append(dialog);
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.addEventListener("cancel", (event) => { if (dialog.dataset.saving === "true") event.preventDefault(); });
+  dialog.addEventListener("click", (event) => {
+    const add = event.target.closest("[data-add-course-row]");
+    if (add) {
+      const kind = add.dataset.addCourseRow;
+      dialog.querySelector(`[data-course-edit-list="${kind}"]`).insertAdjacentHTML("beforeend", trainingEditorRow(kind));
+      return;
+    }
+    const button = event.target.closest("[data-row-action]");
+    if (!button) return;
+    const row = button.closest("[data-course-edit-row]");
+    if (button.dataset.rowAction === "remove") row.remove();
+    else if (button.dataset.rowAction === "up" && row.previousElementSibling) row.parentElement.insertBefore(row, row.previousElementSibling);
+    else if (button.dataset.rowAction === "down" && row.nextElementSibling) row.parentElement.insertBefore(row.nextElementSibling, row);
+  });
+  dialog.querySelector("#cancelTrainingEdits").addEventListener("click", () => { if (dialog.dataset.saving !== "true") dialog.close(); });
+  dialog.querySelector("form").addEventListener("submit", (event) => { event.preventDefault(); saveTrainingCourseEdits(dialog, courseId); });
+  dialog.showModal();
+}
+
+async function saveTrainingCourseEdits(dialog, courseId) {
+  if (!state.auth || !canManageTrainingResources() || dialog.dataset.saving === "true") return;
+  const course = (state.trainingCourses || []).find((entry) => entry.id === courseId);
+  if (!course) return showToast("Course no longer exists.");
+  const value = (id) => dialog.querySelector("#" + id).value.trim();
+  const title = value("editTrainingTitle");
+  if (!title) return showToast("Training title required.");
+  const sections = trainingEditorValues(dialog, "content");
+  if (sections.some((section) => section.url && !trainingResourceUrl(section.url))) return showToast("Resource links must use http:// or https://. / Enlaces deben usar http:// o https://.");
+  const rubric = trainingEditorValues(dialog, "rubric");
+  const evaluationChecklist = trainingEditorValues(dialog, "checklist");
+  const retainedIds = new Set(Array.from(dialog.querySelectorAll("[data-keep-training-file]:checked")).map((input) => input.dataset.keepTrainingFile));
+  const jobId = value("editTrainingJob");
+  const job = (state.jobs || []).find((entry) => entry.id === jobId);
+  const updated = { ...course, title, equipment: value("editTrainingEquipment"), role: value("editTrainingRole"),
+    trainingType: value("editTrainingType"), area: value("editTrainingArea"), jobId, jobName: job?.name || (jobId === course.jobId && course.jobName) || "General",
+    contentSections: sections, description: sections.map((section) => [section.title, section.body, section.url].filter(Boolean).join("\n")).join("\n\n"),
+    rubric, evaluationChecklist, evaluationChecklistEdited: true,
+    files: (course.files || []).filter((file) => retainedIds.has(file.id)) };
+  const companyCode = state.companyCode;
+  const userId = state.auth.uid;
+  const button = dialog.querySelector("#saveTrainingEdits");
+  dialog.dataset.saving = "true";
+  button.disabled = true;
+  let uploaded = [];
+  try {
+    uploaded = await uploadTrainingAttachments(Array.from(dialog.querySelector("#editTrainingFiles").files || []), companyCode);
+    if (!dialog.isConnected || state.companyCode !== companyCode || state.auth?.uid !== userId || !canManageTrainingResources() ||
+        !(state.trainingCourses || []).includes(course)) {
+      if (uploaded.length && state.companyCode === companyCode && state.auth?.uid === userId) await removeTrainingUploads(uploaded);
+      return showToast("Course or session changed. Reopen the editor and retry.");
+    }
+    updated.files = [...updated.files, ...uploaded];
+    const previousCourses = state.trainingCourses;
+    const previousLog = [...(state.activityLog || [])];
+    state.trainingCourses = previousCourses.map((entry) => entry.id === courseId ? updated : entry);
+    logActivity("Training course edited", { title, courseId });
+    try { saveState(); } catch (error) {
+      state.trainingCourses = previousCourses;
+      state.activityLog = previousLog;
+      if (uploaded.length) await removeTrainingUploads(uploaded);
+      throw error;
+    }
+    dialog.close();
+    render();
+    showToast("Training saved. Copy link to publish updated worker content.");
+  } catch (error) {
+    showToast(error?.message || "Training changes could not be saved.");
+  } finally {
+    dialog.dataset.saving = "false";
+    button.disabled = false;
+  }
 }
 
 function trainingCourseCard(course) {
@@ -4842,7 +5021,7 @@ function trainingCourseCard(course) {
         <span class="tag">${escapeHtml(course.trainingType || "Training")}</span>
         <h3>${escapeHtml(course.title)}</h3>
         <p class="sub">${escapeHtml(course.equipment || course.jobName || "General")} · ${escapeHtml(course.role || "All employees")} · ${course.files?.length || 0} file(s) · ${evaluationChecklist.length} checklist item(s) · ${resultCount} result(s)</p>
-        <p class="sub">${escapeHtml(course.description || "No instructions")}</p>
+        <p class="sub">${escapeHtml(trainingCoursePreview(course))}</p>
         <div class="training-course-access">
           <span class="sub">Worker access<span class="es">Acceso para trabajadores</span></span>
           <code>${escapeHtml(shareUrl)}</code>
@@ -4853,6 +5032,7 @@ function trainingCourseCard(course) {
         <button class="secondary-action table-action" data-qr-training="${course.id}" type="button">Show access<span class="es">Ver acceso</span></button>
         <button class="secondary-action table-action" data-print-training-access="${course.id}" type="button">Print access<span class="es">Imprimir acceso</span></button>
         <button class="primary-action table-action" data-select-training="${escapeHtml(course.id)}" aria-expanded="${course.id === state.selectedTrainingCourse}" type="button">${course.id === state.selectedTrainingCourse ? t("Close", "Cerrar") : t("Open", "Abrir")}</button>
+        ${canManageTrainingResources() ? `<button class="secondary-action table-action" data-edit-training-course="${escapeHtml(course.id)}" type="button">Edit<span class="es">Editar</span></button>` : ""}
         ${canManageTrainingResources() ? `<button class="danger-action table-action" data-delete-training="${course.id}" type="button">Delete<span class="es">Borrar</span></button>` : ""}
       </div>
       ${course.files?.length ? `<div class="attachment-list">${course.files.map((file) => trainingAttachmentRow(course.id, file)).join("")}</div>` : ""}
@@ -4910,7 +5090,7 @@ function renderTrainingRunner(course, publicMode) {
       <div class="split">
         <div>
           <h3>${escapeHtml(course.title)}</h3>
-          <p class="sub">${escapeHtml(course.description || "Review the training material and sign to record completion.")}</p>
+          ${renderTrainingCourseContent(course) || `<p class="sub">Review the training material and sign to record completion.</p>`}
         </div>
       </div>
       ${course.rubric?.length ? `
@@ -5889,6 +6069,9 @@ function bindTrainingEvents(publicMode = false) {
   if ($("saveTrainingCourse")) $("saveTrainingCourse").addEventListener("click", saveTrainingCourse);
   if ($("submitTrainingResult")) $("submitTrainingResult").addEventListener("click", submitTrainingResult);
   if ($("exportTrainingCsv")) $("exportTrainingCsv").addEventListener("click", exportTrainingCsv);
+  if (!publicMode) document.querySelectorAll("[data-edit-training-course]").forEach((button) => {
+    button.addEventListener("click", () => openTrainingCourseEditor(button.dataset.editTrainingCourse));
+  });
   document.querySelectorAll("[data-select-training]").forEach((button) => {
     button.addEventListener("click", () => selectTrainingCourse(button.dataset.selectTraining));
   });
