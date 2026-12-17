@@ -1423,6 +1423,7 @@ const defaultState = {
   companyName: "",
   loginEmailDraft: "",
   selectedArea: "",
+  selectedPillar: "",
   activeTab: "dashboard",
   showIntro: true,
   foremanAliases: {},
@@ -3645,6 +3646,7 @@ async function loginWithPassword() {
   state.showIntro = false;
   state.selectedArea = account.role === "Foreman" ? account.area : "";
   state.activeTab = account.role === "Foreman" ? "foundationProgress" : account.role === "Quality" ? "qualityControl" : "training";
+  state.selectedPillar = "";
   try {
     persistLocalState();
   } catch (error) {
@@ -3686,6 +3688,7 @@ function leaveWorkspace(chooseCompany) {
     state.companyName = "";
   }
   state.selectedArea = "";
+  state.selectedPillar = "";
   state.showIntro = false;
   state.activeTab = "dashboard";
   cacheWorkspaceForAccess();
@@ -3788,12 +3791,90 @@ function openOwnerCompanyWorkspace() {
   renderWorkspaceNavigationChange();
 }
 
+const workspacePillarMeta = {
+  safety: ["Incident reports, inspections, audits, training, drug testing", "Reportes, inspecciones, auditorias, capacitacion, antidopaje"],
+  production: ["Jobs, foundation progress, quality, documents", "Trabajos, avance de cimentaciones, calidad, documentos"],
+  labor: ["Timesheets, employees, departments", "Registro de horas, empleados, departamentos"]
+};
+
+function roleReachableTabIds() {
+  const saved = state.selectedArea;
+  const ids = new Set();
+  const scan = () => availableTabs().forEach(([id]) => ids.add(id));
+  const list = visibleAreaEntries();
+  if (!list.length) scan();
+  else for (const [areaId] of list) { state.selectedArea = areaId; scan(); }
+  state.selectedArea = saved;
+  return ids;
+}
+
+function selectPillar(pillar) {
+  state.selectedPillar = pillar;
+  state.showIntro = false;
+  const group = workspaceNavGroups.find((entry) => entry[3] === pillar);
+  if (group && state.selectedArea) {
+    const first = availableTabs().filter(([id]) => group[2].includes(id))[0];
+    if (first) state.activeTab = first[0];
+  }
+  renderWorkspaceNavigationChange();
+}
+
+function renderPillarHub() {
+  const reachable = roleReachableTabIds();
+  const cards = workspaceNavGroups.filter(([en, es, ids]) => ids.some((id) => reachable.has(id)));
+  if (cards.length === 1) { selectPillar(cards[0][3]); return; }
+  $("app").innerHTML = `
+    <main class="area-gate">
+      <section class="gate-header">
+        <div class="gate-brand">
+          <div class="gate-logo-stack">
+            <img class="gate-icon" src="${asset("./assets/crewforge-app-icon.png")}" alt="CrewForge icon" />
+            <img class="gate-wordmark" src="${asset("./assets/crewforge-logo-lockup.png")}" alt="CrewForge" />
+          </div>
+          <div class="gate-copy">
+            <p class="eyebrow">${appName}</p>
+            <p class="sub">${appTagline}</p>
+          </div>
+        </div>
+        <h1>${t("Choose a section", "Escoja una seccion")}</h1>
+        <p class="sub">${t("Pick where you want to work. You'll only see the tools for that section.", "Elija donde desea trabajar. Solo vera las herramientas de esa seccion.")}</p>
+        <div class="gate-header-actions">
+          ${isOwnerAccount() ? `<button class="text-button" id="hubOwnerConsole" type="button">Owner console<span class="es">Consola del propietario</span></button>` : ""}
+          <button class="text-button gate-logout" id="hubLogout" type="button">Log out<span class="es">Salir</span></button>
+        </div>
+      </section>
+      <section class="area-grid pillar-grid">
+        ${cards.map(([en, es, ids, pillar]) => `
+          <button class="area-card pillar-card nav-pillar-${pillar}" type="button" data-pillar="${pillar}">
+            <span class="pillar-card-bar"></span>
+            <span>
+              <strong>${en}</strong>
+              <span class="es">${es}</span>
+            </span>
+            <span class="sub">${(workspacePillarMeta[pillar] || ["", ""])[0]}<span class="es">${(workspacePillarMeta[pillar] || ["", ""])[1]}</span></span>
+          </button>
+        `).join("")}
+      </section>
+    </main>
+  `;
+  document.querySelectorAll("[data-pillar]").forEach((button) => button.addEventListener("click", () => selectPillar(button.dataset.pillar)));
+  $("hubLogout")?.addEventListener("click", logoutUser);
+  $("hubOwnerConsole")?.addEventListener("click", openOwnerConsole);
+}
+
 function renderShell() {
   ensureAreaForeman();
   if (state.auth) {
     state.selectedRole = state.auth.role;
   }
-  const tabs = availableTabs();
+  let tabs = availableTabs();
+  if (state.selectedPillar) {
+    const group = workspaceNavGroups.find((entry) => entry[3] === state.selectedPillar);
+    if (group) {
+      const focused = tabs.filter(([id]) => group[2].includes(id));
+      if (focused.length) tabs = focused;
+    }
+  }
   if (!tabs.some(([id]) => id === state.activeTab)) state.activeTab = tabs[0][0];
   const activeTab = tabs.find(([id]) => id === state.activeTab) || ["", "Dashboard", "Panel"];
 
@@ -3813,6 +3894,7 @@ function renderShell() {
           <strong>${area().label}</strong>
           <span class="es">${area().es}</span>
         </div>
+        ${state.selectedPillar ? `<button class="text-button nav-back-sections" id="backToPillars" type="button">&larr; ${t("Sections", "Secciones")}</button><div class="active-pillar nav-pillar-${state.selectedPillar}"><strong>${(workspaceNavGroups.find((entry) => entry[3] === state.selectedPillar) || ["", ""])[0]}</strong></div>` : ""}
         <nav class="nav-tabs">
           ${renderWorkspaceNavigation(tabs)}
         </nav>
@@ -3891,6 +3973,11 @@ function renderShell() {
     forceAreaPicker = true;
     state.selectedArea = "";
     state.showIntro = false;
+    renderWorkspaceNavigationChange();
+  });
+  $("backToPillars")?.addEventListener("click", () => {
+    state.selectedPillar = "";
+    state.activeTab = "dashboard";
     renderWorkspaceNavigationChange();
   });
   $("ownerConsoleLink")?.addEventListener("click", openOwnerConsole);
@@ -14616,6 +14703,7 @@ function render() {
   else if (!state.auth) renderLogin();
   else if (isOwnerAccount() && state.activeTab === "ownerAdmin") renderOwnerConsole();
   else if (state.showIntro) renderIntro();
+  else if (!state.selectedPillar) renderPillarHub();
   else if (!state.selectedArea) {
     const remembered = !forceAreaPicker ? rememberedArea() : "";
     if (remembered) { applyRememberedArea(remembered); renderShell(); }

@@ -577,6 +577,31 @@ h3 {
 .workspace-nav-group.nav-pillar-production > summary { border-left-color: var(--gold); }
 .workspace-nav-group.nav-pillar-labor > summary { border-left-color: var(--blue-dark); }
 
+.pillar-card { position: relative; }
+.pillar-card .pillar-card-bar {
+  display: block;
+  width: 48px;
+  height: 5px;
+  border-radius: 4px;
+  margin-bottom: 12px;
+  background: var(--line);
+}
+.pillar-card.nav-pillar-safety .pillar-card-bar { background: var(--red); }
+.pillar-card.nav-pillar-production .pillar-card-bar { background: var(--gold); }
+.pillar-card.nav-pillar-labor .pillar-card-bar { background: var(--blue-dark); }
+
+.nav-back-sections { display: block; margin-bottom: 8px; }
+.active-pillar {
+  margin: 0 0 10px;
+  padding-left: 9px;
+  color: #eef4ee;
+  font-size: 13px;
+  border-left: 3px solid var(--line);
+}
+.active-pillar.nav-pillar-safety { border-left-color: var(--red); }
+.active-pillar.nav-pillar-production { border-left-color: var(--gold); }
+.active-pillar.nav-pillar-labor { border-left-color: var(--blue-dark); }
+
 .workspace-nav-group .nav-tab {
   display: block;
   width: 100%;
