@@ -1240,6 +1240,18 @@ textarea {
   margin-bottom: 1px;
 }
 
+.bulk-people-fields {
+  display: grid;
+  gap: 14px;
+  align-items: end;
+}
+
+@media (min-width: 641px) {
+  .bulk-people-fields.with-shift {
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 0.35fr);
+  }
+}
+
 .shift-select {
   width: 120px;
 }
