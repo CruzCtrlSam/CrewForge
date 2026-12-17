@@ -2,7 +2,7 @@ const workerInboxKinds = {
   "near-miss": "Near Miss", accident: "Incident", "shop-inspection": "Shop Inspection", "field-audit": "Installation Field Audit"
 };
 const workerInboxLabels = {
-  priority: "Priority", reporter: "Submitted by", location: "Location", date: "Date", time: "Time", equipment: "Equipment",
+  priority: "Priority", department: "Department", reporter: "Submitted by", location: "Location", date: "Date", time: "Time", equipment: "Equipment",
   shift: "Shift", template: "Inspection template", involved: "Person involved", incidentType: "Type of incident",
   impact: "Injury or potential impact", followUp: "Findings or follow-up"
 };

@@ -66,7 +66,7 @@ Deno.serve(async (req) => {
       ["Submitted by", String(report.reporter ?? "")],
       ["Foreman", foreman],
       ["Location", String(report.location ?? "")],
-      ["Department", String(row.area ?? "")],
+      ["Department", String(report.department ?? row.area ?? "")],
       ["Date", String(report.date ?? "")],
       ["Time", String(report.time ?? "")],
       ["Person involved", String(report.involved ?? "")],

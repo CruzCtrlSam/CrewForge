@@ -210,6 +210,7 @@ reportForm.addEventListener("submit", async (event) => {
   if (!selectedKind || !company || !button || button.disabled) return;
   const values = Object.fromEntries(new FormData(reportForm));
   const { area, ...report } = Object.fromEntries(Object.entries(values).filter(([key]) => !key.startsWith("check-")));
+  report.department = departments[area] ? departments[area][0] : area;
   const equipment = selectedKind === "machine-inspection";
   if (equipment) report.inspectionType = "machine-equipment";
   report.checklist = [...reportForm.querySelectorAll("[data-check]")].map((control) => ({
