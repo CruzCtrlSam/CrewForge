@@ -8,7 +8,7 @@ const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 
 test("shops and installation share incident navigation, while foremen retain progress-only access", () => {
   const state = { activeTab: "safetyCases" };
-  const context = vm.createContext({ state, hasWindFarmJobsForArea: () => true, canUseQualityControl: () => true });
+  const context = vm.createContext({ state, hasWindFarmJobsForArea: () => true, canUseQualityControl: () => true, isFullWorkspaceRole: () => ["Admin", "Management"].includes(state.selectedRole), isShopForeman: () => ["rebarFab", "solarPiles", "skids"].includes(state.auth?.area) });
   vm.runInContext(section("function canUseTimesheets", "function canEditSheet"), context);
   vm.runInContext(section("function renderFieldAudits()", "function renderFieldAuditWorkspace()"), context);
   context.renderFieldAuditWorkspace = () => "Field audit form";
@@ -30,7 +30,11 @@ test("shops and installation share incident navigation, while foremen retain pro
     assert.ok(tabs.some(([id]) => id === "inspectionLog"));
     assert.ok(!tabs.some(([id]) => id === "timesheet"));
     state.selectedRole = "Foreman";
-    assert.equal(JSON.stringify(context.availableTabs().map(([id]) => id)), '["foundationProgress"]');
+    state.auth = { area: department };
+    assert.equal(JSON.stringify(context.availableTabs().map(([id]) => id)), department === "rebarInstall"
+      ? '["foundationProgress","workerSafetyInbox","inspectionLog","timesheet","setup"]'
+      : '["workerSafetyInbox","inspectionLog","timesheet","setup"]');
+    state.auth = undefined;
     state.selectedRole = "Quality";
     assert.ok(!context.availableTabs().some(([id]) => id === "inspectionLog"));
   }
@@ -79,7 +83,7 @@ test("timesheets omit the job and crew fields but still distinguish shop shifts"
   const sheet = { weekStart: "2026-12-07", week: "2026-12-11", foreman: "Foreman", group: "Day Shift", status: "Draft", rows: [] };
   let mode = "crew";
   const context = vm.createContext({
-    currentSheet: () => sheet, area: () => ({ mode }), canEditSheet: () => true,
+    state: {}, currentSheet: () => sheet, area: () => ({ mode }), canEditSheet: () => true,
     isFieldEntryMode: () => false, canManagePayrollAdjustments: () => false,
     foremenForArea: () => [], peopleForArea: () => [], roleOptionsForArea: () => ["Helper"],
     groupOptions: () => ["Day Shift", "Night Shift"], reportHeader: () => "", overlapNotice: () => "",

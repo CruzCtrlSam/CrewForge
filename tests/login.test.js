@@ -26,7 +26,7 @@ test("trusted Valor ownership combines Admin access and Safety training permissi
   assert.equal(context.canAccreditTraining(), false);
   state.companyCode = "VALOR";
   activate({ ...user, app_metadata: { company_code: "VALOR", role: "Admin" }, user_metadata: { is_owner: true } });
-  assert.equal(context.canManageTrainingResources(), false);
+  assert.equal(context.canManageTrainingResources(), true);
   assert.equal(context.workspaceRoleLabel(), "Admin");
 });
 
@@ -63,8 +63,9 @@ test("both exit paths render immediately despite stalled realtime and failed aut
     const events = [];
     const context = vm.createContext({
       state, cloudSessionGeneration: 0, cloudSaveTimer: undefined, pendingRemoteState: {}, lastCloudPush: "old",
-      cloudChannel: {}, clearTimeout, markExplicitSignOut: (value) => events.push(value),
+      cloudChannel: {}, clearTimeout, clearInterval, workspacePolling: null, markExplicitSignOut: (value) => events.push(value),
       persistLocalState() { throw new Error("Storage quota"); },
+      cleanCompanyState: (company) => ({ companyCode: company.code, companyName: company.name }), purgeWorkspaceCaches() {},
       cloud: {
         removeChannel: () => new Promise(() => {}),
         auth: { signOut: async ({ scope }) => { events.push(scope); return { error: new Error("Offline") }; } }
@@ -75,8 +76,8 @@ test("both exit paths render immediately despite stalled realtime and failed aut
     vm.runInContext(section("function cacheWorkspaceForAccess", "function cleanCompanyState") +
       section("async function endCloudSession", "function renderIntro"), context);
     context[handler]();
-    assert.equal(state.companyCode, destination);
-    assert.equal(state.auth, null);
+    assert.equal(context.state.companyCode, destination);
+    assert.equal(context.state.auth, null);
     assert.equal(context.pendingRemoteState, null);
     assert.deepEqual(events, [true, "local", "render"]);
   }
@@ -96,6 +97,7 @@ test("the owner can enter Valor and select a department when browser storage is 
   const screens = [];
   const context = vm.createContext({
     state, isOwnerAccount: () => true, isFieldEntryMode: () => false, ensureAreaForeman() {},
+    visibleAreaEntries: () => [["rebarFab", { label: "Rebar Fabrication" }]], showToast() {},
     persistLocalState() { throw new Error("Storage quota"); }, pendingRemoteState: null,
     rememberArea() {}, forceAreaPicker: false,
     console: { warn() {} }, syncHistory() {},
