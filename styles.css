@@ -5520,3 +5520,10 @@ tr:last-child td {
   font-weight: 700;
 }
 .training-attestation input { margin-top: 3px; width: 20px; height: 20px; flex: none; }
+
+body.pillar-hub-bg {
+  background-image: linear-gradient(rgba(7, 20, 38, 0.80), rgba(7, 20, 38, 0.92)), url("./assets/worker-report-bg.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}

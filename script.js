@@ -3829,6 +3829,7 @@ function renderPillarHub() {
   const reachable = roleReachableTabIds();
   const cards = workspaceNavGroups.filter(([en, es, ids]) => ids.some((id) => reachable.has(id)));
   if (cards.length === 1) { selectPillar(cards[0][3]); return; }
+  document.body.classList.add("pillar-hub-bg");
   $("app").innerHTML = `
     <main class="area-gate">
       <section class="gate-header">
@@ -14940,6 +14941,7 @@ function updateProductionItem(event) {
 }
 
 function render() {
+  document.body.classList.remove("pillar-hub-bg");
   if (publicTrainingId) renderPublicTraining();
   else if (!state.companyVerified) renderCompanyLogin();
   else if (!state.auth) renderLogin();

@@ -99,7 +99,6 @@ document.querySelector("#worker-change-company").addEventListener("click", () =>
   if (!canSwitchReport()) return;
   company = null;
   menu.hidden = true;
-  document.body.classList.remove("worker-report-bg");
   companyForm.hidden = false;
   reportForm.hidden = true;
   reportForm.innerHTML = "";
@@ -241,6 +240,8 @@ reportForm.addEventListener("submit", async (event) => {
     statusLine.focus();
   }
 });
+
+document.body.classList.add("worker-report-bg");
 
 const startingCompany = new URLSearchParams(location.search).get("company");
 if (startingCompany) {
