@@ -1,0 +1,40 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { identity, project, mergeWorkspace } from "./policy.mjs";
+
+const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
+const reply=(body: unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
+Deno.serve(async req=>{
+  if(req.method==="OPTIONS")return new Response("ok",{headers});
+  if(req.method!=="POST")return reply({error:"Method not allowed"},405);
+  try{
+    const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
+    if(!token)return reply({error:"Sign in required"},401);
+    const service=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false,autoRefreshToken:false}});
+    const {data:auth,error:authError}=await service.auth.getUser(token);
+    if(authError||!auth.user)return reply({error:"Invalid session"},401);
+    let ctx;
+    try{ctx=identity(auth.user.app_metadata||{},auth.user.id);}catch{return reply({error:"Workspace role not authorized"},403);}
+    const {data:company,error:companyError}=await service.from("companies").select("workspace_id").eq("code",ctx.company).eq("active",true).maybeSingle();
+    if(companyError)throw companyError;
+    if(!company)return reply({error:"Company not active"},403);
+    const body=await req.json();
+    const {data:record,error:readError}=await service.from("app_state").select("data,updated_at").eq("id",company.workspace_id).maybeSingle();
+    if(readError)throw readError;
+    const current=record?.data||{};
+    const version=record?.updated_at||null;
+    if(body.action==="read")return reply({data:project(current,ctx),version,role:ctx.role,area:ctx.area,employeeName:ctx.employeeName});
+    if(body.action!=="write")return reply({error:"Unknown action"},400);
+    if(body.version!==version)return reply({conflict:true,error:"Workspace changed; refresh before saving."},409);
+    if(!record && ctx.role!=="Admin")return reply({error:"Administrator must initialize workspace"},403);
+    const next=mergeWorkspace(current,body.snapshot,ctx);
+    if(JSON.stringify(current)===JSON.stringify(next))return reply({data:project(current,ctx),version});
+    const stamp=new Date(Math.max(Date.now(),version ? Date.parse(version)+1 : 0)).toISOString();
+    const write=record
+      ? service.from("app_state").update({data:next,updated_at:stamp}).eq("id",company.workspace_id).eq("updated_at",version).select("updated_at").maybeSingle()
+      : service.from("app_state").insert({id:company.workspace_id,data:next,updated_at:stamp}).select("updated_at").single();
+    const {data:saved,error:saveError}=await write;
+    if(saveError)throw saveError;
+    if(!saved)return reply({conflict:true,error:"Workspace changed; refresh before saving."},409);
+    return reply({data:project(next,ctx),version:saved.updated_at});
+  }catch(e){console.error("Workspace request failed", e instanceof Error ? e.message : "database error");return reply({error:"Workspace request failed"},500);}
+});

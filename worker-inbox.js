@@ -22,7 +22,7 @@ function workerInspectionTitle(entry) {
 function renderWorkerSafetyInbox() {
   return `<section class="panel">
     <h2>${t("Worker Safety Inbox", "Reportes de trabajadores")}</h2>
-    <p>Review worker submissions from all departments. Each report stays in this company’s Safety workspace.</p>
+    <p>${state.auth?.role === "Foreman" ? "Access only reports from your assigned department." : "Review worker submissions from all departments."}</p>
     <button class="secondary-action" type="button" id="refreshWorkerInbox">Refresh / Actualizar</button>
     <div id="workerSafetyInboxResults" class="section-gap" aria-live="polite">Loading worker submissions…</div>
   </section>`;
@@ -43,9 +43,9 @@ function workerSafetyReportCard(entry) {
     <div class="action-row">
       <button class="secondary-action" type="button" data-worker-report-csv="${escapeHtml(entry.id)}">${t("Download CSV", "Descargar CSV")}</button>
       <button class="secondary-action" type="button" data-worker-report-pdf="${escapeHtml(entry.id)}">${t("Save as PDF", "Guardar como PDF")}</button>
-      ${isWorkerInspection(entry) ? "" : `<button class="primary-action" type="button" data-create-incident="${escapeHtml(entry.id)}">${t("Create incident", "Crear incidente")}</button>`}
-      ${entry.reviewed_at ? "" : `<button class="secondary-action" type="button" data-review-worker-report="${escapeHtml(entry.id)}">${t("Mark reviewed", "Marcar revisada")}</button>`}
-      <button class="danger-action" type="button" data-delete-worker-report="${escapeHtml(entry.id)}">${t("Delete", "Eliminar")}</button>
+      ${isWorkerInspection(entry) || state.auth?.role === "Foreman" ? "" : `<button class="primary-action" type="button" data-create-incident="${escapeHtml(entry.id)}">${t("Create incident", "Crear incidente")}</button>`}
+      ${entry.reviewed_at || state.auth?.role === "Foreman" ? "" : `<button class="secondary-action" type="button" data-review-worker-report="${escapeHtml(entry.id)}">${t("Mark reviewed", "Marcar revisada")}</button>`}
+      ${state.auth?.role === "Foreman" ? "" : `<button class="danger-action" type="button" data-delete-worker-report="${escapeHtml(entry.id)}">${t("Delete", "Eliminar")}</button>`}
     </div>
   </details>`;
 }
@@ -139,7 +139,7 @@ function renderInspectionLogEntries(entries) {
       <div class="action-row">
         <button class="secondary-action table-action" type="button" data-inspection-log-export="csv" data-inspection-key="${escapeHtml(key)}">${t("Download CSV", "Descargar CSV")}</button>
         <button class="secondary-action table-action" type="button" data-inspection-log-export="pdf" data-inspection-key="${escapeHtml(key)}">${t("Save as PDF", "Guardar como PDF")}</button>
-        ${source === "worker" && !record.reviewed_at ? `<button class="secondary-action table-action" type="button" data-review-worker-report="${escapeHtml(record.id)}">${t("Mark reviewed", "Marcar revisada")}</button>` : ""}
+        ${source === "worker" && !record.reviewed_at && state.auth?.role !== "Foreman" ? `<button class="secondary-action table-action" type="button" data-review-worker-report="${escapeHtml(record.id)}">${t("Mark reviewed", "Marcar revisada")}</button>` : ""}
       </div>
     </details>`).join("");
 }
@@ -168,7 +168,7 @@ function bindWorkerSafetyInbox() {
   let loading = false;
   let hasMore = false;
   let loadError = "";
-  const canReadWorkerReports = () => cloud && ["Safety", "Admin"].includes(state.auth?.role);
+  const canReadWorkerReports = () => cloud && ["Safety", "Admin", "Management", "Foreman"].includes(state.auth?.role);
   const isCurrent = () => output.isConnected && state.companyCode === company && state.auth?.uid === user && state.selectedArea === department;
   const drawLog = () => {
     logEntries = inspectionLogEntries(entries, department);
@@ -194,6 +194,7 @@ function bindWorkerSafetyInbox() {
     let query = cloud.from("worker_safety_inbox").select("*")
       .eq("company_code", company.toUpperCase()).order("received_at", { ascending: false });
     const offset = append ? entries.length : 0;
+    if (!log && state.auth?.role === "Foreman") query = query.eq("area", department);
     if (log) query = query.eq("area", department).in("kind", ["shop-inspection", "field-audit"])
       .order("id", { ascending: false }).range(offset, offset + 49);
     else query = query.limit(100);
@@ -221,13 +222,13 @@ function bindWorkerSafetyInbox() {
   source?.addEventListener("change", drawLog);
   output.addEventListener("click", async (event) => {
     const logExport = event.target.closest("[data-inspection-log-export]");
-    if (logExport && isCurrent() && canManageSafetyCases()) {
+    if (logExport && isCurrent() && canReadWorkerReports()) {
       const entry = logEntries.find(({ key }) => key === logExport.dataset.inspectionKey);
       if (entry && (entry.source !== "worker" || canReadWorkerReports())) exportInspectionLogEntry(entry, logExport.dataset.inspectionLogExport);
       return;
     }
     const exportButton = event.target.closest("[data-worker-report-csv], [data-worker-report-pdf]");
-    if (exportButton && isCurrent() && ["Safety", "Admin"].includes(state.auth?.role)) {
+    if (exportButton && isCurrent() && ["Safety", "Admin", "Management", "Foreman"].includes(state.auth?.role)) {
       const id = exportButton.dataset.workerReportCsv || exportButton.dataset.workerReportPdf;
       const entry = entries.find((item) => item.id === id);
       if (entry) exportWorkerInspection(entry, Boolean(exportButton.dataset.workerReportPdf));
@@ -235,7 +236,7 @@ function bindWorkerSafetyInbox() {
     }
     const incidentButton = event.target.closest("[data-create-incident]");
     if (incidentButton) {
-      if (!isCurrent() || incidentButton.disabled || !canReadWorkerReports()) return;
+      if (!isCurrent() || incidentButton.disabled || !canManageSafetyCases()) return;
       const entry = entries.find((item) => item.id === incidentButton.dataset.createIncident);
       if (!entry) return;
       incidentButton.disabled = true;
@@ -245,7 +246,7 @@ function bindWorkerSafetyInbox() {
     }
     const deleteButton = event.target.closest("[data-delete-worker-report]");
     if (deleteButton) {
-      if (!isCurrent() || deleteButton.disabled || !canReadWorkerReports()) return;
+      if (!isCurrent() || deleteButton.disabled || !canManageSafetyCases()) return;
       if (!confirm(t("Delete this worker report? This cannot be undone.", "\u00bfEliminar este reporte? Esta accion no se puede deshacer."))) return;
       deleteButton.disabled = true;
       const { error } = await cloud.rpc("delete_worker_safety_report", { p_id: deleteButton.dataset.deleteWorkerReport });
@@ -260,7 +261,7 @@ function bindWorkerSafetyInbox() {
       return;
     }
     const button = event.target.closest("[data-review-worker-report]");
-    if (!button || !isCurrent() || button.disabled || !canReadWorkerReports()) return;
+    if (!button || !isCurrent() || button.disabled || !canManageSafetyCases()) return;
     button.disabled = true;
     const { error } = await cloud.rpc("review_worker_safety_report", { p_id: button.dataset.reviewWorkerReport });
     if (!isCurrent()) return;

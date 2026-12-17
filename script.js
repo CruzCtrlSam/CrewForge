@@ -1519,6 +1519,12 @@ const cloud =
     : null;
 let cloudSaveTimer = null;
 let lastCloudPush = "";
+let workspaceReady = false;
+let workspaceVersion = null;
+let workspacePolling = null;
+let workspaceSaving = false;
+let workspaceDirty = false;
+let workspaceConflict = false;
 let pendingRemoteState = null;
 let cloudChannel = null;
 let cloudSessionGeneration = 0;
@@ -1633,26 +1639,20 @@ function companyStateKey(companyCode) {
   return `${COMPANY_STATE_PREFIX}${String(companyCode || "").toUpperCase()}`;
 }
 
-function readCompanyCache(companyCode) {
-  const encoded = localStorage.getItem(companyStateKey(companyCode));
-  const json = encoded?.startsWith("lz1:") ? LZString.decompressFromUTF16(encoded.slice(4)) : encoded;
-  return JSON.parse(json || "null");
+function readCompanyCache() { return null; }
+
+function purgeWorkspaceCaches() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(COMPANY_STATE_PREFIX)) localStorage.removeItem(key);
+    }
+  } catch {}
 }
 
 function persistLocalState(target = state) {
-  const pointer = JSON.stringify({ workspacePointer: true, companyCode: target.companyCode || "" });
-  if (!target.companyCode) {
-    localStorage.setItem(STORAGE_KEY, pointer);
-    return;
-  }
-  const key = companyStateKey(target.companyCode);
-  const json = JSON.stringify(target);
-  const compressed = typeof LZString !== "undefined" ? "lz1:" + LZString.compressToUTF16(json) : json;
-  const shell = localStorage.getItem(STORAGE_KEY);
-  // Free the old duplicate first only if the company cache already has exactly that data.
-  if (shell && shell === localStorage.getItem(key)) localStorage.setItem(STORAGE_KEY, pointer);
-  localStorage.setItem(key, compressed.length < json.length ? compressed : json);
-  localStorage.setItem(STORAGE_KEY, pointer);
+  // Only the company pointer is persisted; workspace contents are kept in memory.
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({workspacePointer:true,companyCode:target.companyCode || "",companyName:target.companyName || ""}));
 }
 
 function cacheWorkspaceForAccess() {
@@ -1699,28 +1699,7 @@ function cleanCompanyState(company) {
   return upgradeState(next, true);
 }
 
-function stateForCompany(company) {
-  try {
-    const saved = readCompanyCache(company.code);
-    if (saved) {
-      return upgradeState({ ...structuredClone(defaultState), ...saved, companyCode: company.code, companyName: company.name, companyVerified: true, selectedArea: "", showIntro: false }, true);
-    }
-  } catch {
-    // Start with an isolated empty workspace when a company cache is unreadable.
-  }
-  if (company.code === "VALOR") {
-    try {
-      const legacy = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (legacy && !legacy.workspacePointer && (!legacy.companyCode || legacy.companyCode === "VALOR")) {
-        return upgradeState({ ...structuredClone(defaultState), ...legacy, companyCode: company.code, companyName: company.name, companyVerified: true, selectedArea: "", showIntro: false }, true);
-      }
-    } catch {
-      // Fall through to the default Valor workspace.
-    }
-    return upgradeState({ ...structuredClone(defaultState), companyCode: company.code, companyName: company.name, companyVerified: true, selectedArea: "", showIntro: false }, true);
-  }
-  return cleanCompanyState(company);
-}
+function stateForCompany(company) { return cleanCompanyState(company); }
 
 function mergeSharedState(remoteData) {
   const shared = {};
@@ -1729,7 +1708,10 @@ function mergeSharedState(remoteData) {
   });
   const next = { ...structuredClone(state), ...shared };
   applyTrainingResultDeletions(next, state.deletedTrainingResultIds);
-  return upgradeState(next);
+  const upgraded = upgradeState(next);
+  // Do not allow legacy demo seed migrations to restore data withheld by the server.
+  if (state.auth?.role !== "Admin") SHARED_STATE_KEYS.forEach(key => { if (remoteData[key] !== undefined) upgraded[key] = structuredClone(remoteData[key]); });
+  return upgraded;
 }
 
 function applyTrainingResultDeletions(workspace, additionalIds = []) {
@@ -1748,7 +1730,7 @@ function remoteNeedsIraRosterMigration(remoteData) {
 
 function applyRemoteState(remoteData) {
   if (!remoteData) return;
-  const shouldPushIraRosterMigration = remoteNeedsIraRosterMigration(remoteData);
+  const shouldPushIraRosterMigration = state.auth?.role === "Admin" && remoteNeedsIraRosterMigration(remoteData);
   const next = mergeSharedState(remoteData);
   const active = document.activeElement;
   const isEditing = active && ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName);
@@ -1764,46 +1746,47 @@ function applyRemoteState(remoteData) {
   if (shouldPushIraRosterMigration) pushCloud(true);
 }
 
-function pushCloud(immediate = false) {
-  const workspaceId = currentWorkspaceId();
-  if (!cloud || !state.auth?.uid || !workspaceId) {
-    setSyncStatus("local", "Saved on this device. Cloud sync will resume when the connection is available.");
-    return;
+async function workspaceRequest(action, payload = {}) {
+  const {data, error} = await cloud.functions.invoke("workspace-access", {body:{action,...payload}});
+  if (error) {
+    let details;
+    try { details = await error.context?.json(); } catch {}
+    if (details?.conflict) { const conflict = new Error(details.error); conflict.conflict = true; throw conflict; }
+    throw new Error(details?.error || error.message || "Workspace access failed");
   }
-  const generation = cloudSessionGeneration;
+  if (!data || data.error) throw new Error(data?.error || "Workspace access failed");
+  return data;
+}
+
+function pushCloud(immediate = false) {
+  if (!cloud || !state.auth?.uid || !workspaceReady || workspaceConflict) return Promise.resolve();
+  workspaceDirty = true;
+  const uid = state.auth.uid, generation = cloudSessionGeneration;
   const save = async () => {
-    if (generation !== cloudSessionGeneration || explicitlySignedOut()) return;
-    if (!navigator.onLine) {
-      setSyncStatus("offline", "Offline. Changes are saved on this device.");
-      return;
-    }
+    if (workspaceSaving || !workspaceDirty || workspaceConflict || generation !== cloudSessionGeneration || explicitlySignedOut() || !navigator.onLine) return;
+    workspaceSaving = true;
     try {
-      const snapshot = sharedSnapshot();
-      const { data: existing, error: loadError } = await cloud.from("app_state").select("data").eq("id", workspaceId).maybeSingle();
-      if (generation !== cloudSessionGeneration) return;
-      if (loadError) throw loadError;
-      snapshot.foundationMaps = mergeFoundationMaps(snapshot.foundationMaps || [], existing?.data?.foundationMaps || []);
-      applyTrainingResultDeletions(snapshot, existing?.data?.deletedTrainingResultIds);
-      applyTrainingResultDeletions(state, snapshot.deletedTrainingResultIds);
-      state.foundationMaps = structuredClone(snapshot.foundationMaps);
-      persistLocalState();
-      const serialized = JSON.stringify(snapshot);
-      if (serialized === lastCloudPush) {
-        setSyncStatus("synced", "Saved on this device. Shared records are up to date.");
-        return;
-      }
-      const { error } = await cloud.from("app_state").upsert({
-        id: workspaceId,
-        data: snapshot,
-        updated_at: new Date().toISOString()
-      });
-      if (error) throw error;
-      if (generation !== cloudSessionGeneration) return;
+      const snapshot = sharedSnapshot(), serialized = JSON.stringify(snapshot);
+      if (serialized === lastCloudPush) { workspaceDirty = false; return; }
+      const response = await workspaceRequest("write", {snapshot,version:workspaceVersion});
+      if (generation !== cloudSessionGeneration || state.auth?.uid !== uid) return;
+      workspaceVersion = response.version;
       lastCloudPush = serialized;
-      setSyncStatus("synced", `Synced ${timestamp()}`);
+      workspaceDirty = JSON.stringify(sharedSnapshot()) !== serialized;
+      setSyncStatus("synced", "Saved securely / Guardado");
     } catch (error) {
-      setSyncStatus("pending", "Sync pending. Saved locally until connection returns.");
-      console.warn("Cloud save failed; local demo data is still saved.", error);
+      if (generation !== cloudSessionGeneration) return;
+      if (error.conflict) {
+        workspaceConflict = true;
+        setSyncStatus("pending", "Another user changed this workspace. Your unsaved edits remain on this screen; refresh only after recording them. / Cambios en conflicto.");
+        showToast("Workspace changed. Your edits have not been saved.");
+      } else setSyncStatus("pending", "Not yet saved. Stay on this page and reconnect to retry.");
+      console.warn("Secure workspace sync failed", error);
+    } finally {
+      workspaceSaving = false;
+      if (workspaceDirty && !workspaceConflict && navigator.onLine && generation === cloudSessionGeneration) {
+        clearTimeout(cloudSaveTimer); cloudSaveTimer = setTimeout(save, 3000);
+      }
     }
   };
   clearTimeout(cloudSaveTimer);
@@ -1817,7 +1800,7 @@ function setSyncStatus(status, message) {
     localStorage.setItem(SYNC_STATUS_KEY, JSON.stringify({ status, message, at: new Date().toISOString() }));
   } catch { /* A status label should not prevent saving the records. */ }
   document.querySelectorAll("[data-sync-message]").forEach((element) => {
-    element.innerHTML = `${escapeHtml(message)}<span class="es">Guardado localmente hasta sincronizar.</span>`;
+    element.innerHTML = `${escapeHtml(message)}<span class="es">Mantenga esta pagina abierta hasta sincronizar.</span>`;
     element.className = `sync-banner ${status}`;
     element.dataset.syncState = status;
   });
@@ -1826,7 +1809,7 @@ function setSyncStatus(status, message) {
 function currentSyncStatus() {
   try {
     const saved = JSON.parse(localStorage.getItem(SYNC_STATUS_KEY) || "null");
-    if (!navigator.onLine) return { status: "offline", message: "Offline. Changes are saved on this device." };
+    if (!navigator.onLine) return { status: "offline", message: "Offline: keep this page open until edits sync." };
     return saved || { status: "synced", message: "Online" };
   } catch {
     return { status: navigator.onLine ? "synced" : "offline", message: navigator.onLine ? "Online" : "Offline" };
@@ -1836,47 +1819,40 @@ function currentSyncStatus() {
 function renderSyncBanner() {
   const sync = currentSyncStatus();
   if (sync.status === "synced") return "";
-  return `<div class="sync-banner ${sync.status}" data-sync-message data-sync-state="${sync.status}">${escapeHtml(sync.message)}<span class="es">Guardado localmente hasta sincronizar.</span></div>`;
+  return `<div class="sync-banner ${sync.status}" data-sync-message data-sync-state="${sync.status}">${escapeHtml(sync.message)}<span class="es">Mantenga esta pagina abierta hasta sincronizar.</span></div>`;
 }
 
 async function initCloud() {
-  const workspaceId = currentWorkspaceId();
-  if (!cloud || !state.auth?.uid || !workspaceId) {
-    console.warn("Authenticated company sync is not available; running local-only.");
-    return;
-  }
-  const userId = state.auth.uid;
-  const generation = cloudSessionGeneration;
-  const isCurrentSession = () => generation === cloudSessionGeneration && state.auth?.uid === userId && currentWorkspaceId() === workspaceId;
-  if (cloudChannel) {
-    await cloud.removeChannel(cloudChannel);
-    cloudChannel = null;
-  }
-  try {
-    const { data, error } = await cloud.from("app_state").select("data").eq("id", workspaceId).maybeSingle();
-    if (!isCurrentSession()) return;
-    if (error) throw error;
-    if (data?.data) applyRemoteState(data.data);
-    else pushCloud(true);
-  } catch (error) {
-    console.warn("Cloud load failed; running from local demo data.", error);
-  }
-
-  if (!isCurrentSession()) return;
-  cloudChannel = cloud
-    .channel(`app_state_${workspaceId}`)
-    .on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "app_state", filter: `id=eq.${workspaceId}` },
-      (payload) => {
-        if (!isCurrentSession()) return;
-        const incoming = payload.new?.data;
-        if (!incoming) return;
-        if (JSON.stringify(incoming) === lastCloudPush) return;
-        applyRemoteState(incoming);
-      }
-    )
-    .subscribe();
+  if (!cloud || !state.auth?.uid) return;
+  const uid = state.auth.uid, generation = ++cloudSessionGeneration;
+  clearInterval(workspacePolling);
+  workspaceReady = false; workspaceDirty = false; workspaceConflict = false; workspaceSaving = false;
+  const current = () => generation === cloudSessionGeneration && state.auth?.uid === uid;
+  const load = async (initial = false) => {
+    if (!current() || !navigator.onLine || (!initial && (workspaceSaving || workspaceDirty || workspaceConflict))) return;
+    try {
+      const response = await workspaceRequest("read");
+      if (!current()) return;
+      if (!initial && response.version === workspaceVersion && response.role === state.auth.role && response.area === state.auth.area) return;
+      if (!initial && ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
+      state.auth.role = response.role; state.auth.area = response.area; state.auth.employeeName = response.employeeName;
+      state.selectedRole = response.role;
+      workspaceReady = true; workspaceVersion = response.version;
+      pendingRemoteState = null;
+      state = mergeSharedState(response.data);
+      if (state.auth.role === "Foreman") state.selectedArea = state.auth.area;
+      lastCloudPush = JSON.stringify(sharedSnapshot());
+      purgeWorkspaceCaches();
+      setSyncStatus("synced", "Connected securely / Conexion segura");
+      render();
+    } catch (error) {
+      if (!current()) return;
+      if (initial) { workspaceReady = false; render(); showToast("Unable to verify workspace access. Try again."); }
+      console.warn("Workspace load failed", error);
+    }
+  };
+  await load(true);
+  if (current()) workspacePolling = setInterval(() => load(!workspaceReady), 15000);
 }
 
 document.addEventListener("focusout", () => {
@@ -1890,13 +1866,10 @@ document.addEventListener("focusout", () => {
 function loadState() {
   try {
     const shell = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    const saved = (shell?.companyCode && readCompanyCache(shell.companyCode)) ||
-      (shell?.workspacePointer ? null : shell);
-    if (!saved) return upgradeState(structuredClone(defaultState), true);
-    return upgradeState({ ...structuredClone(defaultState), ...saved, selectedArea: "", showIntro: false }, true);
-  } catch {
-    return upgradeState(structuredClone(defaultState), true);
-  }
+    const company = String(shell?.companyCode || "").toUpperCase();
+    if (company && companyDirectory[company]) return cleanCompanyState({code:company,name:companyDirectory[company].name});
+  } catch {}
+  return upgradeState(structuredClone(defaultState), true);
 }
 
 function upgradeState(next, resetToCurrentWeek = false) {
@@ -2485,7 +2458,7 @@ function trialTimesheetRow(person, foremanIndex, rowIndex, seedHours = true) {
 function saveState() {
   pendingRemoteState = null;
   persistLocalState();
-  setSyncStatus(navigator.onLine ? "pending" : "offline", navigator.onLine ? "Saved on this device. Syncing when connection is available." : "Offline. Changes are saved on this device.");
+  setSyncStatus(navigator.onLine ? "pending" : "offline", navigator.onLine ? "Syncing securely..." : "Offline: keep this page open until your edits sync.");
   pushCloud();
 }
 
@@ -2679,8 +2652,16 @@ function area() {
   return areas[state.selectedArea];
 }
 
+function isShopForeman() {
+  return state.selectedRole === "Foreman" && Boolean(state.auth?.area) && areas[state.auth.area]?.mode === "shift";
+}
+
+function isFullWorkspaceRole() {
+  return ["Admin", "Management"].includes(state.selectedRole);
+}
+
 function roleIsElevated() {
-  return ["Safety", "Quality", "Admin"].includes(state.selectedRole);
+  return ["Safety", "Quality", "Admin", "Management", "Payroll"].includes(state.selectedRole);
 }
 
 function roleIsOffice() {
@@ -2691,20 +2672,21 @@ function canManagePeopleSetup() {
   return state.selectedRole === "Admin";
 }
 
-function canEditPayRates() {
-  return state.selectedRole === "Admin";
+function canEditPayRates() { return canEnterMoney();
 }
 
 function canEditEmployeeProfiles() {
   return ["Admin", "Quality", "Safety"].includes(state.selectedRole);
 }
 
+function canEnterMoney(areaId = state.selectedArea) { return state.selectedRole === "Payroll" || (state.selectedRole === "Management" && areaId !== "rebarInstall") || (state.selectedRole === "Foreman" && state.auth?.area === "rebarInstall" && areaId === "rebarInstall"); }
+
 function canManagePayrollAdjustments() {
-  return state.selectedRole === "Admin";
+  return canEnterMoney();
 }
 
 function canManageJobDocuments() {
-  return ["Admin", "Quality", "Safety"].includes(state.selectedRole);
+  return ["Admin", "Quality", "Management"].includes(state.selectedRole);
 }
 
 function canViewFoundationProgress() {
@@ -2728,11 +2710,11 @@ function canManageTraining() {
 }
 
 function canManageTrainingResources() {
-  return state.selectedRole === "Safety" || isValorPlatformOwner();
+  return ["Safety","Admin","Management"].includes(state.selectedRole) || isValorPlatformOwner();
 }
 
 function canReviewTrainingResults() {
-  return ["Admin", "Safety"].includes(state.selectedRole);
+  return ["Admin", "Safety", "Management"].includes(state.selectedRole);
 }
 
 function canAccreditTraining() {
@@ -2747,7 +2729,7 @@ function canAccessSelectedArea(account) {
   if (!account) return false;
   if (account.role === "Foreman") return Boolean(account.area) && account.area === state.selectedArea;
   if (state.selectedArea === "bundleLab") {
-    return ["Admin", "Quality", "Safety"].includes(account.role);
+    return ["Admin", "Quality", "Management"].includes(account.role);
   }
   if (!state.selectedArea) return ["Safety", "Quality", "Admin"].includes(account.role);
   if (account.area && account.area !== state.selectedArea && !["Safety", "Quality", "Admin"].includes(account.role)) return false;
@@ -2756,15 +2738,15 @@ function canAccessSelectedArea(account) {
 }
 
 function canManageBundlePlanner() {
-  return ["Admin", "Quality"].includes(state.selectedRole);
+  return ["Admin", "Quality", "Management"].includes(state.selectedRole);
 }
 
 function canUpdateBundleProductionStatus() {
-  return ["Admin", "Quality", "Foreman"].includes(state.selectedRole);
+  return ["Admin", "Quality", "Management"].includes(state.selectedRole) || (state.selectedRole === "Foreman" && !isShopForeman());
 }
 
 function canUseQualityControl() {
-  return ["Admin", "Quality"].includes(state.selectedRole) && ["rebarFab", "rebarInstall"].includes(state.selectedArea);
+  return ["Admin", "Quality", "Management"].includes(state.selectedRole) && ["rebarFab", "rebarInstall"].includes(state.selectedArea);
 }
 
 function isApproverMode() {
@@ -2784,7 +2766,7 @@ function canUseTimesheets() {
 }
 
 function canManageSafetyCases() {
-  return ["Admin", "Safety"].includes(state.selectedRole);
+  return ["Admin", "Safety", "Management"].includes(state.selectedRole);
 }
 
 const shopInspectionAreas = ["rebarFab", "solarPiles", "skids"];
@@ -2809,6 +2791,7 @@ function renderWorkspaceNavigation(tabs) {
 
 function availableTabs() {
   if (state.selectedArea === "bundleLab") {
+    if (!["Admin", "Quality", "Management"].includes(state.selectedRole)) return [];
     return [
       ["bundlePlanner", "Fab Tracking", "Rastreo fab."]
     ];
@@ -2834,32 +2817,37 @@ function availableTabs() {
       ["inspectionLog", "Inspection Log", "Registro de inspecciones"],
       ["training", "Training & Competency", "Capacitacion"],
       ...(state.selectedArea === "rebarInstall" ? [["iraCompliance", "IRA Compliance", "Cumplimiento IRA"]] : []),
-      ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
       ...auditTabs,
       ["safety", "Safety Forms", "Documentos de seguridad"],
       ["employeeIncidents", "Employee Incidents", "Incidentes de empleados"],
-      ["drugTesting", "Drug Testing", "Pruebas antidopaje"],
-      ["documents", "Documents", "Documentos"],
-      ["setup", "Employees / Departments", "Empleados / Departamentos"]
+      ["drugTesting", "Drug Testing", "Pruebas antidopaje"]
     ];
   }
+  if (state.selectedRole === "Payroll") return [["timesheet", "Timesheets", "Registro de horas"], ["setup", "People", "Personas"]];
   if (state.selectedRole === "Foreman") {
-    return [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]];
+    if (!state.auth?.area || state.selectedArea !== state.auth.area) return [];
+    if (!isShopForeman()) return [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"], ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"], ["inspectionLog", "Inspection Log", "Registro de inspecciones"], ["timesheet", "Timesheets", "Registro de horas"], ["setup", "People", "Personas"]];
+    return [
+      ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"],
+      ["inspectionLog", "Inspection Log", "Registro de inspecciones"],
+      ["timesheet", "Timesheets", "Registro de horas"],
+      ["setup", "People", "Personas"]
+    ];
   }
   return [
     ["training", "Training & Competency", "Capacitacion"],
-    ...(canManageSafetyCases() ? [
+    ...((canManageSafetyCases() || isFullWorkspaceRole()) ? [
       ["safetyCases", "Incident Management", "Gestion de incidentes"],
       ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"],
       ["inspectionLog", "Inspection Log", "Registro de inspecciones"]
     ] : []),
-    ...(canUseTimesheets() ? [["timesheet", "Timesheets", "Registro de horas"]] : []),
-    ...(state.selectedRole === "Admin" && state.selectedArea === "rebarInstall" ? [["iraCompliance", "IRA Compliance", "Cumplimiento IRA"]] : []),
+    ...((canUseTimesheets() || isFullWorkspaceRole()) ? [["timesheet", "Timesheets", "Registro de horas"]] : []),
+    ...(isFullWorkspaceRole() && state.selectedArea === "rebarInstall" ? [["iraCompliance", "IRA Compliance", "Cumplimiento IRA"]] : []),
     ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
     ...auditTabs,
     ["safety", "Safety Forms", "Documentos de seguridad"],
-    ...(state.selectedRole === "Admin" ? [["employeeIncidents", "Employee Incidents", "Incidentes de empleados"]] : []),
-    ...(state.selectedRole === "Admin" ? [["drugTesting", "Drug Testing", "Pruebas antidopaje"]] : []),
+    ...(isFullWorkspaceRole() ? [["employeeIncidents", "Employee Incidents", "Incidentes de empleados"]] : []),
+    ...(isFullWorkspaceRole() ? [["drugTesting", "Drug Testing", "Pruebas antidopaje"]] : []),
     ["documents", "Documents", "Documentos"],
     ...(canUseQualityControl() ? [["qualityControl", "Quality Control", "Control de calidad"]] : []),
     ["jobs", "Jobs / Sites", "Trabajos / sitios"],
@@ -2868,8 +2856,12 @@ function availableTabs() {
 }
 
 function canEditSheet(sheet) {
-  if (state.selectedRole === "Management") return false;
+  if (!sheet || !state.auth || sheet.area !== state.selectedArea) return false;
+  if (state.selectedRole === "Foreman" && (sheet.area !== state.auth.area || (state.auth.area === "rebarInstall" && !sameName(sheet.foreman,state.auth.employeeName || state.auth.name)))) return false;
+  if (state.selectedRole === "Safety") return false;
+  if (state.selectedRole === "Management") return sheet.status !== "Approved";
   if (canUseTimesheets()) return true;
+  if (isShopForeman()) return sheet.area === state.auth.area && sheetIsInFieldEntryEditWindow(sheet) && sheet.status !== "Approved";
   if (roleIsElevated()) return true;
   if (!sheetIsInFieldEntryEditWindow(sheet)) return false;
   if (isApproverMode()) return sheet.area === "rebarInstall" && sheet.status !== "Approved";
@@ -2892,7 +2884,7 @@ function sheetIsInFieldEntryEditWindow(sheet) {
 }
 
 function sheetReadOnlyReason(sheet) {
-  if (state.selectedRole === "Management") return "Management can review but not edit timesheets.";
+  if (state.selectedRole === "Management") return "Approved timesheets are locked for Production Managers.";
   if (isFieldEntryMode() && !sheetIsInFieldEntryEditWindow(sheet)) {
     return "This older week is locked for field entry. Payroll/Admin can edit older records.";
   }
@@ -2959,6 +2951,7 @@ function allJobsForArea() {
 
 function ensureAreaForeman() {
   const foremen = foremenForArea();
+  if (state.auth?.role === "Foreman" && state.auth.area === "rebarInstall") { state.currentForeman = foremen.find(p => sameName(p.name, state.auth.employeeName || state.auth.name))?.name || ""; return; }
   if (!foremen.some((person) => person.name === state.currentForeman)) {
     state.currentForeman = foremen[0]?.name || "";
   }
@@ -3337,18 +3330,18 @@ function rememberedArea() {
 function applyRememberedArea(areaId) {
   state.selectedArea = areaId;
   state.showIntro = false;
-  if (state.auth?.role === "Foreman") state.activeTab = "foundationProgress";
+  if (state.auth?.role === "Foreman") state.activeTab = isShopForeman() ? "timesheet" : "foundationProgress";
   else if (state.auth?.role === "Quality" && ["rebarFab", "rebarInstall"].includes(areaId)) state.activeTab = "qualityControl";
   else state.activeTab = isFieldEntryMode() ? "timesheet" : "dashboard";
 }
 
 function setArea(areaId) {
-  if (state.auth?.role === "Foreman" && areaId !== state.auth.area) return showToast("This department is not assigned to this account");
+  if (!visibleAreaEntries().some(([id]) => id === areaId)) return showToast("This department is not assigned to this account");
   state.selectedArea = areaId;
   forceAreaPicker = false;
   if (state.auth && areaId) rememberArea(areaId);
   state.showIntro = false;
-  state.activeTab = state.auth?.role === "Foreman" ? "foundationProgress" : state.auth ? (isFieldEntryMode() ? "timesheet" : "dashboard") : "dashboard";
+  state.activeTab = state.auth?.role === "Foreman" ? (isShopForeman() ? "timesheet" : "foundationProgress") : state.auth ? (isFieldEntryMode() ? "timesheet" : "dashboard") : "dashboard";
   if (state.auth?.role === "Quality" && ["rebarFab", "rebarInstall"].includes(areaId)) state.activeTab = "qualityControl";
   state.selectedProductionJob = "";
   state.selectedDocumentJob = "";
@@ -3357,6 +3350,7 @@ function setArea(areaId) {
 }
 
 function changeTab(tab) {
+  if (!availableTabs().some(([id]) => id === tab)) return showToast("This section is not available for this account");
   state.activeTab = tab;
   if (tab === "production" && !selectedJobs().some((job) => job.id === state.selectedProductionJob)) {
     state.selectedProductionJob = "";
@@ -3417,10 +3411,13 @@ function applyRoute(route = "") {
     state.selectedArea = "";
   } else {
     const [areaId, tab = "dashboard"] = route.split("/");
-    if (state.auth && areas[areaId] && (state.auth.role !== "Foreman" || state.auth.area === areaId)) {
+    if (state.auth && visibleAreaEntries().some(([id]) => id === areaId)) {
       state.showIntro = false;
       state.selectedArea = areaId;
-      state.activeTab = tab;
+      if (availableTabs().some(([id]) => id === tab)) {
+        state.activeTab = tab;
+        state.selectedPillar = workspaceNavGroups.find(([, , ids]) => ids.includes(tab))?.[3] || "";
+      }
       ensureAreaForeman();
     }
   }
@@ -3576,7 +3573,7 @@ function authFromSupabaseUser(user) {
   const email = String(user?.email || "").toLowerCase();
   const companyCode = String(appMetadata.company_code || (email === ownerEmail ? "VALOR" : "")).toUpperCase();
   const platformOwner = appMetadata.is_owner === true && companyCode === "VALOR";
-  const role = platformOwner ? "Admin" : ["Admin", "Safety", "Quality", "Foreman"].includes(appMetadata.role)
+  const role = platformOwner ? "Admin" : ["Admin", "Safety", "Quality", "Foreman", "Management", "Payroll"].includes(appMetadata.role)
     ? appMetadata.role
     : email === ownerEmail ? "Admin" : "Safety";
   const area = role === "Foreman" && areas[appMetadata.area] ? appMetadata.area : "";
@@ -3587,6 +3584,7 @@ function authFromSupabaseUser(user) {
     uid: user.id,
     email,
     name: appMetadata.display_name || email,
+    employeeName: appMetadata.employee_name || appMetadata.display_name || "",
     role,
     area,
     jobIds,
@@ -3605,7 +3603,7 @@ function isValorPlatformOwner(account = state.auth) {
 }
 
 function workspaceRoleLabel() {
-  return isValorPlatformOwner() ? "Platform Owner" : state.selectedRole;
+  return isValorPlatformOwner() ? "Platform Owner" : state.selectedRole === "Management" ? "Production Manager" : state.selectedRole;
 }
 
 async function loginWithPassword() {
@@ -3684,10 +3682,15 @@ function changeCompany() {
 function leaveWorkspace(chooseCompany) {
   markExplicitSignOut(true);
   cloudSessionGeneration++;
+  clearInterval(workspacePolling);
+  workspaceReady = false; workspaceDirty = false; workspaceConflict = false;
   clearTimeout(cloudSaveTimer);
   pendingRemoteState = null;
   lastCloudPush = "";
+  const company = {code:state.companyCode,name:state.companyName};
+  state = cleanCompanyState(company);
   state.auth = null;
+  purgeWorkspaceCaches();
   if (chooseCompany) {
     state.companyVerified = false;
     state.companyCode = "";
@@ -3815,6 +3818,8 @@ function roleReachableTabIds() {
 }
 
 function selectPillar(pillar) {
+  const target = workspaceNavGroups.find((entry) => entry[3] === pillar);
+  if (!target || !target[2].some((id) => roleReachableTabIds().has(id))) return;
   state.selectedPillar = pillar;
   state.showIntro = false;
   const group = workspaceNavGroups.find((entry) => entry[3] === pillar);
@@ -3869,6 +3874,7 @@ function renderShell() {
   if (state.auth) {
     state.selectedRole = state.auth.role;
   }
+  if (!visibleAreaEntries().some(([id]) => id === state.selectedArea)) { state.selectedArea = ""; return renderGate(); }
   let tabs = availableTabs();
   if (state.selectedPillar) {
     const group = workspaceNavGroups.find((entry) => entry[3] === state.selectedPillar);
@@ -3877,6 +3883,12 @@ function renderShell() {
       if (focused.length) tabs = focused;
     }
   }
+  if (!tabs.length) {
+    state.selectedPillar = "";
+    state.selectedArea = "";
+    return renderGate();
+  }
+  if (state.selectedPillar && !workspaceNavGroups.some(([, , ids, pillar]) => pillar === state.selectedPillar && tabs.some(([id]) => ids.includes(id)))) state.selectedPillar = workspaceNavGroups.find(([, , ids]) => tabs.some(([id]) => ids.includes(id)))?.[3] || "";
   if (!tabs.some(([id]) => id === state.activeTab)) state.activeTab = tabs[0][0];
   const activeTab = tabs.find(([id]) => id === state.activeTab) || ["", "Dashboard", "Panel"];
 
@@ -3909,7 +3921,7 @@ function renderShell() {
           ${isOwnerAccount() ? `<button class="text-button" id="ownerConsoleLink" type="button">Exit to owner console<span class="es">Salir a consola del propietario</span></button>` : ""}
           <button class="text-button" id="changeArea" type="button">Change area<span class="es">Cambiar area</span></button>
           <button class="text-button" id="logout" type="button">Log out<span class="es">Salir</span></button>
-          ${state.selectedRole === "Foreman" ? "" : `<button class="text-button" id="resetDemo" type="button">Reset demo<span class="es">Reiniciar demo</span></button>`}
+          
         </div>
       </aside>
       <main class="workspace">
@@ -3927,13 +3939,13 @@ function renderShell() {
               <p class="eyebrow">Safety recordkeeping · ${area().label}</p>
               <h1>${activeTab[1]}</h1>
               <p class="mobile-section-translation">${activeTab[2]}</p>
-              ${state.selectedRole === "Foreman" ? `<p class="sub">${escapeHtml(state.auth?.name || "Foreman")} · ${t("Foundation progress", "Avance de cimentaciones")}</p>` : isFieldEntryMode() ? `<p class="sub">${state.currentForeman} · ${selectedWeekStart()} to ${state.selectedWeek}</p>` : ""}
+              ${state.selectedRole === "Foreman" ? `<p class="sub">${escapeHtml(state.auth?.name || "Foreman")} · ${escapeHtml(area().label)}</p>` : isFieldEntryMode() ? `<p class="sub">${state.currentForeman} · ${selectedWeekStart()} to ${state.selectedWeek}</p>` : ""}
             </div>
           </div>
           <div class="top-actions">
             <div class="login-pill">Viewing as<span class="es">Viendo como</span><strong>${state.auth?.name || state.selectedRole}</strong><small>${workspaceRoleLabel()}</small></div>
             <div class="login-pill">Department<span class="es">Departamento</span><strong>${area().label}</strong><small>Record filter</small></div>
-            ${state.selectedRole === "Foreman" ? "" : `<label class="select-label">Week starting<span class="es">Semana empieza</span><input id="weekStartSelect" type="date" value="${selectedWeekStart()}" /></label>
+            ${state.activeTab !== "timesheet" && state.selectedRole === "Foreman" ? "" : `<label class="select-label">Week starting<span class="es">Semana empieza</span><input id="weekStartSelect" type="date" value="${selectedWeekStart()}" /></label>
             <div class="login-pill date-pill">Week ending<span class="es">Semana termina</span><strong>${state.selectedWeek}</strong></div>
             ${dateShiftControls("selectedWeek", "Back one week", "Forward one week")}`}
           </div>
@@ -4079,7 +4091,7 @@ async function createOwnerAccount() {
   const password = $("ownerAccountPassword")?.value || "";
   if (!companyCode || !displayName || !email || !password) return showToast("Complete every account field");
   if (password.length < 10) return showToast("Initial password must be at least 10 characters");
-  if (role === "Foreman" && (!area || !jobIds.length)) return showToast("Choose the foreman's department and at least one job");
+  if (role === "Foreman" && (!area || (areas[area]?.mode === "crew" && !jobIds.length))) return showToast("Choose a department; field foremen also need at least one job");
   if (role === "Foreman" && jobIds.some((jobId) => jobById(jobId)?.area !== area)) return showToast("Every assigned job must belong to the selected department");
   const button = $("createOwnerAccountButton");
   button.disabled = true;
@@ -4096,13 +4108,19 @@ async function createOwnerAccount() {
 function toggleOwnerForemanScope(role) {
   const scope = $("ownerForemanScope");
   if (scope) scope.hidden = role !== "Foreman";
+  const jobs = $("ownerForemanJobs");
+  if (jobs) {
+    const field = areas[$("ownerAccountArea")?.value]?.mode === "crew";
+    jobs.hidden = !field;
+    if (!field) jobs.querySelectorAll("input").forEach((input) => { input.checked = false; });
+  }
 }
 
 async function editOwnerAccountAccess(button) {
   if (!isOwnerAccount()) return;
   const account = ownerAdminData.users.find((user) => user.id === button.dataset.ownerEditAccess);
   const role = button.closest("td")?.querySelector("select")?.value;
-  if (!account || !["Admin", "Safety", "Quality"].includes(role) || role === account.role) return;
+  if (!account || !["Admin", "Safety", "Quality", "Management", "Payroll"].includes(role) || role === account.role) return;
   const name = account.display_name || account.email;
   if (!confirm(`Change ${name} from ${account.role} to ${role} in ${account.company_code}? / Confirmar cambio de acceso?`)) return;
   button.disabled = true;
@@ -4155,13 +4173,13 @@ function renderOwnerAdmin() {
           <h3>${t("Create company account", "Crear cuenta de compania")}</h3>
           <p class="sub">Give the person their company code, email, and initial password privately.</p>
           <label>Company<span class="es">Compania</span><select id="ownerAccountCompany">${companies.map((company) => `<option value="${escapeHtml(company.code)}">${escapeHtml(company.name)} (${escapeHtml(company.code)})</option>`).join("")}</select></label>
-          <label>Person's name<span class="es">Nombre de la persona</span><input id="ownerAccountName" autocomplete="name" /></label>
+          <label>Person's name (exact employee name for foremen)<span class="es">Nombre de la persona</span><input id="ownerAccountName" autocomplete="name" /></label>
           <label>Email<span class="es">Correo</span><input id="ownerAccountEmail" type="email" autocomplete="off" /></label>
-          <label>Role<span class="es">Puesto</span><select id="ownerAccountRole" onchange="toggleOwnerForemanScope(this.value)"><option>Admin</option><option selected>Safety</option><option>Quality</option><option>Foreman</option></select></label>
+          <label>Role<span class="es">Puesto</span><select id="ownerAccountRole" onchange="toggleOwnerForemanScope(this.value)"><option>Admin</option><option value="Management">Production Manager</option><option>Payroll</option><option selected>Safety</option><option>Quality</option><option>Foreman</option></select></label>
           <div id="ownerForemanScope" hidden>
-            <label>Foreman department<span class="es">Departamento del capataz</span><select id="ownerAccountArea"><option value="">Select department / Seleccione</option>${accountAreas.map(([id, details]) => `<option value="${escapeHtml(id)}">${escapeHtml(details.label)} / ${escapeHtml(details.es)}</option>`).join("")}</select></label>
-            <fieldset><legend>Foreman job access<span class="es">Trabajos permitidos</span></legend><div class="profile-check-grid">${accountJobs.map((job) => `<label class="checkbox-tile"><input type="checkbox" name="ownerAccountJob" value="${escapeHtml(job.id)}" /><span>${escapeHtml(job.name)}<small>${escapeHtml(areas[job.area]?.label || "")}</small></span></label>`).join("") || `<span class="sub">No active Wind Farm jobs are available.</span>`}</div></fieldset>
-            <p class="sub">Foremen can advance published foundations but cannot configure maps or correct history.</p>
+            <label>Foreman department<span class="es">Departamento del capataz</span><select id="ownerAccountArea" onchange="toggleOwnerForemanScope('Foreman')"><option value="">Select department / Seleccione</option>${accountAreas.map(([id, details]) => `<option value="${escapeHtml(id)}">${escapeHtml(details.label)} / ${escapeHtml(details.es)}</option>`).join("")}</select></label>
+            <fieldset id="ownerForemanJobs" hidden><legend>Foreman job access<span class="es">Trabajos permitidos</span></legend><div class="profile-check-grid">${accountJobs.map((job) => `<label class="checkbox-tile"><input type="checkbox" name="ownerAccountJob" value="${escapeHtml(job.id)}" /><span>${escapeHtml(job.name)}<small>${escapeHtml(areas[job.area]?.label || "")}</small></span></label>`).join("") || `<span class="sub">No active Wind Farm jobs are available.</span>`}</div></fieldset>
+            <p class="sub">Shop foremen use their assigned department. Field foremen also need assigned wind farm jobs.</p>
           </div>
           <label>Initial password<span class="es">Contrasena inicial</span><input id="ownerAccountPassword" type="password" autocomplete="new-password" minlength="10" /></label>
           <button class="primary-action" id="createOwnerAccountButton" type="button" onclick="createOwnerAccount()" ${companies.length ? "" : "disabled"}>${t("Create account", "Crear cuenta")}</button>
@@ -4177,7 +4195,7 @@ function renderOwnerAdmin() {
     <section class="panel">
       <div><h2>${t("Company accounts", "Cuentas de compania")}</h2><p class="sub">Passwords are never displayed or stored in this list.</p></div>
       <div class="table-wrap section-gap"><table><thead><tr><th>Name<span class="es">Nombre</span></th><th>Email<span class="es">Correo</span></th><th>Company<span class="es">Compania</span></th><th>Role<span class="es">Puesto</span></th><th>Status<span class="es">Estado</span></th><th>${t("Edit access", "Editar acceso")}</th></tr></thead><tbody>
-        ${users.map((user) => `<tr><td><strong>${escapeHtml(user.display_name || user.email)}</strong>${user.area ? `<small>${escapeHtml(areas[user.area]?.label || user.area)} · ${(user.job_ids || []).map((jobId) => escapeHtml(jobName(jobId) || jobId)).join(", ")}</small>` : ""}</td><td>${escapeHtml(user.email)}</td><td>${escapeHtml(user.company_code || "Unassigned")}</td><td>${escapeHtml(user.role || "Safety")}</td><td><span class="tag">${user.banned_until ? "Disabled / Desactivada" : "Active / Activa"}</span></td><td>${["Admin", "Safety", "Quality"].includes(user.role) ? `<div class="button-group"><select aria-label="Company role">${setOptions(["Admin", "Safety", "Quality"], user.role)}</select><button class="secondary-action table-action" type="button" data-owner-edit-access="${escapeHtml(user.id)}">${t("Save access", "Guardar acceso")}</button></div>` : t("Job-scoped role", "Rol limitado por trabajo")}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty-state">No accounts loaded.<span class="es">No hay cuentas cargadas.</span></div></td></tr>`}
+        ${users.map((user) => `<tr><td><strong>${escapeHtml(user.display_name || user.email)}</strong>${user.area ? `<small>${escapeHtml(areas[user.area]?.label || user.area)} · ${(user.job_ids || []).map((jobId) => escapeHtml(jobName(jobId) || jobId)).join(", ")}</small>` : ""}</td><td>${escapeHtml(user.email)}</td><td>${escapeHtml(user.company_code || "Unassigned")}</td><td>${escapeHtml(user.role || "Safety")}</td><td><span class="tag">${user.banned_until ? "Disabled / Desactivada" : "Active / Activa"}</span></td><td>${["Admin", "Safety", "Quality", "Management", "Payroll"].includes(user.role) ? `<div class="button-group"><select aria-label="Company role">${setOptions(["Admin", "Safety", "Quality", "Management", "Payroll"], user.role, (role) => role === "Management" ? "Production Manager" : role)}</select><button class="secondary-action table-action" type="button" data-owner-edit-access="${escapeHtml(user.id)}">${t("Save access", "Guardar acceso")}</button></div>` : t("Job-scoped role", "Rol limitado por trabajo")}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty-state">No accounts loaded.<span class="es">No hay cuentas cargadas.</span></div></td></tr>`}
       </tbody></table></div>
     </section>
   `;
@@ -4218,6 +4236,7 @@ function renderOwnerConsole() {
 }
 
 function renderActiveTab() {
+  if (!availableTabs().some(([id]) => id === state.activeTab)) return `<div class="notice">Access not available for this account. / Acceso no disponible.</div>`;
   if (state.activeTab === "bundlePlanner") return renderBundlePlanner();
   if (state.activeTab === "timesheet") return renderTimesheet();
   if (state.activeTab === "production") return renderProduction();
@@ -4230,7 +4249,7 @@ function renderActiveTab() {
   if (state.activeTab === "safety") return renderSafetyForms();
   if (state.activeTab === "safetyCases") return renderSafetyCases();
   if (state.activeTab === "workerSafetyInbox") return renderWorkerSafetyInbox();
-  if (state.activeTab === "inspectionLog" && canManageSafetyCases()) return renderInspectionLog();
+  if (state.activeTab === "inspectionLog" && (canManageSafetyCases() || isFullWorkspaceRole() || state.selectedRole === "Foreman")) return renderInspectionLog();
   if (state.activeTab === "employeeIncidents") return renderEmployeeIncidents();
   if (state.activeTab === "drugTesting") return renderDrugTesting();
   if (state.activeTab === "audits") return renderFieldAudits();
@@ -7219,7 +7238,7 @@ function timesheetSummaryTable(sheet) {
   const showReimbursements = canManagePayrollAdjustments();
   return `
     <table>
-      <thead><tr><th>Employee</th><th>Role</th><th>Total</th>${area().perDiem ? "<th>Per diem</th>" : ""}${showReimbursements ? "<th>Reimbursement</th>" : ""}</tr></thead>
+      <thead><tr><th>Employee</th><th>Role</th><th>Total</th>${area().perDiem && canEnterMoney() ? "<th>Per diem</th>" : ""}${showReimbursements ? "<th>Reimbursement</th>" : ""}</tr></thead>
       <tbody>
         ${sheet.rows
           .map((row) => {
@@ -7419,7 +7438,7 @@ function deliverableTimesheetTable(sheets) {
   if (!rows.length) return `<p class="sub">No timesheets found for this selection.</p>`;
   return `
     <table>
-      <thead><tr><th>Week</th><th>Foreman / crew</th><th>Job</th><th>Employee</th><th>Role</th><th>Total</th>${area().perDiem ? "<th>Per diem</th>" : ""}${showReimbursements ? "<th>Reimbursement</th><th>Reimb. note</th>" : ""}</tr></thead>
+      <thead><tr><th>Week</th><th>Foreman / crew</th><th>Job</th><th>Employee</th><th>Role</th><th>Total</th>${area().perDiem && canEnterMoney() ? "<th>Per diem</th>" : ""}${showReimbursements ? "<th>Reimbursement</th><th>Reimb. note</th>" : ""}</tr></thead>
       <tbody>
         ${rows
           .map(({ sheet, row, total }) => `<tr><td>${sheet.weekStart || weekRangeDates(sheet.week).start} to ${sheet.week}</td><td><strong>${sheet.foreman}</strong><br><small>${sheet.group || crewNameForForeman(sheet.foreman)}</small></td><td>${jobName(sheet.jobId)}</td><td><strong>${row.employee}</strong>${row.borrowed ? '<span class="tag">Borrowed</span>' : ""}</td><td>${rowRole(row)}</td><td>${preciseNumber(total)}</td>${area().perDiem ? `<td>${money(row.perDiem)}</td>` : ""}${showReimbursements ? `<td>${money(row.reimbursement)}</td><td>${escapeHtml(row.reimbursementNote || "")}</td>` : ""}</tr>`)
@@ -7756,7 +7775,7 @@ function renderWindFoundationSummary(items) {
 function renderTimesheet() {
   const sheet = currentSheet();
   const editable = canEditSheet(sheet);
-  const useCards = isFieldEntryMode();
+  const useCards = isFieldEntryMode() && !canEnterMoney();
   const isCrewArea = area().mode === "crew";
   const showPayrollAdjustments = canManagePayrollAdjustments();
   const foremen = [...new Set([...foremenForArea().map((person) => person.name), sheet.foreman].filter(Boolean))];
@@ -7775,7 +7794,7 @@ function renderTimesheet() {
       <div class="form-grid section-gap">
         <label>Week starting<span class="es">Semana empieza</span><input id="sheetWeekStart" type="date" value="${sheet.weekStart || weekRangeDates(sheet.week).start}" ${!editable ? "disabled" : ""} /></label>
         <label>Week ending<span class="es">Semana termina</span><input value="${sheet.week}" disabled /></label>
-        <label>Foreman<span class="es">Capataz</span><select id="sheetForeman" ${!editable || !foremen.length ? "disabled" : ""}>${foremen.length ? setOptions(foremen, sheet.foreman, escapeHtml, escapeHtml) : '<option>No foreman assigned</option>'}</select></label>
+        <label>Foreman<span class="es">Capataz</span><select id="sheetForeman" ${!editable || !foremen.length || (state.auth?.role === "Foreman" && state.auth.area === "rebarInstall") ? "disabled" : ""}>${foremen.length ? setOptions(foremen, sheet.foreman, escapeHtml, escapeHtml) : '<option>No foreman assigned</option>'}</select></label>
         ${isCrewArea ? "" : `<label>Shift<span class="es">Turno</span><select id="sheetGroup" ${!editable ? "disabled" : ""}>${setOptions(groupOptions(), sheet.group)}</select></label>`}
         <label>Status<span class="es">Estado</span><select id="sheetStatus" ${!canUseTimesheets() ? "disabled" : ""}>${setOptions(["Draft", "Submitted", "Approved"], sheet.status)}</select></label>
       </div>
@@ -7786,7 +7805,7 @@ function renderTimesheet() {
         <table class="entry-table ${!editable ? "locked" : ""}">
           <thead>
             <tr>
-              <th>Employee</th><th>Role</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th><th>PTO</th><th>Sick</th>${area().perDiem ? "<th>Per diem</th>" : ""}${showPayrollAdjustments ? `<th>Reimbursement<span class="es">Reembolso</span></th><th>Reimb. note<span class="es">Nota reembolso</span></th>` : ""}${area().dol ? "<th>DOL</th>" : ""}<th>Total</th><th>Notes</th><th>Actions</th>
+              <th>Employee</th><th>Role</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th><th>PTO</th><th>Sick</th>${area().perDiem && canEnterMoney() ? "<th>Per diem</th>" : ""}${showPayrollAdjustments ? `<th>Reimbursement<span class="es">Reembolso</span></th><th>Reimb. note<span class="es">Nota reembolso</span></th>` : ""}${area().dol ? "<th>DOL</th>" : ""}<th>Total</th><th>Notes</th><th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -7851,7 +7870,7 @@ function renderForemanTimeRow(row, index, editable) {
       ${days.map((day) => `<td><input data-row="${index}" data-field="${day}" type="number" min="0" step="0.25" value="${row[day] || 0}" ${disabled} />${!area().dol ? `<label class="mini-check"><input data-row="${index}" data-field="lightDuty.${day}" type="checkbox" ${row.lightDuty?.[day] ? "checked" : ""} ${disabled} /> LD</label>` : ""}</td>`).join("")}
       <td><input data-row="${index}" data-field="pto" type="number" min="0" step="0.25" value="${row.pto || 0}" ${disabled} /></td>
       <td><input data-row="${index}" data-field="sick" type="number" min="0" step="0.25" value="${row.sick || 0}" ${disabled} /></td>
-      ${area().perDiem ? `<td><div class="money-input"><span>$</span><input data-row="${index}" data-field="perDiem" type="number" min="0" step="1" value="${row.perDiem || 0}" ${disabled} /></div></td>` : ""}
+      ${area().perDiem && canEnterMoney() ? `<td><div class="money-input"><span>$</span><input data-row="${index}" data-field="perDiem" type="number" min="0" step="1" value="${row.perDiem || 0}" ${disabled} /></div></td>` : ""}
       <td><strong>${number(rowHours(row) + Number(row.pto || 0) + Number(row.sick || 0))}</strong></td>
       <td><input class="compact-note" data-row="${index}" data-field="notes" value="${row.notes || ""}" ${disabled} /></td>
       <td><div class="row-actions timesheet-row-actions"><button class="secondary-action icon-action clear-action" data-clear-row="${index}" type="button" ${disabled}>Clear Hours<span class="es">Borrar horas</span></button><button class="danger-action icon-action" data-delete-row="${index}" type="button" ${disabled}>Remove<span class="es">Quitar</span></button></div></td>
@@ -7879,7 +7898,7 @@ function renderWorkerCard(row, index, editable) {
         <label>Role<span class="es">Puesto</span><select data-row="${index}" data-field="roleOverride" ${disabled}><option value="">${person.role || "Role"}</option>${setOptions(roleOptionsForArea(state.selectedArea, row.roleOverride || person.role), row.roleOverride || "")}</select></label>
         <label>PTO<span class="es">Permiso</span><input data-row="${index}" data-field="pto" type="number" min="0" step="0.25" value="${row.pto || 0}" ${disabled} /></label>
         <label>Sick<span class="es">Enfermo</span><input data-row="${index}" data-field="sick" type="number" min="0" step="0.25" value="${row.sick || 0}" ${disabled} /></label>
-        ${area().perDiem ? `<label>Per diem<span class="es">Viatico</span><div class="money-input"><span>$</span><input data-row="${index}" data-field="perDiem" type="number" min="0" step="1" value="${row.perDiem || 0}" ${disabled} /></div></label>` : ""}
+        ${area().perDiem && canEnterMoney() ? `<label>Per diem<span class="es">Viatico</span><div class="money-input"><span>$</span><input data-row="${index}" data-field="perDiem" type="number" min="0" step="1" value="${row.perDiem || 0}" ${disabled} /></div></label>` : ""}
         ${area().dol ? `<div class="static-field">DOL<span class="es">Aprendiz</span><strong>${person.dol ? "Yes" : "No"}</strong></div>` : ""}
       </div>
       <label class="card-notes">Notes<span class="es">Notas</span><textarea data-row="${index}" data-field="notes" ${disabled}>${row.notes || ""}</textarea></label>
@@ -7921,7 +7940,7 @@ function renderTimesheetRow(row, index, editable) {
       ${days.map((day) => `<td><input data-row="${index}" data-field="${day}" type="number" min="0" step="0.25" value="${row[day] || 0}" ${disabled} />${!area().dol ? `<label class="mini-check"><input data-row="${index}" data-field="lightDuty.${day}" type="checkbox" ${row.lightDuty?.[day] ? "checked" : ""} ${disabled} /> LD</label>` : ""}</td>`).join("")}
       <td><input data-row="${index}" data-field="pto" type="number" min="0" step="0.25" value="${row.pto || 0}" ${disabled} /></td>
       <td><input data-row="${index}" data-field="sick" type="number" min="0" step="0.25" value="${row.sick || 0}" ${disabled} /></td>
-      ${area().perDiem ? `<td><div class="money-input"><span>$</span><input data-row="${index}" data-field="perDiem" type="number" min="0" step="1" value="${row.perDiem || 0}" ${disabled} /></div></td>` : ""}
+      ${area().perDiem && canEnterMoney() ? `<td><div class="money-input"><span>$</span><input data-row="${index}" data-field="perDiem" type="number" min="0" step="1" value="${row.perDiem || 0}" ${disabled} /></div></td>` : ""}
       ${canManagePayrollAdjustments() ? `<td><div class="money-input"><span>$</span><input data-row="${index}" data-field="reimbursement" type="number" min="0" step="0.01" value="${row.reimbursement || 0}" ${disabled} /></div></td><td><input class="compact-note" data-row="${index}" data-field="reimbursementNote" value="${escapeHtml(row.reimbursementNote || "")}" placeholder="Reason" ${disabled} /></td>` : ""}
       ${area().dol ? `<td>${person.dol ? "Yes" : ""}</td>` : ""}
       <td><strong>${rowHours(row) + Number(row.pto || 0) + Number(row.sick || 0)}</strong></td>
@@ -10895,12 +10914,18 @@ function renderDeliverables() {
 }
 
 function renderSetup() {
+  if (state.selectedRole === "Foreman") return renderForemanPeople();
   const canManage = canManagePeopleSetup();
   const canEditRates = canEditPayRates();
   const departmentManager = canManage ? renderDepartmentManager() : "";
   const positionManager = canManage ? renderWorkerPositionManager() : "";
   const peopleSetup = area().mode === "crew" ? renderCrewSetup(canManage, canEditRates) : renderShiftSetup(canManage, canEditRates);
   return `${positionManager}${peopleSetup}${departmentManager}`;
+}
+
+function renderForemanPeople() {
+  const people = peopleForArea().filter(p => state.auth?.area !== "rebarInstall" || p.group === crewNameForForeman(state.currentForeman) || sameName(p.name, state.currentForeman));
+  return `<section class="panel"><h2>${t("People", "Personas")}</h2><p class="sub">${escapeHtml(area().label)}</p><div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Shift / Crew</th>${canEditPayRates() ? "<th>Hourly rate</th>" : ""}</tr></thead><tbody>${people.map(p=>`<tr><td>${escapeHtml(p.name)}</td><td>${escapeHtml(p.role)}</td><td>${escapeHtml(p.group)}</td>${canEditPayRates() ? `<td><input type="number" min="0" step="0.01" data-person-field="hourlyRate" data-person-name="${escapeHtml(p.name)}" value="${Number(p.hourlyRate)||0}"></td>` : ""}</tr>`).join("")}</tbody></table></div></section>`;
 }
 
 function workerPositionsForArea(areaId = state.selectedArea, includeArchived = false) {
@@ -11321,7 +11346,7 @@ function renderCrewSetup(canManage, canEditRates) {
         <label>Add existing worker<span class="es">Agregar trabajador existente</span><select id="crewExistingWorker" ${!canManage ? "disabled" : ""}><option value="">Select worker</option>${setOptions(availableWorkers, "", (person) => `${person.name} - ${person.role}`, (person) => person.name)}</select></label>
         <label>Or type new name<span class="es">O escriba nombre nuevo</span><input id="crewNewName" placeholder="Name" ${!canManage ? "disabled" : ""} /></label>
         <label>Role<span class="es">Puesto</span><select id="crewNewRole" ${!canManage ? "disabled" : ""}>${setOptions(roleOptionsForArea().filter((role) => role !== "Foreman"), roleOptionsForArea().includes("Rodbuster") ? "Rodbuster" : roleOptionsForArea().find((role) => !["Foreman", "Unassigned"].includes(role)) || "Unassigned")}</select></label>
-        <label>Hourly rate<span class="es">Pago por hora</span><div class="money-input"><span>$</span><input id="crewHourlyRate" type="number" min="0" step="0.01" placeholder="0.00" ${!canManage ? "disabled" : ""} /></div></label>
+        <label>Hourly rate<span class="es">Pago por hora</span><div class="money-input"><span>$</span><input id="crewHourlyRate" type="number" min="0" step="0.01" placeholder="0.00" disabled /></div></label>
         <label class="check-label"><input id="crewNewDol" type="checkbox" ${!canManage ? "disabled" : ""} /> DOL apprentice</label>
         <button class="primary-action compact-add" id="addCrewPerson" type="button" ${!canManage ? "disabled" : ""}>${t("Add", "Agregar")}</button>
       </div>
@@ -11359,10 +11384,11 @@ function renderShiftSetup(canManage, canEditRates) {
       ${canManage && selectedForeman ? renderForemanRenameTool(selectedForeman) : ""}
       ${renderEmployeeProfilePanel(canEditProfiles)}
       <div class="people-form section-gap">
+        <label>Department<span class="es">Departamento</span><input value="${escapeHtml(area().label)}" disabled /></label>
         <label>Name<span class="es">Nombre</span><input id="personName" ${!canManage ? "disabled" : ""} /></label>
         <label>Role<span class="es">Puesto</span><select id="personRole" ${!canManage ? "disabled" : ""}>${setOptions(roleOptionsForArea(), roleOptionsForArea().includes("Unassigned") ? "Unassigned" : roleOptionsForArea()[1] || roleOptionsForArea()[0])}</select></label>
         <label>Default shift<span class="es">Turno</span><select id="personGroup" ${!canManage ? "disabled" : ""}>${setOptions(groupOptions(), groupOptions()[0] || "")}</select></label>
-        <label>Hourly rate<span class="es">Pago por hora</span><div class="money-input"><span>$</span><input id="personHourlyRate" type="number" min="0" step="0.01" placeholder="0.00" ${!canManage ? "disabled" : ""} /></div></label>
+        <label>Hourly rate<span class="es">Pago por hora</span><div class="money-input"><span>$</span><input id="personHourlyRate" type="number" min="0" step="0.01" placeholder="0.00" disabled /></div></label>
         <button class="primary-action" id="savePerson" type="button" ${!canManage ? "disabled" : ""}>${t("Save person", "Guardar persona")}</button>
       </div>
       <div class="table-wrap section-gap">
@@ -11925,6 +11951,7 @@ function bindTabEvents() {
       if (!editable) return;
       const row = sheet.rows[Number(event.target.dataset.row)];
       const field = event.target.dataset.field;
+      if (["perDiem", "reimbursement", "reimbursementNote", "hourlyRate"].includes(field) && !canEnterMoney(sheet.area)) return;
       const textFields = ["notes", "employee", "roleOverride", "reimbursementNote"];
       const oldValue = event.target.dataset.startValue ?? (field.startsWith("lightDuty.") ? row.lightDuty?.[field.split(".")[1]] || false : row[field]);
       const beforeRow = structuredClone(row);
@@ -12717,6 +12744,7 @@ function autoAssignTrailers() {
 
 function updateSheet(values, message) {
   const sheet = currentSheet();
+  if (!canEditSheet(sheet)) return;
   const changes = Object.entries(values).filter(([key, value]) => sheet[key] !== value);
   Object.assign(sheet, values);
   if (changes.length) {
@@ -12730,6 +12758,7 @@ function updateSheet(values, message) {
 
 function submitSheet() {
   const sheet = currentSheet();
+  if (!canEditSheet(sheet)) return;
   const overlapCount = timesheetOverlapIssues(sheet).length;
   if (!roleIsElevated() && overlapCount) {
     showToast(`This timesheet has daily totals over ${dailyOverlapAuthorizationLimit} hours. Payroll/Admin must authorize before submitting.`);
@@ -13143,7 +13172,7 @@ function updatePersonField(event) {
   const person = personByName(event.target.dataset.personName);
   if (!person) return;
   const field = event.target.dataset.personField;
-  if (field === "hourlyRate" && !canEditPayRates()) return;
+  if (field === "hourlyRate" && (!canEditPayRates() || person.area !== state.selectedArea)) return;
   if (field !== "hourlyRate" && !canManagePeopleSetup()) return;
   const oldValue = person[field];
   const newValue = field === "hourlyRate" ? Number(event.target.value) || 0 : event.target.value;
@@ -13352,7 +13381,8 @@ function savePerson() {
     return;
   }
   const existing = personByName(name);
-  const next = { name, role: $("personRole").value, area: state.selectedArea, group: $("personGroup").value, dol: $("personDol")?.checked || false, hourlyRate: Number($("personHourlyRate")?.value) || 0 };
+  if (existing && existing.area !== state.selectedArea) return showToast("This employee is already assigned to another department");
+  const next = { name, role: $("personRole").value, area: state.selectedArea, group: $("personGroup").value, dol: $("personDol")?.checked || false, hourlyRate: existing?.hourlyRate || 0 };
   if (existing) Object.assign(existing, next);
   else state.people.push(next);
   syncPersonToDrugTesting(existing || next);
@@ -15128,9 +15158,10 @@ function render() {
   if (publicTrainingId) renderPublicTraining();
   else if (!state.companyVerified) renderCompanyLogin();
   else if (!state.auth) renderLogin();
+  else if (!workspaceReady) { $("app").innerHTML = `<main class="login-screen"><section class="login-card"><h1>Verifying workspace access / Verificando acceso</h1><p>Connect to the internet to load authorized records.</p><button class="primary-action" id="retryWorkspace">Retry / Reintentar</button><button class="text-button" id="cancelWorkspace">Log out / Salir</button></section></main>`; $("retryWorkspace").onclick=()=>initCloud(); $("cancelWorkspace").onclick=logoutUser; }
   else if (isOwnerAccount() && state.activeTab === "ownerAdmin") renderOwnerConsole();
   else if (state.showIntro) renderIntro();
-  else if (!state.selectedPillar) renderPillarHub();
+  else if (!state.selectedPillar || !workspaceNavGroups.some(([, , ids, pillar]) => pillar === state.selectedPillar && ids.some((id) => roleReachableTabIds().has(id)))) { state.selectedPillar = ""; renderPillarHub(); }
   else if (!state.selectedArea) {
     const remembered = !forceAreaPicker ? rememberedArea() : "";
     if (remembered) { applyRememberedArea(remembered); renderShell(); }
@@ -15169,12 +15200,12 @@ async function bootstrapApp() {
 bootstrapApp();
 
 window.addEventListener("online", () => {
-  setSyncStatus("pending", "Back online. Syncing saved CrewForge changes...");
-  pushCloud(true);
+  setSyncStatus("pending", "Back online. Syncing pending CrewForge changes...");
+  if (workspaceReady) pushCloud(true); else if (state.auth?.uid) initCloud();
   render();
 });
 
 window.addEventListener("offline", () => {
-  setSyncStatus("offline", "Offline mode. CrewForge will keep working and sync when internet returns.");
+  setSyncStatus("offline", "Offline: keep this page open until your edits sync.");
   render();
 });

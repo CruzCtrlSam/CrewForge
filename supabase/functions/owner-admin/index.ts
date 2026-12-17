@@ -6,8 +6,8 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS"
 };
 
-const allowedRoles = new Set(["Admin", "Safety", "Quality", "Foreman"]);
-const allowedAreas = new Set(["rebarFab", "solarPiles", "rebarInstall"]);
+const allowedRoles = new Set(["Admin", "Safety", "Quality", "Foreman", "Management", "Payroll"]);
+const allowedAreas = new Set(["rebarFab", "solarPiles", "skids", "rebarInstall"]);
 
 function cleanJobIds(value: unknown) {
   if (!Array.isArray(value)) return [];
@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
     if (action === "update_role") {
       const id = String(body?.userId || "");
       const role = String(body?.role || "");
-      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || !["Admin", "Safety", "Quality"].includes(role)) {
+      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || !["Admin", "Safety", "Quality", "Management", "Payroll"].includes(role)) {
         return response({ ok: false, error: "Select an account and a valid office role" }, 400);
       }
       const { data: target, error: targetError } = await admin.auth.admin.getUserById(id);
@@ -106,6 +106,7 @@ Deno.serve(async (req) => {
           display_name: user.app_metadata?.display_name || user.email || "",
           company_code: cleanCode(user.app_metadata?.company_code),
           role: allowedRoles.has(user.app_metadata?.role) ? user.app_metadata.role : "Safety",
+          employee_name: user.app_metadata?.employee_name || user.app_metadata?.display_name || "",
           area: allowedAreas.has(user.app_metadata?.area) ? user.app_metadata.area : "",
           job_ids: cleanJobIds(user.app_metadata?.job_ids),
           banned_until: user.banned_until || null,
@@ -143,23 +144,37 @@ Deno.serve(async (req) => {
       if (!companyCode || !displayName || !email.includes("@") || password.length < 10 || !allowedRoles.has(role)) {
         return response({ ok: false, error: "Complete the company, name, valid email, role, and a 10-character initial password" }, 400);
       }
-      if (role === "Foreman" && (!allowedAreas.has(area) || !jobIds.length)) {
-        return response({ ok: false, error: "Foreman accounts require a valid department and at least one assigned job" }, 400);
+      if (role === "Foreman" && (!area || (area === "rebarInstall" && !jobIds.length))) {
+        return response({ ok: false, error: "Foreman accounts require a department; installation also requires assigned jobs" }, 400);
       }
       const { data: company, error: companyError } = await admin
         .from("companies")
-        .select("code")
+        .select("code,workspace_id")
         .eq("code", companyCode)
         .eq("active", true)
         .maybeSingle();
       if (companyError) throw companyError;
       if (!company) return response({ ok: false, error: "Company not found" }, 404);
 
+      let employeeName = "";
+      if (role === "Foreman") {
+        const { data: workspace, error: workspaceError } = await admin.from("app_state").select("data").eq("id", company.workspace_id).maybeSingle();
+        if (workspaceError) throw workspaceError;
+        const people = Array.isArray(workspace?.data?.people) ? workspace.data.people : [];
+        const departments = Array.isArray(workspace?.data?.customDepartments) ? workspace.data.customDepartments : [];
+        if (!allowedAreas.has(area) && !departments.some(d => d.id === area && d.mode === "shift" && !d.archived)) return response({ok:false,error:"Select a valid department"},400);
+        const matches = people.filter(p => p.area === area && p.role === "Foreman" && String(p.name).trim().toLowerCase() === displayName.toLowerCase());
+        if (matches.length !== 1) return response({ok:false,error:"Add this foreman as an employee in the selected department first. Use their exact employee name."},400);
+        employeeName = matches[0].name;
+        const jobs = Array.isArray(workspace?.data?.jobs) ? workspace.data.jobs : [];
+        if (area === "rebarInstall" && jobIds.some(id => !jobs.some(j => j.id === id && j.area === area && j.jobType === "Wind Farm" && (j.status || "Active") === "Active"))) return response({ok:false,error:"The assigned job must belong to the installation department"},400);
+        if (area !== "rebarInstall" && jobIds.length) return response({ok:false,error:"Shop foremen do not need job assignments"},400);
+      }
       const { data: created, error: createError } = await admin.auth.admin.createUser({
         email,
         password,
         email_confirm: true,
-        app_metadata: { company_code: companyCode, role, display_name: displayName, area, job_ids: jobIds }
+        app_metadata: { company_code: companyCode, role, display_name: displayName, area, job_ids: jobIds, employee_name: employeeName }
       });
       if (createError || !created.user) return response({ ok: false, error: createError?.message || "Account could not be created" }, 400);
 
