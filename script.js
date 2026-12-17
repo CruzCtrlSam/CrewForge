@@ -5617,22 +5617,29 @@ function trainingShareRecord(course) {
 }
 
 async function publishTrainingShare(course, companyCode) {
-  if (!cloud || !course?.id) return;
+  if (!cloud || !course?.id) return "No connection to publish the link.";
   try {
-    await cloud.from("training_shares").upsert({
+    const { error } = await cloud.from("training_shares").upsert({
       id: course.id,
       company_code: String(companyCode || state.companyCode || "").toUpperCase(),
       course: trainingShareRecord(course),
       updated_at: new Date().toISOString()
     });
+    if (error) { console.warn("Could not publish training share.", error); return error.message || "Publish rejected."; }
+    return "";
   } catch (error) {
     console.warn("Could not publish training share.", error);
+    return String(error?.message || error);
   }
 }
 
 async function copyTrainingLink(courseId) {
   const course = (state.trainingCourses || []).find((entry) => entry.id === courseId);
-  if (course) await publishTrainingShare(course, state.companyCode);
+  if (course) {
+    const shareError = await publishTrainingShare(course, state.companyCode);
+    if (shareError) showToast("Link copied, but publishing for outside workers failed: " + shareError);
+    else showToast("Training published for workers.");
+  }
   const link = trainingShareUrl(courseId);
   try {
     await navigator.clipboard.writeText(link);
