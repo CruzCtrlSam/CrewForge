@@ -107,7 +107,7 @@ test("both exit paths render immediately despite stalled realtime and failed aut
     const state = { auth: { uid: "test" }, companyVerified: true, companyCode: "VALOR", selectedArea: "skids" };
     const events = [];
     const context = vm.createContext({
-      state, cloudSessionGeneration: 0, cloudSaveTimer: undefined, pendingRemoteState: {}, lastCloudPush: "old",
+      state, forceAreaPicker: true, cloudSessionGeneration: 0, cloudSaveTimer: undefined, pendingRemoteState: {}, lastCloudPush: "old",
       cloudChannel: {}, clearTimeout, clearInterval, workspacePolling: null, markExplicitSignOut: (value) => events.push(value),
       persistLocalState() { throw new Error("Storage quota"); },
       cleanCompanyState: (company) => ({ companyCode: company.code, companyName: company.name }), purgeWorkspaceCaches() {},
@@ -124,8 +124,34 @@ test("both exit paths render immediately despite stalled realtime and failed aut
     assert.equal(context.state.companyCode, destination);
     assert.equal(context.state.auth, null);
     assert.equal(context.pendingRemoteState, null);
+    assert.equal(context.forceAreaPicker, false);
     assert.deepEqual(events, [true, "local", "render"]);
   }
+});
+
+test("switching departments retains an available tab and rejects unassigned departments", () => {
+  const state = { selectedArea: "rebarFab", activeTab: "setup", auth: { role: "Admin" } };
+  const events = [];
+  const context = vm.createContext({
+    state, forceAreaPicker: false,
+    visibleAreaEntries: () => [["rebarFab", {}], ["rebarInstall", {}], ["skids", {}]],
+    availableTabs: () => state.selectedArea === "skids" ? [["training"]] : [["setup"]],
+    isFieldEntryMode: () => false, ensureAreaForeman() {},
+    rememberArea: (id) => events.push(id), renderWorkspaceNavigationChange() {},
+    showToast: (message) => events.push(message)
+  });
+  vm.runInContext(source.slice(source.indexOf("function setArea("), source.indexOf("function changeTab(")), context);
+  context.setArea("rebarInstall", { keepTab: true });
+  assert.equal(state.selectedArea, "rebarInstall");
+  assert.equal(state.activeTab, "setup");
+  context.setArea("unassigned", { keepTab: true });
+  assert.equal(state.selectedArea, "rebarInstall");
+  assert.match(events[1], /not assigned/);
+  context.setArea("skids", { keepTab: true });
+  assert.equal(state.activeTab, "dashboard");
+  context.openDepartmentPicker();
+  assert.equal(state.selectedArea, "");
+  assert.equal(context.forceAreaPicker, true);
 });
 
 test("a connectivity failure makes sign-in retryable without blaming the password", async () => {

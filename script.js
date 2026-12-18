@@ -3363,17 +3363,26 @@ function applyRememberedArea(areaId) {
   else state.activeTab = isFieldEntryMode() ? "timesheet" : "dashboard";
 }
 
-function setArea(areaId) {
+function setArea(areaId, { keepTab = false } = {}) {
   if (!visibleAreaEntries().some(([id]) => id === areaId)) return showToast("This department is not assigned to this account");
+  const previousTab = state.activeTab;
   state.selectedArea = areaId;
   forceAreaPicker = false;
   if (state.auth && areaId) rememberArea(areaId);
   state.showIntro = false;
   state.activeTab = state.auth?.role === "Foreman" ? (isShopForeman() ? "timesheet" : "foundationProgress") : state.auth ? (isFieldEntryMode() ? "timesheet" : "dashboard") : "dashboard";
   if (state.auth?.role === "Quality" && ["rebarFab", "rebarInstall"].includes(areaId)) state.activeTab = "qualityControl";
+  if (keepTab && availableTabs().some(([id]) => id === previousTab)) state.activeTab = previousTab;
   state.selectedProductionJob = "";
   state.selectedDocumentJob = "";
   if (state.auth) ensureAreaForeman();
+  renderWorkspaceNavigationChange();
+}
+
+function openDepartmentPicker() {
+  forceAreaPicker = true;
+  state.selectedArea = "";
+  state.showIntro = false;
   renderWorkspaceNavigationChange();
 }
 
@@ -3653,6 +3662,7 @@ function changeCompany() {
 }
 
 function leaveWorkspace(chooseCompany) {
+  forceAreaPicker = false;
   markExplicitSignOut(true);
   cloudSessionGeneration++;
   clearInterval(workspacePolling);
@@ -3842,6 +3852,20 @@ function renderPillarHub() {
   $("hubOwnerConsole")?.addEventListener("click", openOwnerConsole);
 }
 
+function renderSidebarDepartment() {
+  const departments = visibleAreaEntries();
+  if (departments.length < 2) {
+    return `<div class="area-badge"><span>${t("Department", "Departamento")}</span><strong>${escapeHtml(area().label)}</strong></div>`;
+  }
+  return `
+    <label class="area-badge sidebar-department">
+      <span>${t("Department", "Departamento")}</span>
+      <select id="sidebarDepartment">
+        ${departments.map(([id, info]) => `<option value="${escapeHtml(id)}" ${id === state.selectedArea ? "selected" : ""}>${escapeHtml(info.label)}</option>`).join("")}
+      </select>
+    </label>`;
+}
+
 function renderShell() {
   ensureAreaForeman();
   if (state.auth) {
@@ -3876,11 +3900,7 @@ function renderShell() {
           </div>
           <button class="navigation-close-button" id="navigationCloseButton" type="button" aria-label="Close navigation menu" title="Close menu">&times;</button>
         </div>
-        <div class="area-badge">
-          <span>Department filter</span>
-          <strong>${area().label}</strong>
-          <span class="es">${area().es}</span>
-        </div>
+        ${renderSidebarDepartment()}
         ${state.selectedPillar ? `<button class="text-button nav-back-sections" id="backToPillars" type="button">&larr; ${t("Sections", "Secciones")}</button><div class="active-pillar nav-pillar-${state.selectedPillar}"><strong>${(workspaceNavGroups.find((entry) => entry[3] === state.selectedPillar) || ["", ""])[0]}</strong></div>` : ""}
         <nav class="nav-tabs">
           ${renderWorkspaceNavigation(tabs)}
@@ -3892,7 +3912,7 @@ function renderShell() {
             <small>${workspaceRoleLabel()}</small>
           </div>
           ${isOwnerAccount() ? `<button class="text-button" id="ownerConsoleLink" type="button">Exit to owner console<span class="es">Salir a consola del propietario</span></button>` : ""}
-          <button class="text-button" id="changeArea" type="button">Change area<span class="es">Cambiar area</span></button>
+          ${visibleAreaEntries().length > 1 ? `<button class="text-button" id="changeArea" type="button">${t("Switch department", "Cambiar departamento")}</button>` : ""}
           <button class="text-button" id="logout" type="button">Log out<span class="es">Salir</span></button>
           
         </div>
@@ -3956,11 +3976,12 @@ function renderShell() {
     closeNavigation();
     changeTab(button.dataset.tab);
   }));
-  $("changeArea").addEventListener("click", () => {
-    forceAreaPicker = true;
-    state.selectedArea = "";
-    state.showIntro = false;
-    renderWorkspaceNavigationChange();
+  $("changeArea")?.addEventListener("click", openDepartmentPicker);
+  $("sidebarDepartment")?.addEventListener("change", (event) => {
+    const menuWasOpen = shell?.classList.contains("navigation-open");
+    setArea(event.target.value, { keepTab: true });
+    if (menuWasOpen) $("navigationMenuButton")?.focus();
+    else $("sidebarDepartment")?.focus();
   });
   $("backToPillars")?.addEventListener("click", () => {
     state.selectedPillar = "";
@@ -15323,9 +15344,10 @@ function render() {
   else if (!workspaceReady) { $("app").innerHTML = `<main class="login-screen"><section class="login-card"><h1>Verifying workspace access / Verificando acceso</h1><p>Connect to the internet to load authorized records.</p><button class="primary-action" id="retryWorkspace">Retry / Reintentar</button><button class="text-button" id="cancelWorkspace">Log out / Salir</button></section></main>`; $("retryWorkspace").onclick=()=>initCloud(); $("cancelWorkspace").onclick=logoutUser; }
   else if (isOwnerAccount() && state.activeTab === "ownerAdmin") renderOwnerConsole();
   else if (state.showIntro) renderIntro();
+  else if (forceAreaPicker && !state.selectedArea) renderGate();
   else if (!state.selectedPillar || !workspaceNavGroups.some(([, , ids, pillar]) => pillar === state.selectedPillar && ids.some((id) => roleReachableTabIds().has(id)))) { state.selectedPillar = ""; renderPillarHub(); }
   else if (!state.selectedArea) {
-    const remembered = !forceAreaPicker ? rememberedArea() : "";
+    const remembered = rememberedArea();
     if (remembered) { applyRememberedArea(remembered); renderShell(); }
     else renderGate();
   }
