@@ -6,6 +6,23 @@ const vm = require("node:vm");
 const source = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const login = source.slice(source.indexOf("async function loginWithPassword"), source.indexOf("async function endCloudSession"));
 
+test("the initial-password visibility button preserves the typed value", () => {
+  const fields = {
+    ownerAccountPassword: { type: "password", value: "sample-value" },
+    ownerPasswordSlash: { style: { display: "none" } },
+    ownerPasswordVisibility: { setAttribute(key, value) { this[key] = value; } }
+  };
+  const context = vm.createContext({ $: (id) => fields[id] });
+  vm.runInContext(source.slice(source.indexOf("function toggleOwnerPasswordVisibility"), source.indexOf("function renderOwnerConsole")), context);
+  context.toggleOwnerPasswordVisibility();
+  assert.equal(fields.ownerAccountPassword.type, "text");
+  assert.match(fields.ownerPasswordVisibility["aria-label"], /^Hide password/);
+  context.toggleOwnerPasswordVisibility();
+  assert.equal(fields.ownerAccountPassword.type, "password");
+  assert.equal(fields.ownerAccountPassword.value, "sample-value");
+  assert.match(fields.ownerPasswordVisibility["aria-label"], /^Show password/);
+});
+
 test("trusted Valor ownership combines Admin access and Safety training permissions", () => {
   const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
   const state = { companyCode: "VALOR" };

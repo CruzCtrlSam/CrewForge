@@ -1202,6 +1202,20 @@ textarea {
   margin: 0;
 }
 
+.owner-password-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.owner-password-toggle {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0;
+}
+
 .section-gap-small {
   margin-top: 10px;
 }

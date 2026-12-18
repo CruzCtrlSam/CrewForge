@@ -1777,10 +1777,7 @@ function applyTrainingResultDeletions(workspace, additionalIds = []) {
 
 function remoteNeedsIraRosterMigration(remoteData) {
   const jobs = remoteData?.jobs || [];
-  const substationDeleted = (remoteData?.deletedSeedIds || []).includes(fourHorizonsIraSubstationJob.id);
-  const hasSubstation = jobs.some((job) => job.id === fourHorizonsIraSubstationJob.id || sameName(job.name, fourHorizonsIraSubstationJob.name));
-  return jobs.some((job) => defaultIraRostersByJob[job.id] && Number(job.iraRosterSeedVersion || 0) < 1)
-    || (!substationDeleted && !hasSubstation);
+  return jobs.some((job) => defaultIraRostersByJob[job.id] && Number(job.iraRosterSeedVersion || 0) < 1);
 }
 
 function applyRemoteState(remoteData) {
@@ -1937,7 +1934,6 @@ function upgradeState(next, resetToCurrentWeek = false) {
   next.companyCode = String(next.companyCode || "").toUpperCase();
   if (!next.companyCode || !companyDirectory[next.companyCode]) next.companyVerified = false;
   next.companyName = next.companyName || companyDirectory[next.companyCode]?.name || "";
-  const seedTrialData = !next.companyCode || next.companyCode === "VALOR";
   next.loginEmailDraft = next.loginEmailDraft || "";
   if (next.showIntro === undefined) next.showIntro = true;
   next.foremanAliases = next.foremanAliases || {};
@@ -2196,17 +2192,12 @@ function upgradeState(next, resetToCurrentWeek = false) {
     next.bundlePlanner.selectedSectionId = next.bundlePlanner.bundles[0]?.id || "";
   }
   next.jobLists = {
-    solarClients: next.jobLists?.solarClients?.length || !seedTrialData ? next.jobLists?.solarClients || [] : structuredClone(defaultState.jobLists.solarClients),
-    solarJobNames: next.jobLists?.solarJobNames?.length || !seedTrialData ? next.jobLists?.solarJobNames || [] : structuredClone(defaultState.jobLists.solarJobNames)
+    solarClients: next.jobLists?.solarClients || [],
+    solarJobNames: next.jobLists?.solarJobNames || []
   };
   next.currentForeman = aliasName(next.currentForeman);
   next.setupForeman = aliasName(next.setupForeman);
   next.jobs = next.jobs || [];
-  if (seedTrialData
-    && !next.deletedSeedIds.includes(fourHorizonsIraSubstationJob.id)
-    && !(next.jobs || []).some((job) => job.id === fourHorizonsIraSubstationJob.id || sameName(job.name, fourHorizonsIraSubstationJob.name))) {
-    next.jobs.push(structuredClone(fourHorizonsIraSubstationJob));
-  }
   next.jobs = (next.jobs || []).map((job) => {
     const defaultRoster = defaultIraRostersByJob[job.id];
     const savedRoster = Array.isArray(job.iraRoster)
@@ -2238,7 +2229,6 @@ function upgradeState(next, resetToCurrentWeek = false) {
   if (!next.jobs.some((job) => job.id === next.selectedIraJob && job.iraRequired)) {
     next.selectedIraJob = next.jobs.find((job) => job.iraRequired)?.id || "";
   }
-  if (seedTrialData) seedTrialWindFarmJobs(next);
   next.foundationMaps = (next.foundationMaps || []).map((map) => ({
     ...map,
     id: map.id || `foundation-map-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -2265,9 +2255,6 @@ function upgradeState(next, resetToCurrentWeek = false) {
       conflicts: Array.isArray(hotspot.conflicts) ? hotspot.conflicts : []
     })).filter((hotspot) => hotspot.foundationId)
   })).filter((map) => map.jobId);
-  if (seedTrialData && !next.foundationMaps.some((map) => map.jobId === "wind-laurel")) {
-    next.foundationMaps.push(defaultLaurelFoundationMap());
-  }
   const laurelMap = next.foundationMaps.find((map) => map.id === "foundation-map-laurel-1126");
   if (laurelMap && Number(laurelMap.coordinateRevision || 0) < 2) {
     const correctedCoordinates = new Map(laurelFoundationCoordinates.map(([foundationId, x, y]) => [foundationId, { x, y }]));
@@ -2326,21 +2313,7 @@ function upgradeState(next, resetToCurrentWeek = false) {
       lightDuty: row.lightDuty || {}
     })).filter((row) => !isFictitiousEmployeeName(row.employee));
   });
-  if (seedTrialData) seedCurrentWeekInstallationTrialData(next);
-  if (seedTrialData) bakersfieldControlCodes.forEach((seedItem) => {
-    if (next.deletedSeedIds.includes(seedItem.id) || next.deletedSeedIds.includes(seedItem.jobId)) return;
-    const exists = next.production.some((item) => item.jobId === seedItem.jobId && item.code === seedItem.code);
-    if (!exists) next.production.push(structuredClone(seedItem));
-  });
   next.jobs = next.jobs || [];
-  if (seedTrialData && !next.deletedSeedIds.includes(fourHorizonsJob.id) && !next.jobs.some((job) => job.id === fourHorizonsJob.id || job.number === fourHorizonsJob.number)) {
-    next.jobs.push(structuredClone(fourHorizonsJob));
-  }
-  if (seedTrialData) fourHorizonsControlCodes.forEach((seedItem) => {
-    if (next.deletedSeedIds.includes(seedItem.id) || next.deletedSeedIds.includes(seedItem.jobId)) return;
-    const exists = next.production.some((item) => item.jobId === seedItem.jobId && item.code === seedItem.code);
-    if (!exists) next.production.push(structuredClone(seedItem));
-  });
   next.production.forEach((item) => {
     item.foreman = aliasName(item.foreman);
     if (item.area === "rebarFab" && foremanNames.includes(item.foreman)) {
@@ -3996,25 +3969,6 @@ function renderShell() {
   });
   $("ownerConsoleLink")?.addEventListener("click", openOwnerConsole);
   $("logout").addEventListener("click", logoutUser);
-  $("resetDemo")?.addEventListener("click", () => {
-    const auth = state.auth;
-    const companyCode = state.companyCode;
-    const companyName = state.companyName;
-    const loginEmailDraft = state.loginEmailDraft;
-    state = structuredClone(defaultState);
-    state.auth = auth;
-    state.companyVerified = Boolean(auth);
-    state.companyCode = companyCode;
-    state.companyName = companyName;
-    state.loginEmailDraft = loginEmailDraft;
-    state.showIntro = false;
-    if (auth) {
-      state.selectedRole = auth.role;
-    }
-    saveState();
-    render();
-    syncHistory(true);
-  });
   $("weekStartSelect")?.addEventListener("change", (event) => setSelectedWeekStart(event.target.value));
   bindTabEvents();
 }
@@ -4181,7 +4135,17 @@ function renderOwnerAdmin() {
             <fieldset id="ownerForemanJobs" hidden><legend>Foreman job access<span class="es">Trabajos permitidos</span></legend><div class="profile-check-grid">${accountJobs.map((job) => `<label class="checkbox-tile"><input type="checkbox" name="ownerAccountJob" value="${escapeHtml(job.id)}" /><span>${escapeHtml(job.name)}<small>${escapeHtml(areas[job.area]?.label || "")}</small></span></label>`).join("") || `<span class="sub">No active Wind Farm jobs are available.</span>`}</div></fieldset>
             <p class="sub">Shop foremen use their assigned department. Field foremen also need assigned wind farm jobs.</p>
           </div>
-          <label>Initial password<span class="es">Contrasena inicial</span><input id="ownerAccountPassword" type="password" autocomplete="new-password" minlength="10" /></label>
+          <div>
+            <label for="ownerAccountPassword">Initial password<span class="es">Contrasena inicial</span></label>
+            <div class="owner-password-field">
+              <input id="ownerAccountPassword" type="password" autocomplete="new-password" minlength="10" />
+              <button class="secondary-action owner-password-toggle" id="ownerPasswordVisibility" type="button" aria-controls="ownerAccountPassword" aria-label="Show password / Mostrar contrasena" title="Show password / Mostrar contrasena" onclick="toggleOwnerPasswordVisibility()">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path id="ownerPasswordSlash" d="m3 3 18 18" style="display:none"/>
+                </svg>
+              </button>
+            </div>
+          </div>
           <button class="primary-action" id="createOwnerAccountButton" type="button" onclick="createOwnerAccount()" ${companies.length ? "" : "disabled"}>${t("Create account", "Crear cuenta")}</button>
         </article>
       </div>
@@ -4199,6 +4163,18 @@ function renderOwnerAdmin() {
       </tbody></table></div>
     </section>
   `;
+}
+
+function toggleOwnerPasswordVisibility() {
+  const input = $("ownerAccountPassword");
+  const button = $("ownerPasswordVisibility");
+  if (!input || !button) return;
+  const reveal = input.type === "password";
+  const label = reveal ? "Hide password / Ocultar contrasena" : "Show password / Mostrar contrasena";
+  input.type = reveal ? "text" : "password";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  $("ownerPasswordSlash").style.display = reveal ? "" : "none";
 }
 
 function renderOwnerConsole() {
@@ -13763,7 +13739,7 @@ async function uploadJobDocuments(event) {
 
   const oversized = files.find((file) => file.size > MAX_DEMO_DOCUMENT_BYTES);
   if (oversized) {
-    showToast(`${oversized.name} is over the 25 MB demo limit`);
+    showToast(`${oversized.name} is over the 25 MB attachment limit`);
     event.target.value = "";
     return;
   }
@@ -13796,7 +13772,7 @@ async function filesToStoredAttachments(files) {
   const incoming = Array.from(files || []);
   const oversized = incoming.find((file) => file.size > MAX_DEMO_DOCUMENT_BYTES);
   if (oversized) {
-    showToast(`${oversized.name} is over the 25 MB demo limit`);
+    showToast(`${oversized.name} is over the 25 MB attachment limit`);
     return null;
   }
   const attachments = [];
