@@ -3468,15 +3468,15 @@ function applyRoute(route = "") {
 async function resolveCompanyCode(code) {
   const normalized = String(code || "").trim().toUpperCase();
   if (!normalized) return null;
-  if (companyDirectory[normalized]) return companyDirectory[normalized];
+  if (Object.hasOwn(companyDirectory, normalized)) return companyDirectory[normalized];
   if (!cloud || !navigator.onLine) return null;
   try {
     const { data, error } = await cloud.rpc("resolve_company_code", { requested_code: normalized });
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
-    if (!row?.code || !row?.workspace_id) return null;
-    const company = { code: String(row.code).toUpperCase(), name: row.name, workspaceId: row.workspace_id };
-    rememberCompany(company);
+    if (String(row?.code || "").toUpperCase() !== normalized || !row?.workspace_id) return null;
+    const company = { code: normalized, name: row.name, workspaceId: row.workspace_id };
+    try { rememberCompany(company); } catch (error) { console.warn("Could not cache the company.", error); }
     return company;
   } catch (error) {
     console.warn("Company lookup failed.", error);
@@ -3511,13 +3511,10 @@ function renderLogin() {
           <p class="eyebrow">CrewForge</p>
           <h1>${t("Sign in", "Iniciar sesion")}</h1>
         </div>
-        <label>Company code<span class="es">Codigo de compania</span><input id="companyCode" name="companyCode" autocomplete="organization" autocapitalize="characters" spellcheck="false" required value="${escapeHtml(state.companyCode || "")}" /></label>
         <label>Email / username<span class="es">Correo / usuario</span><input id="loginEmail" name="username" type="email" autocomplete="username" required value="${escapeHtml(state.loginEmailDraft || "")}" placeholder="name@company.com" /></label>
         <label>Password<span class="es">Contrasena</span><input id="loginPassword" name="password" type="password" autocomplete="current-password" required /></label>
         <button class="primary-action" id="loginButton" type="submit">${t("Sign in securely", "Iniciar sesion segura")}</button>
-        ${state.companyCode ? "" : `<button class="text-button" id="ownerSignInButton" type="button">${t("Owner sign in", "Acceso del propietario")}</button>`}
-        <a class="secondary-action" id="verifiedWorkerReportEntry" hidden>${t("Worker reporting · No account needed", "Reportes de trabajadores · Sin cuenta")}</a>
-        <p class="sub login-limit">The first secure sign-in needs internet. Afterward, an existing session and saved records remain available during spotty service.</p>
+        <a class="secondary-action" href="./worker-report/">${t("Worker reporting · No account needed", "Reportes de trabajadores · Sin cuenta")}</a>
       </form>
     </main>
   `;
@@ -3525,44 +3522,7 @@ function renderLogin() {
     event.preventDefault();
     loginWithPassword();
   });
-  const companyField = $("companyCode");
-  const refreshWorkerLink = bindLoginWorkerReporting(companyField, $("verifiedWorkerReportEntry"));
-  $("ownerSignInButton")?.addEventListener("click", () => {
-    companyField.value = "VALOR";
-    refreshWorkerLink(0);
-    $("loginEmail").focus();
-  });
-  (companyField.value ? $("loginEmail") : companyField).focus();
-}
-
-function bindLoginWorkerReporting(companyField, workerLink) {
-  const companyValue = () => companyField.value.trim().toUpperCase();
-  let timer;
-  let requestId = 0;
-  const refresh = (delay = 300) => {
-    clearTimeout(timer);
-    const id = ++requestId;
-    const company = companyValue();
-    workerLink.hidden = true;
-    workerLink.removeAttribute("href");
-    if (!cloud || !company) return;
-    const check = async () => {
-      if (!workerLink.isConnected || id !== requestId || companyValue() !== company) return;
-      try {
-        const { data, error } = await cloud.rpc("resolve_worker_reporting_company", { p_name: company });
-        if (error || !data?.code || !workerLink.isConnected || id !== requestId || companyValue() !== company) return;
-        workerLink.href = `./worker-report/?company=${encodeURIComponent(data.code)}`;
-        workerLink.hidden = false;
-      } catch {
-        // Leave the link hidden if the company cannot be checked.
-      }
-    };
-    if (delay) timer = setTimeout(check, delay);
-    else void check();
-  };
-  companyField.addEventListener("input", () => refresh());
-  refresh(0);
-  return refresh;
+  $("loginEmail").focus();
 }
 
 function authFromSupabaseUser(user) {
@@ -3604,11 +3564,8 @@ function workspaceRoleLabel() {
 }
 
 async function loginWithPassword() {
-  const companyField = $("companyCode");
-  const requestedCode = companyField?.value.trim().toUpperCase() || "";
   const email = $("loginEmail")?.value.trim().toLowerCase() || "";
   const password = $("loginPassword")?.value || "";
-  if (!requestedCode) return showToast("Enter your company code. / Escriba el codigo de su compania.");
   if (!email || !password) return showToast("Enter your email and password");
   if (!cloud || !navigator.onLine) return showToast("Connect to the internet for the first secure sign-in");
   const button = $("loginButton");
@@ -3622,10 +3579,6 @@ async function loginWithPassword() {
     showToast(message);
   };
   const currentAttempt = () => button.isConnected && state === previousState;
-  const company = await resolveCompanyCode(requestedCode);
-  if (!currentAttempt()) return;
-  if (!company) return loginError("Company code not recognized or unavailable. / Codigo de compania no reconocido o no disponible.");
-  if (companyField.value.trim().toUpperCase() !== requestedCode) return loginError("Company code changed. Please sign in again. / El codigo cambio. Inicie sesion de nuevo.");
   let result;
   try {
     result = await cloud.auth.signInWithPassword({ email, password });
@@ -3641,10 +3594,13 @@ async function loginWithPassword() {
     return;
   }
   const account = authFromSupabaseUser(data.user);
-  if (account.companyCode !== company.code || companyField.value.trim().toUpperCase() !== requestedCode) {
-    const changed = companyField.value.trim().toUpperCase() !== requestedCode;
-    cloud.auth.signOut({ scope: "local" }).catch((error) => console.warn("Sign-out did not finish.", error));
-    return loginError(changed ? "Company code changed. Please sign in again." : "This account does not belong to the selected company");
+  const company = account.companyCode ? await resolveCompanyCode(account.companyCode) : null;
+  if (!currentAttempt()) return;
+  if (!company || company.code !== account.companyCode) {
+    try { await cloud.auth.signOut({ scope: "local" }); }
+    catch (error) { console.warn("Sign-out did not finish.", error); }
+    if (currentAttempt()) loginError("Could not open the company assigned to this account. Contact your administrator. / No se pudo abrir la compania asignada. Comuniquese con su administrador.");
+    return;
   }
   if (!state.companyVerified || state.companyCode !== company.code) state = stateForCompany(company);
   markExplicitSignOut(false);
@@ -4172,7 +4128,7 @@ function renderOwnerAdmin() {
         </article>
         <article class="owner-admin-section">
           <h3>${t("Create company account", "Crear cuenta de compania")}</h3>
-          <p class="sub">Give the person their company code, email, and initial password privately.</p>
+          <p class="sub">Give the person their email and initial password privately.</p>
           <label>Company<span class="es">Compania</span><select id="ownerAccountCompany">${companies.map((company) => `<option value="${escapeHtml(company.code)}">${escapeHtml(company.name)} (${escapeHtml(company.code)})</option>`).join("")}</select></label>
           <label>Person's name (exact employee name for foremen)<span class="es">Nombre de la persona</span><input id="ownerAccountName" autocomplete="name" /></label>
           <label>Email<span class="es">Correo</span><input id="ownerAccountEmail" type="email" autocomplete="off" /></label>
@@ -15387,19 +15343,22 @@ window.addEventListener("popstate", (event) => {
 
 async function bootstrapApp() {
   if (explicitlySignedOut()) state.auth = null;
-  else if (!publicTrainingId && cloud && state.companyVerified) {
-    const { data } = await cloud.auth.getSession();
-    if (data.session?.user) {
-      const account = authFromSupabaseUser(data.session.user);
-      if (account.companyCode === state.companyCode) {
-        state.auth = account;
-        state.selectedRole = account.role;
-        cacheWorkspaceForAccess();
-      } else {
-        state.auth = null;
+  else if (!publicTrainingId && cloud) {
+    try {
+      const { data } = await cloud.auth.getSession();
+      const user = data?.session?.user;
+      if (user) {
+        const account = authFromSupabaseUser(user);
+        const company = account.companyCode ? await resolveCompanyCode(account.companyCode) : null;
+        if (company && company.code === account.companyCode && !explicitlySignedOut()) {
+          if (!state.companyVerified || state.companyCode !== company.code) state = stateForCompany(company);
+          state.auth = account;
+          state.selectedRole = account.role;
+          cacheWorkspaceForAccess();
+        }
       }
-    } else if (navigator.onLine) {
-      state.auth = null;
+    } catch (error) {
+      console.warn("Could not restore sign-in.", error);
     }
   }
   render();
