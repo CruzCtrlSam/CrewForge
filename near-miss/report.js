@@ -3,6 +3,7 @@
 const form = document.querySelector("#report");
 const statusLine = document.querySelector("#status");
 const submitButton = form.querySelector("button");
+const evidence = addReportPhotos(submitButton);
 const storageKey = "crewforge-valor-near-miss-pending-v1";
 const apiUrl = "https://ehexrdmtqoxjywahqjmh.supabase.co/rest/v1/rpc/submit_valor_near_miss";
 const apiKey = "sb_publishable_6Nal5T6ZOVJpI-yzzvGOxw_Ypre8otF";
@@ -22,7 +23,9 @@ try {
   pending = JSON.parse(sessionStorage.getItem(storageKey));
   if (pending?.p_id) {
     for (const field of fields) form.elements[field].value = pending["p_" + field] || "";
-    statusLine.textContent = "Not yet submitted. Tap Submit report to retry.\nAun no se ha enviado. Toque Enviar reporte para reintentar.";
+    statusLine.textContent = pending.photoCount
+      ? "Reselect photos before retrying. / Vuelva a seleccionar las fotos antes de reintentar."
+      : "Not yet submitted. Tap Submit report to retry.\nAun no se ha enviado. Toque Enviar reporte para reintentar.";
   }
 } catch { pending = null; }
 
@@ -35,16 +38,19 @@ form.addEventListener("submit", async (event) => {
   pending = payload;
   let saved = false;
   try {
-    sessionStorage.setItem(storageKey, JSON.stringify(payload));
+    sessionStorage.setItem(storageKey, JSON.stringify({ ...payload, photoCount: evidence.count }));
     saved = true;
   } catch { /* The filled form still stays open. */ }
   submitButton.disabled = true;
   try {
-    const response = await fetch(apiUrl, {
+    form.inert = true;
+    if (evidence.count) statusLine.textContent = "Uploading photos… / Subiendo fotos…";
+    const url = evidence.count ? apiUrl.replace("submit_valor_near_miss", "submit_report_with_photos") : apiUrl;
+    const response = await fetch(url, {
       method: "POST",
       headers: { apikey: apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15000)
+      body: JSON.stringify(evidence.count ? evidence.payload("valor", payload) : payload),
+      signal: AbortSignal.timeout(evidence.count ? 120000 : 15000)
     });
     if (!response.ok || await response.json() !== payload.p_id) throw new Error("Submission unconfirmed");
     try { sessionStorage.removeItem(storageKey); } catch { /* No further action needed. */ }
@@ -53,10 +59,11 @@ form.addEventListener("submit", async (event) => {
     form.hidden = true;
     statusLine.textContent = "Received by Safety. Pending review.\nRecibido por Seguridad. Pendiente de revision.\nReference / Referencia: " + payload.p_id;
   } catch {
-    statusLine.textContent = saved
+    statusLine.textContent = saved && !evidence.count
       ? "Not confirmed. Saved in this tab. Retry when connected.\nSin confirmar. Guardado en esta pestana. Reintente cuando tenga conexion."
       : "Not confirmed. Keep this page open and retry.\nSin confirmar. No cierre esta pagina y vuelva a intentar.";
   } finally {
+    form.inert = false;
     submitButton.disabled = false;
     statusLine.focus();
   }

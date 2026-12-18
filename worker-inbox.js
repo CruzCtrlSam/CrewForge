@@ -39,6 +39,7 @@ function workerSafetyReportCard(entry) {
       ${escapeHtml(report.location)} · ${entry.reviewed_at ? "Reviewed" : "New"}</summary>
     <p>Received ${escapeHtml(new Date(entry.received_at).toLocaleString())} · Reference ${escapeHtml(entry.id)}</p>
     <dl>${fields}</dl>
+    ${reportPhotoControl("worker", entry.id)}
     ${checks ? `<h3>Checklist</h3><ul>${checks}</ul>` : ""}
     <div class="action-row">
       <button class="secondary-action" type="button" data-worker-report-csv="${escapeHtml(entry.id)}">${t("Download CSV", "Descargar CSV")}</button>
@@ -134,6 +135,7 @@ function renderInspectionLogEntries(entries) {
     `<details class="safety-audit-item section-gap"><summary><strong>${escapeHtml(title)}</strong>
       · ${escapeHtml(String(date || "").slice(0, 10))} · ${escapeHtml(location || "No equipment or location listed")}</summary>
       <p class="sub">${escapeHtml(inspector || "")} · ${escapeHtml(status)} · ${source === "worker" ? "Worker submission" : "Saved record"}</p>
+      ${source === "worker" ? reportPhotoControl("worker", record.id) : ""}
       ${notes.filter(Boolean).map((note) => `<p>${escapeHtml(note)}</p>`).join("")}
       ${rows.length ? `<dl>${rows.map(([item, answer]) => `<dt>${escapeHtml(item)}</dt><dd>${escapeHtml(answer)}</dd>`).join("")}</dl>` : ""}
       <div class="action-row">
@@ -272,3 +274,52 @@ function bindWorkerSafetyInbox() {
   });
   void reload();
 }
+
+function reportPhotoControl(source, id) {
+  return `<div><button class="secondary-action" type="button" data-photo-source="${source}"
+    data-photo-report="${escapeHtml(id)}">${t("View evidence photos", "Ver fotos de evidencia")}</button>
+    <div aria-live="polite"></div></div>`;
+}
+
+document.addEventListener("click", async event => {
+  const button = event.target.closest("[data-photo-report]");
+  if (!button || button.disabled) return;
+  const output = button.nextElementSibling;
+  if (output.querySelector("img")) {
+    output.replaceChildren();
+    button.textContent = t("View evidence photos", "Ver fotos de evidencia");
+    return;
+  }
+  button.disabled = true;
+  output.textContent = t("Loading…", "Cargando…");
+  try {
+    const images = [];
+    for (let slot = 1; slot <= 3; slot++) {
+      const { data, error } = await cloud.rpc("read_report_photo", {
+        p_source: button.dataset.photoSource, p_id: button.dataset.photoReport, p_slot: slot
+      });
+      if (!button.isConnected) return;
+      if (error) throw error;
+      if (!data) break;
+      const image = new Image();
+      image.alt = t("Evidence photo ", "Foto de evidencia ") + slot;
+      image.style.cssText = "max-width:100%;height:auto;display:block;margin:8px auto;cursor:zoom-in";
+      image.src = data;
+      await image.decode();
+      image.onclick = () => {
+        const zoom = image.style.maxWidth === "100%";
+        image.style.maxWidth = zoom ? "none" : "100%";
+        image.style.cursor = zoom ? "zoom-out" : "zoom-in";
+      };
+      images.push(image);
+    }
+    output.style.overflow = "auto";
+    output.replaceChildren(...images);
+    if (images.length) button.textContent = t("Hide photos", "Ocultar fotos");
+    else output.textContent = t("No photos attached.", "Sin fotos adjuntas.");
+  } catch {
+    output.textContent = t("Could not load photos. Retry.", "No se pudieron cargar las fotos. Reintente.");
+  } finally {
+    button.disabled = false;
+  }
+});

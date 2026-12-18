@@ -9998,6 +9998,7 @@ function bindValorNearMissReview() {
         <p>${t("Potential outcome", "Posible consecuencia")}: ${escapeHtml(report.potential_outcome)}</p>
         <p>${t("Hazard still present", "Peligro presente")}: ${labels[report.hazard] || ""} &middot; ${t("Anyone hurt", "Persona lesionada")}: ${labels[report.injury] || ""}</p>
         <p>${labels[report.status] || ""} &middot; ${escapeHtml(report.id)}</p>
+        ${reportPhotoControl("valor", report.id)}
         ${report.review_note ? `<p>${escapeHtml(report.review_note)}</p>` : ""}
         ${report.verified_name ? `<p>${t("Verified employee", "Empleado verificado")}: ${escapeHtml(report.verified_name)}</p>` : ""}
         ${["pending", "follow_up"].includes(report.status) ? `<form data-valor-near-miss-review="${escapeHtml(report.id)}">

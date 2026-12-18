@@ -131,3 +131,27 @@ following month and requires resolution of outstanding reviews. Approval and
 deduplication run in the database. Reports and raffle records are not stored in
 the shared workspace snapshot. Print the plain URL beside the QR code and keep
 that route (or a permanent redirect) when changing hosting.
+
+### Optional report evidence
+
+The no-account worker forms (including the /report/ redirect) and legacy /near-miss/
+accept up to three original JPEG or PNG images of at most 8 MiB each. Originals
+may include camera location metadata. Photos remain in memory until submission.
+After an error retry in the same tab without editing. Reloading requires reselecting
+photos. No-photo submissions continue to use the existing endpoints.
+
+Before releasing the v269 assets, apply the report_photos migration after the
+worker and Valor intake migrations in staging. Verify request limits (allow at
+least 34 MiB for three base64 images plus JSON), database capacity, rate limits,
+timeouts and the largest upload on a phone before production rollout. Include
+private database backups in the evidence retention plan. The new RPC checks
+size and binary signatures/end markers, not full image decoding or malware.
+Original bytes are stored transactionally in a private table, cascade on parent
+deletion and are fetched one at a time by same-company Safety/Admin reviewers.
+No public storage bucket or service key is needed.
+
+For isolated integration tests install Playwright and @electric-sql/pglite
+(tested with 0.3.14) outside the checkout, set NODE_PATH to their node_modules
+and CHROMIUM to a Chromium executable, then run `node tests/report-photos.cjs`.
+Network calls are intercepted, using synthetic images and an in-memory database
+with simulated auth claims. Run the regression suite with `node --test tests/*.test.js`.
