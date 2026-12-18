@@ -19,6 +19,7 @@ const departments = {
 let company;
 let foremen = [];
 let pendingId;
+let evidence;
 let selectedKind;
 const escaped = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const bilingual = ([en, es]) => `${escaped(en)} <span class="es">${escaped(es)}</span>`;
@@ -64,7 +65,7 @@ const priorityButtons = (selected) => `<div class="worker-priority">
 async function workerRpc(method, body) {
   const response = await fetch(companiesEndpoint + method, {
     method: "POST", headers: { apikey: publishableKey, "Content-Type": "application/json" },
-    body: JSON.stringify(body), signal: AbortSignal.timeout(16000)
+    body: JSON.stringify(body), signal: AbortSignal.timeout(body.p_photos ? 120000 : 16000)
   });
   if (!response.ok) throw new Error("Request failed");
   return response.json();
@@ -110,6 +111,7 @@ document.querySelector("#worker-change-company").addEventListener("click", () =>
   companyForm.hidden = false;
   reportForm.hidden = true;
   reportForm.innerHTML = "";
+  evidence = null;
   statusLine.textContent = "";
   companyForm.reset();
   companyForm.elements.company.focus();
@@ -125,6 +127,7 @@ menu.addEventListener("click", (event) => {
   if (!button || !canSwitchReport()) return;
   reportForm.dataset.dirty = "";
   pendingId = null;
+  evidence = null;
   statusLine.textContent = "";
   if (button.dataset.kind === "inspection") {
     selectedKind = null;
@@ -203,6 +206,7 @@ function showReport(kind) {
         [["2", "2 – Good / Bueno"], ["1", "1 – Deficient / Deficiente"], ["0", "0 – Unsafe / Inseguro"], ["na", "N/A"]]);
     });
   }
+  evidence = addReportPhotos(reportForm.querySelector('button[type="submit"]'));
   reportForm.querySelector("input")?.focus();
 }
 
@@ -231,21 +235,27 @@ reportForm.addEventListener("submit", async (event) => {
   }
   pendingId ||= crypto.randomUUID();
   button.disabled = true;
-  statusLine.textContent = "Sending to Safety…";
+  reportForm.inert = true;
+  statusLine.textContent = evidence.count ? "Uploading photos… / Subiendo fotos…" : "Sending to Safety… / Enviando a Seguridad…";
   try {
-    const id = await workerRpc("submit_worker_safety_report", {
+    const payload = {
       p_id: pendingId, p_company: company.code, p_area: area,
       p_kind: equipment ? "shop-inspection" : selectedKind, p_report: report
-    });
+    };
+    const id = evidence.count
+      ? await workerRpc("submit_report_with_photos", evidence.payload("worker", payload))
+      : await workerRpc("submit_worker_safety_report", payload);
     if (id !== pendingId) throw new Error("Submission not confirmed");
     pendingId = null;
     reportForm.dataset.dirty = "";
     reportForm.hidden = true;
     reportForm.innerHTML = "";
+    evidence = null;
     statusLine.textContent = "Received by Safety. / Recibido por Seguridad. Reference: " + id;
   } catch {
     statusLine.textContent = "Submission not confirmed. Keep this page open and retry. / No cierre esta página y vuelva a intentar.";
   } finally {
+    reportForm.inert = false;
     button.disabled = false;
     statusLine.focus();
   }
