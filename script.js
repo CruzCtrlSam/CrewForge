@@ -3502,68 +3502,6 @@ async function resolveCompanyCode(code) {
   }
 }
 
-function renderCompanyLogin() {
-  $("app").innerHTML = `
-    <main class="login-screen">
-      <section class="login-card">
-        <div class="login-logo-stack">
-          <img class="login-icon" src="${asset("./assets/crewforge-app-icon.png")}" alt="CrewForge icon" />
-          <img class="login-wordmark" src="${asset("./assets/crewforge-logo-lockup.png")}" alt="CrewForge" />
-        </div>
-        <div>
-          <p class="eyebrow">Company access</p>
-          <h1>${t("Choose company", "Escoja compania")}</h1>
-          <p class="sub">Enter your company code first. Your sign-in and records will stay inside that company's workspace.</p>
-          <p class="sub es">Ingrese primero el codigo de su compania. Su acceso y registros permaneceran dentro del espacio de esa compania.</p>
-        </div>
-        <label>Company code<span class="es">Codigo de compania</span><input id="companyCode" autocomplete="organization" value="${escapeHtml(state.companyCode || "")}" placeholder="Company code / Codigo" /></label>
-        <button class="primary-action" id="companyButton" type="button">${t("Continue", "Continuar")}</button>
-        <button class="secondary-action" id="ownerSignInButton" type="button">${t("Owner sign in", "Acceso del propietario")}</button>
-      </section>
-    </main>
-  `;
-  const submitCompany = async (requestedCode = "") => {
-    const code = String(requestedCode || $("companyCode").value).trim().toUpperCase();
-    const button = $("companyButton");
-    button.disabled = true;
-    button.innerHTML = t("Checking company...", "Verificando compania...");
-    const company = await resolveCompanyCode(code);
-    if (!company) {
-      button.disabled = false;
-      button.innerHTML = t("Continue", "Continuar");
-      showToast("Company code not recognized");
-      return;
-    }
-    state = stateForCompany(company);
-    state.auth = null;
-    state.selectedArea = "";
-    state.showIntro = false;
-    if (cloud && !explicitlySignedOut()) {
-      const { data } = await cloud.auth.getSession();
-      if (data.session?.user) {
-        const account = authFromSupabaseUser(data.session.user);
-        if (account.companyCode === company.code) {
-          state.auth = account;
-          state.selectedRole = account.role;
-        }
-      }
-    }
-    cacheWorkspaceForAccess();
-    render();
-    syncHistory();
-    if (state.auth) initCloud().catch((error) => console.warn("Cloud connection failed.", error));
-  };
-  $("companyButton").addEventListener("click", () => submitCompany());
-  $("ownerSignInButton").addEventListener("click", () => {
-    $("companyCode").value = "VALOR";
-    submitCompany("VALOR");
-  });
-  $("companyCode").addEventListener("keydown", (event) => {
-    if (event.key === "Enter") submitCompany();
-  });
-  $("companyCode").focus();
-}
-
 function setOptions(values, selected, labeler = (value) => value, valueGetter = (value) => value) {
   return values.map((value) => `<option value="${valueGetter(value)}" ${valueGetter(value) === selected ? "selected" : ""}>${labeler(value)}</option>`).join("");
 }
@@ -3582,45 +3520,45 @@ function incidentDisplayLabel(value) {
 function renderLogin() {
   $("app").innerHTML = `
     <main class="login-screen">
-      <section class="login-card">
+      <form class="login-card" id="loginForm">
         <div class="login-logo-stack">
           <img class="login-icon" src="${asset("./assets/crewforge-app-icon.png")}" alt="CrewForge icon" />
           <img class="login-wordmark" src="${asset("./assets/crewforge-logo-lockup.png")}" alt="CrewForge" />
         </div>
         <div>
-          <p class="eyebrow">${escapeHtml(state.companyName || "CrewForge")}</p>
+          <p class="eyebrow">CrewForge</p>
           <h1>${t("Sign in", "Iniciar sesion")}</h1>
-          <p class="sub">Use the email and password assigned by your company administrator.</p>
-          <p class="sub es">Use el correo y la contrasena asignados por el administrador de su compania.</p>
         </div>
-        <label>Email / username<span class="es">Correo / usuario</span><input id="loginEmail" type="email" autocomplete="username" value="${escapeHtml(state.loginEmailDraft || "")}" placeholder="name@company.com" /></label>
-        <label>Password<span class="es">Contrasena</span><input id="loginPassword" type="password" autocomplete="current-password" /></label>
-        <button class="primary-action" id="loginButton" type="button">${t("Sign in securely", "Iniciar sesion segura")}</button>
+        <label>Company code<span class="es">Codigo de compania</span><input id="companyCode" name="companyCode" autocomplete="organization" autocapitalize="characters" spellcheck="false" required value="${escapeHtml(state.companyCode || "")}" /></label>
+        <label>Email / username<span class="es">Correo / usuario</span><input id="loginEmail" name="username" type="email" autocomplete="username" required value="${escapeHtml(state.loginEmailDraft || "")}" placeholder="name@company.com" /></label>
+        <label>Password<span class="es">Contrasena</span><input id="loginPassword" name="password" type="password" autocomplete="current-password" required /></label>
+        <button class="primary-action" id="loginButton" type="submit">${t("Sign in securely", "Iniciar sesion segura")}</button>
+        ${state.companyCode ? "" : `<button class="text-button" id="ownerSignInButton" type="button">${t("Owner sign in", "Acceso del propietario")}</button>`}
         <a class="secondary-action" id="verifiedWorkerReportEntry" href="./worker-report/?company=${encodeURIComponent(state.companyCode || "")}" hidden>${t("Worker reporting · No account needed", "Reportes de trabajadores · Sin cuenta")}</a>
-        <button class="text-button" id="loginChangeCompany" type="button">Change company<span class="es">Cambiar compania</span></button>
         <p class="sub login-limit">The first secure sign-in needs internet. Afterward, an existing session and saved records remain available during spotty service.</p>
-      </section>
+      </form>
     </main>
   `;
-  $("loginButton").addEventListener("click", loginWithPassword);
-  $("loginEmail").addEventListener("input", (event) => {
-    state.loginEmailDraft = event.target.value.trim();
-    persistLocalState();
+  $("loginForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    loginWithPassword();
   });
-  $("loginPassword").addEventListener("keydown", (event) => {
-    if (event.key === "Enter") loginWithPassword();
+  const companyField = $("companyCode");
+  $("ownerSignInButton")?.addEventListener("click", () => {
+    companyField.value = "VALOR";
+    $("loginEmail").focus();
   });
-  $("loginChangeCompany").addEventListener("click", changeCompany);
   const workerLink = $("verifiedWorkerReportEntry");
   const companyCode = state.companyCode;
   if (cloud && state.companyVerified && companyCode) {
     void cloud.rpc("resolve_worker_reporting_company", { p_name: companyCode }).then(({ data, error }) => {
-      if (!error && workerLink.isConnected && state.companyCode === companyCode && data?.code === companyCode) {
+      if (!error && workerLink.isConnected && companyField.value.trim().toUpperCase() === companyCode && data?.code === companyCode) {
         workerLink.hidden = false;
       }
     }).catch(() => {});
   }
-  $("loginEmail").focus();
+  companyField.addEventListener("input", () => { workerLink.hidden = true; });
+  (companyField.value ? $("loginEmail") : companyField).focus();
 }
 
 function authFromSupabaseUser(user) {
@@ -3662,13 +3600,16 @@ function workspaceRoleLabel() {
 }
 
 async function loginWithPassword() {
+  const companyField = $("companyCode");
+  const requestedCode = companyField?.value.trim().toUpperCase() || "";
   const email = $("loginEmail")?.value.trim().toLowerCase() || "";
   const password = $("loginPassword")?.value || "";
+  if (!requestedCode) return showToast("Enter your company code. / Escriba el codigo de su compania.");
   if (!email || !password) return showToast("Enter your email and password");
   if (!cloud || !navigator.onLine) return showToast("Connect to the internet for the first secure sign-in");
   const button = $("loginButton");
   if (!button || button.disabled) return;
-  const companyCode = state.companyCode;
+  const previousState = state;
   button.disabled = true;
   button.textContent = "Signing in...";
   const loginError = (message) => {
@@ -3676,13 +3617,18 @@ async function loginWithPassword() {
     button.innerHTML = t("Sign in securely", "Iniciar sesion segura");
     showToast(message);
   };
+  const currentAttempt = () => button.isConnected && state === previousState;
+  const company = await resolveCompanyCode(requestedCode);
+  if (!currentAttempt()) return;
+  if (!company) return loginError("Company code not recognized or unavailable. / Codigo de compania no reconocido o no disponible.");
+  if (companyField.value.trim().toUpperCase() !== requestedCode) return loginError("Company code changed. Please sign in again. / El codigo cambio. Inicie sesion de nuevo.");
   let result;
   try {
     result = await cloud.auth.signInWithPassword({ email, password });
   } catch {
     return loginError("Couldn't connect to sign in. Check your connection and try again.");
   }
-  if (!button.isConnected || state.companyCode !== companyCode) return;
+  if (!currentAttempt()) return;
   const { data, error } = result;
   if (error || !data?.user) {
     loginError(error?.name === "AuthRetryableFetchError" || error?.status >= 500
@@ -3691,13 +3637,12 @@ async function loginWithPassword() {
     return;
   }
   const account = authFromSupabaseUser(data.user);
-  if (!account.companyCode || account.companyCode !== state.companyCode) {
-    await cloud.auth.signOut();
-    button.disabled = false;
-    button.innerHTML = t("Sign in securely", "Iniciar sesion segura");
-    showToast("This account does not belong to the selected company");
-    return;
+  if (account.companyCode !== company.code || companyField.value.trim().toUpperCase() !== requestedCode) {
+    const changed = companyField.value.trim().toUpperCase() !== requestedCode;
+    cloud.auth.signOut({ scope: "local" }).catch((error) => console.warn("Sign-out did not finish.", error));
+    return loginError(changed ? "Company code changed. Please sign in again." : "This account does not belong to the selected company");
   }
+  if (!state.companyVerified || state.companyCode !== company.code) state = stateForCompany(company);
   markExplicitSignOut(false);
   state.auth = account;
   state.loginEmailDraft = email;

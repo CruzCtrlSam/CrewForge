@@ -30,13 +30,16 @@ test("trusted Valor ownership combines Admin access and Safety training permissi
   assert.equal(context.workspaceRoleLabel(), "Admin");
 });
 
-function setup(signInWithPassword, persistLocalState = () => {}) {
+function setup(signInWithPassword, persistLocalState = () => {}, requestedCode = "TEST") {
   const events = [];
   const button = { disabled: false, isConnected: true };
-  const state = { companyCode: "TEST" };
-  const fields = { loginButton: button, loginEmail: { value: "test@example.com" }, loginPassword: { value: "test-password" } };
+  const state = { companyCode: "TEST", companyVerified: true };
+  const fields = { loginButton: button, companyCode: { value: requestedCode }, loginEmail: { value: "test@example.com" }, loginPassword: { value: "test-password" } };
   const context = vm.createContext({
-    $: (id) => fields[id], navigator: { onLine: true }, cloud: { auth: { signInWithPassword } },
+    $: (id) => fields[id], navigator: { onLine: true },
+    cloud: { auth: { signInWithPassword, signOut: async () => { events.push("sign-out"); } } },
+    resolveCompanyCode: async (code) => ["TEST", "OTHER"].includes(code) ? { code } : null,
+    stateForCompany: (company) => ({ companyCode: company.code, companyVerified: true }),
     state, authFromSupabaseUser: (user) => user, persistLocalState, console: { warn() {} },
     markExplicitSignOut() {},
     t: (label) => label, showToast: (message) => events.push(message),
@@ -46,6 +49,31 @@ function setup(signInWithPassword, persistLocalState = () => {}) {
   vm.runInContext(login, context);
   return { context, events, button, state };
 }
+
+test("a company code can be changed on the sign-in form", async () => {
+  const user = { uid: "worker", role: "Safety", companyCode: "OTHER" };
+  const { context, state, events } = setup(async () => ({ data: { user } }), undefined, " other ");
+  await context.loginWithPassword();
+  assert.equal(state.companyCode, "TEST");
+  assert.equal(context.state.companyCode, "OTHER");
+  assert.equal(context.state.auth, user);
+  assert.deepEqual(events, ["render", "history", "sync"]);
+});
+
+test("an unknown company blocks authentication and a mismatched account never opens a workspace", async () => {
+  const user = { uid: "worker", companyCode: "OTHER" };
+  let signInCalls = 0;
+  const signIn = async () => { signInCalls++; return { data: { user } }; };
+  const unknown = setup(signIn, undefined, "unknown");
+  await unknown.context.loginWithPassword();
+  assert.equal(signInCalls, 0);
+  assert.match(unknown.events[0], /Company code not recognized/);
+  const mismatch = setup(signIn);
+  await mismatch.context.loginWithPassword();
+  assert.equal(mismatch.state.auth, undefined);
+  assert.equal(mismatch.button.disabled, false);
+  assert.deepEqual(mismatch.events, ["sign-out", "This account does not belong to the selected company"]);
+});
 
 test("verified sign-in opens the workspace without waiting for sync or local cache", async () => {
   const user = { uid: "test", role: "Safety", companyCode: "TEST" };
