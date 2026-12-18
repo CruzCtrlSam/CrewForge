@@ -815,7 +815,7 @@ const rebarFabForemen = ["Daniel Medrano", "Hipolito Pereda"];
 const solarPilesForemen = ["Daniel Medrano", "Hipolito Pereda"];
 const appName = "CrewForge";
 const appTagline = "Crew time and job progress, forged into one.";
-const assetVersion = "67";
+const assetVersion = "68";
 const asset = (path) => `${path}?v=${assetVersion}`;
 const companyPrintBranding = {
   VALOR: { name: "Valor Steel", logo: "./assets/valor-steel-logo.png" }
@@ -3347,7 +3347,7 @@ function reportHeader(title, subtitle = "") {
   const areaLabel = areas[state.selectedArea]?.label || "CrewForge";
   return `
     <div class="print-report-header">
-      <img src="./assets/crewforge-app-icon.png" alt="CrewForge" />
+      <img src="${asset("./assets/crewforge-app-icon.png")}" alt="CrewForge" />
       <div>
         <p class="eyebrow">CrewForge Report</p>
         <h2>${title}</h2>

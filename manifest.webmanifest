@@ -9,7 +9,7 @@
   "theme_color": "#071426",
   "icons": [
     {
-      "src": "./assets/crewforge-app-icon.png",
+      "src": "./assets/crewforge-app-icon.png?v=68",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

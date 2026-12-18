@@ -68,7 +68,9 @@ The CrewForge owner can use **Companies & Accounts / Companias y cuentas** to cr
 - `service-worker.js` - PWA offline cache (holds the `crewforge-vNN` cache name)
 - `manifest.webmanifest` - PWA install metadata
 - `assets/crewforge-app-icon.png` - app/sidebar icon
-- `assets/crewforge-logo-lockup.png` - full logo lockup for the opening screen
+- `assets/crewforge-logo-lockup.png` - Blueprint wordmark, paired with the app icon on the opening screen
+- `assets/crewforge-blueprint.png` - full Blueprint logo for link previews
+- `assets/pillar-{safety,production,labor}.png` - bilingual section chooser thumbnails
 - `assets/crewforge-favicon.png` - browser tab icon
 - `assets/crewforge-thumbnail.png` - Rebar Installation operating area icon
 - `assets/crewforge-rebar-fabrication.png` - Rebar Fabrication operating area icon
