@@ -73,10 +73,17 @@ async function workerRpc(method, body) {
 companyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = companyForm.querySelector("button");
+  const name = companyForm.elements.company.value.trim();
+  if (button.disabled) return;
+  if (!name) {
+    statusLine.textContent = "Enter a company name or code. / Ingrese el nombre o código de la compañía.";
+    return;
+  }
   button.disabled = true;
-  statusLine.textContent = "Checking company…";
+  companyForm.elements.company.readOnly = true;
+  statusLine.textContent = "Checking company… / Verificando compañía…";
   try {
-    company = await workerRpc("resolve_worker_reporting_company", { p_name: companyForm.elements.company.value.trim() });
+    company = await workerRpc("resolve_worker_reporting_company", { p_name: name });
     if (!company?.code) {
       statusLine.textContent = "Worker reporting is unavailable for that company name or code. / Verifique el nombre o código.";
       return;
@@ -91,6 +98,7 @@ companyForm.addEventListener("submit", async (event) => {
   } catch {
     statusLine.textContent = "Could not check the company. Try again when connected. / Intente de nuevo cuando tenga conexión.";
   } finally {
+    companyForm.elements.company.readOnly = false;
     button.disabled = false;
   }
 });
@@ -103,6 +111,7 @@ document.querySelector("#worker-change-company").addEventListener("click", () =>
   reportForm.hidden = true;
   reportForm.innerHTML = "";
   statusLine.textContent = "";
+  companyForm.reset();
   companyForm.elements.company.focus();
 });
 
@@ -243,13 +252,6 @@ reportForm.addEventListener("submit", async (event) => {
 });
 
 document.body.classList.add("worker-report-bg");
-
-const startingCompany = new URLSearchParams(location.search).get("company");
-if (startingCompany) {
-  companyForm.elements.company.value = startingCompany.slice(0, 120);
-  companyForm.requestSubmit();
-}
-
 
 // Add-to-Home-Screen: real install prompt on Android, Share-sheet steps on iPhone.
 (function () {

@@ -2,7 +2,7 @@
   "name": "CrewForge Reporting",
   "short_name": "Reporting",
   "description": "Report a near miss, incident, or inspection.",
-  "start_url": "/worker-report/?company=VALOR",
+  "start_url": "/worker-report/",
   "scope": "/worker-report/",
   "display": "standalone",
   "background_color": "#0c1b2e",

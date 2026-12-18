@@ -3,17 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Valor Steel | Report a Near Miss</title>
+  <title>CrewForge | Report a Near Miss</title>
   <link rel="stylesheet" href="./report.css">
-  <script src="./report.js" defer></script>
+  <script src="./report.js?v=270" defer></script>
 </head>
 <body>
   <main>
-    <img src="../assets/valor-steel-logo.png" alt="Valor Steel" width="150">
     <h1>Report a Near Miss <small lang="es">Reportar un casi accidente</small></h1>
     <p role="note">If someone is hurt or the hazard is still present, notify your supervisor immediately. This form is not monitored for emergencies.
       <small lang="es">Si alguien se lesiono o el peligro sigue presente, avise a su supervisor de inmediato. Este formulario no se monitorea para emergencias.</small></p>
-    <form id="report">
+    <form id="company-check" autocomplete="off">
+      <label>Company name or code <small lang="es">Nombre o código de la compañía</small>
+        <input name="company" maxlength="120" required>
+      </label>
+      <button type="submit">Continue <small lang="es">Continuar</small></button>
+    </form>
+    <form id="report" hidden>
+      <img src="../assets/valor-steel-logo.png" alt="Valor Steel" width="150">
       <label>Your full name <small lang="es">Su nombre completo</small><input name="name" autocomplete="name" required minlength="2" maxlength="100"></label>
       <div class="fields">
         <label>Shop <small lang="es">Taller</small><select name="shop" required>
