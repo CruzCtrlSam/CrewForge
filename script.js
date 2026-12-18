@@ -3144,7 +3144,7 @@ function syncSheetCrewRows(sheet, areaId = sheet.area || state.selectedArea) {
 function syncSheetsForCrew(areaId, crew) {
   let changed = false;
   Object.values(state.sheets || {}).forEach((sheet) => {
-    if (sheet.area !== areaId || sheet.group !== crew) return;
+    if (sheet.area !== areaId || sheet.group !== crew || sheet.status !== "Draft") return;
     changed = syncSheetCrewRows(sheet, areaId) || changed;
   });
   return changed;
@@ -11399,55 +11399,83 @@ function renderBulkPeopleForm() {
   `;
 }
 
+let installationPeopleView = "directory";
+let installationPeopleQuery = "";
+
+function renderInstallationPeopleTable(people, canManage, canEditRates, inCrew = false) {
+  const crewOptions = foremenForArea().map((person) => crewNameForForeman(person.name));
+  return `
+    <div class="table-wrap section-gap">
+      <table>
+        <thead><tr><th>${t("Name", "Nombre")}</th><th>${t("Position", "Puesto")}</th><th>${t("Crew", "Cuadrilla")}</th><th>${t("Drug testing", "Prueba antidopaje")}</th><th>${t("Hourly rate", "Pago por hora")}</th><th>DOL</th><th>${t("Actions", "Acciones")}</th></tr></thead>
+        <tbody>
+          ${people.map((person) => {
+            const name = escapeHtml(person.name);
+            const foreman = person.role === "Foreman";
+            const groups = [...new Set(["", ...crewOptions, person.group || ""])];
+            return `<tr data-person-directory-row data-search-name="${escapeHtml(person.name.toLowerCase())}">
+              <td><strong>${name}</strong></td>
+              <td><select class="table-select" aria-label="Position" data-person-field="role" data-person-name="${name}" ${canManage ? "" : "disabled"}>${setOptions(roleOptionsForArea(state.selectedArea, person.role), person.role, escapeHtml, escapeHtml)}</select></td>
+              <td>${!inCrew && canManage && !foreman ? `<select class="table-select" aria-label="Crew" data-person-field="group" data-person-name="${name}">${setOptions(groups, person.group || "", (group) => escapeHtml(group || "Unassigned / Sin asignar"), escapeHtml)}</select>` : escapeHtml(person.group || "Unassigned")}</td>
+              <td><span class="tag">${person.drugTestingEligible === false ? "No" : "Yes / Si"}</span></td>
+              <td><div class="money-input compact-money"><span>$</span><input aria-label="Hourly rate" data-person-field="hourlyRate" data-person-name="${name}" type="number" min="0" step="0.01" value="${Number(person.hourlyRate) || 0}" ${canEditRates ? "" : "disabled"} /></div></td>
+              <td>${person.dol ? "Yes" : "No"}</td>
+              <td><div class="button-group">
+                ${inCrew ? (canManage && !foreman ? `<button class="secondary-action table-action" data-remove-crew-person="${name}" type="button">${t("Remove from crew", "Quitar de la cuadrilla")}</button>` : "") :
+                  `<button class="secondary-action table-action" data-installation-profile="${name}" type="button">${t("Profile", "Perfil")}</button>
+                  ${canManage ? (foreman
+                    ? `<button class="secondary-action table-action" data-manage-installation-crew="${name}" type="button">${t("Manage crew", "Administrar cuadrilla")}</button>`
+                    : `<button class="danger-action table-action" data-remove-person="${name}" type="button">${t("Delete employee", "Borrar empleado")}</button>`) : ""}`}
+              </div></td>
+            </tr>`;
+          }).join("") || `<tr><td colspan="7">${t(inCrew ? "No crew members." : "No employees.", inCrew ? "No hay integrantes." : "No hay empleados.")}</td></tr>`}
+        </tbody>
+      </table>
+    </div>`;
+}
+
 function renderCrewSetup(canManage, canEditRates) {
-  const canEditProfiles = canEditEmployeeProfiles();
-  const foreman = setupForemanName();
-  const crew = foreman ? crewNameForForeman(foreman) : "";
-  const crewMembers = peopleForArea().filter((person) => person.group === crew);
-  const editableWorkers = crew ? [...crewMembers, ...peopleForArea().filter((person) => !person.group)] : crewMembers;
-  const availableWorkers = peopleForArea().filter((person) => person.role !== "Foreman" && person.group !== crew);
+  const views = [["directory", "Employee Directory", "Directorio de empleados"], ["crews", "Crews", "Cuadrillas"], ["profile", "Employee Profile", "Perfil del trabajador"]];
   return `
     <section class="panel">
-      <div class="split">
-        <div><h2>${t("People / Crews", "Personas / Cuadrillas")}</h2><p class="sub">Select a foreman to manage the default crew assigned to that foreman.</p></div>
+      <h2>${t("Installation Employees", "Empleados de instalacion")}</h2>
+      <div class="training-tabs section-gap" role="group" aria-label="Installation employee views">
+        ${views.map(([id, en, es]) => `<button class="training-tab ${id === installationPeopleView ? "active" : ""}" type="button" data-installation-people-view="${id}" aria-pressed="${id === installationPeopleView}">${t(en, es)}</button>`).join("")}
       </div>
+      ${installationPeopleView === "crews" ? renderInstallationCrews(canManage, canEditRates) :
+        installationPeopleView === "profile" ? renderEmployeeProfilePanel(canEditEmployeeProfiles()) : `
+          <div class="section-gap">
+            <label>${t("Find employee", "Buscar empleado")}<input id="installationPeopleSearch" type="search" value="${escapeHtml(installationPeopleQuery)}" /></label>
+            <p id="installationPeopleEmpty" class="sub" hidden>${t("No employees match this search.", "No hay empleados que coincidan.")}</p>
+          </div>
+          ${renderInstallationPeopleTable(peopleForArea().slice().sort((a, b) => a.name.localeCompare(b.name)), canManage, canEditRates)}
+          ${canManage ? renderBulkPeopleForm() : ""}`}
+    </section>`;
+}
+
+function renderInstallationCrews(canManage, canEditRates) {
+  const foreman = setupForemanName();
+  const crew = foreman ? crewNameForForeman(foreman) : "";
+  const crewMembers = crew ? peopleForArea().filter((person) => person.group === crew || person.name === foreman) : [];
+  const availableWorkers = peopleForArea().filter((person) => person.role !== "Foreman" && person.group !== crew);
+  return `
       ${!canManage ? `<div class="notice">Only Admin can permanently change people or crews. Payroll can update hourly rates. Safety and Quality can update certifications and training. <span class="es">Solo Admin puede cambiar personas o cuadrillas. Payroll puede actualizar pagos por hora. Seguridad y calidad pueden actualizar certificaciones y entrenamientos.</span></div>` : ""}
       <div class="form-grid section-gap">
-        <label>Foreman<span class="es">Capataz</span><select id="setupForemanSelect">${foreman ? setOptions(foremenForArea().map((person) => person.name), foreman) : '<option value="">No foremen set up</option>'}</select></label>
-        <label>Crew<span class="es">Cuadrilla</span><input value="${crew || "No crew selected"}" disabled /></label>
+        <label>Foreman<span class="es">Capataz</span><select id="setupForemanSelect">${foreman ? setOptions(foremenForArea().map((person) => person.name), foreman, escapeHtml, escapeHtml) : '<option value="">No foremen set up</option>'}</select></label>
+        <label>Crew<span class="es">Cuadrilla</span><input value="${escapeHtml(crew || "No crew selected")}" disabled /></label>
         <label>Crew size<span class="es">Integrantes</span><input value="${crewMembers.length}" disabled /></label>
       </div>
       ${canManage ? renderForemanCrewAdminTool(foreman, crewMembers) : ""}
       ${canManage && foreman ? renderForemanRenameTool(foreman) : ""}
-      ${renderEmployeeProfilePanel(canEditProfiles)}
-      ${canManage ? renderBulkPeopleForm() : ""}
-      <div class="crew-add-grid section-gap">
-        <label>Add existing worker<span class="es">Agregar trabajador existente</span><select id="crewExistingWorker" ${!canManage ? "disabled" : ""}><option value="">Select worker</option>${setOptions(availableWorkers, "", (person) => `${person.name} - ${person.role}`, (person) => person.name)}</select></label>
+      ${foreman && canManage ? `<div class="crew-add-grid section-gap">
+        <label>Add existing worker<span class="es">Agregar trabajador existente</span><select id="crewExistingWorker"><option value="">Select worker</option>${setOptions(availableWorkers, "", (person) => escapeHtml(`${person.name} - ${person.role}`), (person) => escapeHtml(person.name))}</select></label>
         <label>Or type new name<span class="es">O escriba nombre nuevo</span><input id="crewNewName" placeholder="Name" ${!canManage ? "disabled" : ""} /></label>
         <label>Role<span class="es">Puesto</span><select id="crewNewRole" ${!canManage ? "disabled" : ""}>${setOptions(roleOptionsForArea().filter((role) => role !== "Foreman"), roleOptionsForArea().includes("Rodbuster") ? "Rodbuster" : roleOptionsForArea().find((role) => !["Foreman", "Unassigned"].includes(role)) || "Unassigned")}</select></label>
         <label>Hourly rate<span class="es">Pago por hora</span><div class="money-input"><span>$</span><input id="crewHourlyRate" type="number" min="0" step="0.01" placeholder="0.00" disabled /></div></label>
         <label class="check-label"><input id="crewNewDol" type="checkbox" ${!canManage ? "disabled" : ""} /> DOL apprentice</label>
         <button class="primary-action compact-add" id="addCrewPerson" type="button" ${!canManage ? "disabled" : ""}>${t("Add", "Agregar")}</button>
-      </div>
-      <div class="table-wrap section-gap">
-        <table>
-          <thead><tr><th>Name</th><th>Role</th><th>Crew</th><th>Drug testing<span class="es">Prueba antidopaje</span></th><th>Hourly rate</th><th>DOL</th><th>Actions</th></tr></thead>
-          <tbody>
-            ${editableWorkers
-              .map((person) => `<tr data-person-directory-row data-search-name="${escapeHtml(person.name.toLowerCase())}">
-                <td><strong>${escapeHtml(person.name)}</strong></td>
-                <td><select class="table-select" data-person-field="role" data-person-name="${escapeHtml(person.name)}" ${!canManage ? "disabled" : ""}>${setOptions(roleOptionsForArea(state.selectedArea, person.role), person.role)}</select></td>
-                <td>${escapeHtml(person.group) || t("Unassigned", "Sin asignar")}</td>
-                <td><span class="tag">${person.drugTestingEligible === false ? "No" : "Yes / Si"}</span></td>
-                <td><div class="money-input compact-money"><span>$</span><input data-person-field="hourlyRate" data-person-name="${escapeHtml(person.name)}" type="number" min="0" step="0.01" value="${person.hourlyRate || 0}" ${!canEditRates ? "disabled" : ""} /></div></td>
-                <td>${person.dol ? "Yes" : "No"}</td>
-                <td>${person.role === "Foreman" ? '<span class="tag">Foreman</span>' : person.group ? `<button class="danger-action table-action" data-remove-crew-person="${escapeHtml(person.name)}" type="button" ${!canManage ? "disabled" : ""}>Remove<span class="es">Quitar</span></button>` : canManage ? `<button class="danger-action table-action" data-remove-person="${escapeHtml(person.name)}" type="button">${t("Delete", "Borrar")}</button>` : ""}</td>
-              </tr>`)
-              .join("")}
-          </tbody>
-        </table>
-      </div>
-    </section>
+      </div>` : ""}
+      ${renderInstallationPeopleTable(crewMembers, canManage, canEditRates, true)}
   `;
 }
 
@@ -12085,6 +12113,7 @@ function bindTabEvents() {
   if ($("duplicateWeek")) $("duplicateWeek").addEventListener("click", duplicateWeek);
   if ($("savePerson")) $("savePerson").addEventListener("click", savePerson);
   $("bulkPeopleForm")?.addEventListener("submit", addPeopleInBulk);
+  bindInstallationPeopleEvents();
   if ($("addCrewPerson")) $("addCrewPerson").addEventListener("click", addCrewPerson);
   if ($("saveJob")) $("saveJob").addEventListener("click", saveJob);
   if ($("addSolarClient")) $("addSolarClient").addEventListener("click", () => addSolarListValue("solarClients", "solarClientName", "Client added"));
@@ -13061,6 +13090,41 @@ function addPersonRow(person, borrowed) {
   showToast(`${person.name} added to this week only`);
 }
 
+function bindInstallationPeopleEvents() {
+  const search = $("installationPeopleSearch");
+  if (search) {
+    const filter = () => {
+      installationPeopleQuery = search.value;
+      filterPeopleDirectory(search.value);
+      $("installationPeopleEmpty").hidden = !search.value.trim() ||
+        Boolean(document.querySelector("[data-person-directory-row]:not([hidden])"));
+    };
+    search.addEventListener("input", filter);
+    filter();
+  }
+  document.querySelectorAll("[data-installation-people-view]").forEach((button) => {
+    button.addEventListener("click", () => {
+      installationPeopleView = button.dataset.installationPeopleView;
+      render();
+      document.querySelector("[data-installation-people-view][aria-pressed=true]")?.focus();
+    });
+  });
+  document.querySelectorAll("[data-installation-profile]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.selectedEmployeeProfile = button.dataset.installationProfile;
+      installationPeopleView = "profile";
+      render();
+    });
+  });
+  document.querySelectorAll("[data-manage-installation-crew]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.setupForeman = button.dataset.manageInstallationCrew;
+      installationPeopleView = "crews";
+      render();
+    });
+  });
+}
+
 function addCrewPerson() {
   if (!canManagePeopleSetup()) return;
   const foreman = setupForemanName();
@@ -13071,7 +13135,12 @@ function addCrewPerson() {
   const crew = crewNameForForeman(foreman);
   const selectedName = $("crewExistingWorker")?.value;
   const newName = $("crewNewName")?.value.trim();
-  let person = selectedName ? personByName(selectedName) : null;
+  let person = selectedName ? personForCurrentArea(selectedName) : null;
+  if (selectedName && (!person || person.role === "Foreman")) return;
+  if (!person && newName && state.people.some((entry) => sameName(entry.name, newName))) {
+    return showToast("This employee already exists. Select them from the directory. / El empleado ya existe. Seleccionelo del directorio.");
+  }
+  const oldCrew = person?.group;
 
   if (!person && newName) {
     person = {
@@ -13085,10 +13154,6 @@ function addCrewPerson() {
     state.people.push(person);
   } else if (person) {
     person.group = crew;
-    person.area = state.selectedArea;
-    person.role = person.role === "Foreman" ? person.role : $("crewNewRole").value || person.role;
-    person.dol = $("crewNewDol")?.checked || person.dol || false;
-    if ($("crewHourlyRate")?.value) person.hourlyRate = Number($("crewHourlyRate").value) || 0;
   }
 
   if (!person) {
@@ -13097,6 +13162,7 @@ function addCrewPerson() {
   }
 
   syncPersonToDrugTesting(person);
+  if (oldCrew && oldCrew !== crew) syncSheetsForCrew(state.selectedArea, oldCrew);
   syncSheetsForCrew(state.selectedArea, crew);
   logActivity("Worker assigned to crew", { foreman, employee: person.name, field: crew });
   saveState();
@@ -13237,9 +13303,9 @@ function renameSelectedForeman() {
 
 function removeCrewPerson(name) {
   if (!canManagePeopleSetup()) return;
-  const person = personByName(name);
-  if (!person || person.role === "Foreman") return;
-  if (!confirm(`Remove ${name} from this crew?`)) return;
+  const person = personForCurrentArea(name);
+  if (!person?.group || person.role === "Foreman" || person.group !== crewNameForForeman(setupForemanName())) return;
+  if (!confirm(`Remove ${name} from this crew? Their employee record stays in the directory. / Quitar a ${name} de esta cuadrilla? Su registro permanece en el directorio.`)) return;
   const oldCrew = person.group;
   person.group = "";
   if (oldCrew) syncSheetsForCrew(state.selectedArea, oldCrew);
@@ -13250,13 +13316,20 @@ function removeCrewPerson(name) {
 }
 
 function updatePersonField(event) {
-  const person = personByName(event.target.dataset.personName);
+  const person = personForCurrentArea(event.target.dataset.personName);
   if (!person) return;
   const field = event.target.dataset.personField;
+  if (!["role", "group", "hourlyRate"].includes(field)) return;
   if (field === "hourlyRate" && (!canEditPayRates() || person.area !== state.selectedArea)) return;
   if (field !== "hourlyRate" && !canManagePeopleSetup()) return;
   const oldValue = person[field];
   const newValue = field === "hourlyRate" ? Number(event.target.value) || 0 : event.target.value;
+  const changingCrew = field === "group" && area().mode === "crew";
+  if (changingCrew && (person.role === "Foreman" || (newValue && !foremenForArea().some((entry) => crewNameForForeman(entry.name) === newValue)))) {
+    event.target.value = oldValue || "";
+    return;
+  }
+  if (newValue === oldValue) return;
   const demotingCrewForeman = field === "role" && oldValue === "Foreman" && newValue !== "Foreman" && area().mode === "crew";
   const oldCrew = demotingCrewForeman ? crewNameForForeman(person.name) : "";
   const assignedCrew = demotingCrewForeman
@@ -13284,6 +13357,10 @@ function updatePersonField(event) {
     state.setupForeman = person.name;
   }
   if (["group", "role"].includes(field)) syncPersonToDrugTesting(person);
+  if (changingCrew) {
+    if (oldValue) syncSheetsForCrew(state.selectedArea, oldValue);
+    if (newValue) syncSheetsForCrew(state.selectedArea, newValue);
+  }
   logActivity("Person updated", { employee: person.name, field, from: oldValue, to: person[field] });
   saveState();
   if (["group", "role"].includes(field)) render();
@@ -13292,9 +13369,9 @@ function updatePersonField(event) {
 
 function removePerson(name) {
   if (!canManagePeopleSetup()) return;
-  const person = personByName(name);
+  const person = personForCurrentArea(name);
   if (!person || person.role === "Foreman") return;
-  if (!confirm(`Delete ${name}?`)) return;
+  if (!confirm(`Delete ${name} from the employee directory and drug testing roster? / Borrar a ${name} del directorio y de la lista de pruebas antidopaje?`)) return;
   removePersonFromDrugTesting(person);
   state.people = state.people.filter((entry) => entry.name !== name || entry.area !== state.selectedArea);
   logActivity("Person deleted", { employee: name });
@@ -15266,8 +15343,7 @@ function updateProductionItem(event) {
 function render() {
   document.body.classList.remove("pillar-hub-bg");
   if (publicTrainingId) renderPublicTraining();
-  else if (!state.companyVerified) renderCompanyLogin();
-  else if (!state.auth) renderLogin();
+  else if (!state.companyVerified || !state.auth) renderLogin();
   else if (!workspaceReady) { $("app").innerHTML = `<main class="login-screen"><section class="login-card"><h1>Verifying workspace access / Verificando acceso</h1><p>Connect to the internet to load authorized records.</p><button class="primary-action" id="retryWorkspace">Retry / Reintentar</button><button class="text-button" id="cancelWorkspace">Log out / Salir</button></section></main>`; $("retryWorkspace").onclick=()=>initCloud(); $("cancelWorkspace").onclick=logoutUser; }
   else if (isOwnerAccount() && state.activeTab === "ownerAdmin") renderOwnerConsole();
   else if (state.showIntro) renderIntro();

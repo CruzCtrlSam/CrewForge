@@ -65,3 +65,47 @@ test("Safety Onboarding uses the employee profile certification checklist", () =
   context.updateEmployeeProfileList("certs", "Safety Onboarding", false);
   assert.equal(person.certs.length, 0);
 });
+
+test("installation keeps a removed member in the directory, not the crew view", () => {
+  const foreman = { name: "Foreman A", role: "Foreman", area: "rebarInstall", group: "Foreman A Crew" };
+  const member = { name: "Assigned Worker", role: "Ironworker", area: "rebarInstall", group: foreman.group };
+  const other = { name: "Other Worker", role: "Ironworker", area: "rebarInstall", group: "Foreman B Crew" };
+  const state = { selectedArea: "rebarInstall", people: [foreman, member, other] };
+  const context = vm.createContext({
+    state, t: (en) => en, escapeHtml: String, setOptions: () => "",
+    roleOptionsForArea: () => ["Foreman", "Ironworker"], peopleForArea: () => state.people,
+    foremenForArea: () => [foreman], crewNameForForeman: (name) => name + " Crew",
+    setupForemanName: () => foreman.name, personForCurrentArea: (name) => state.people.find((p) => p.name === name),
+    renderBulkPeopleForm: () => "", renderForemanCrewAdminTool: () => "", renderForemanRenameTool: () => "",
+    canManagePeopleSetup: () => true, confirm: () => true,
+    syncSheetsForCrew() {}, logActivity() {}, saveState() {}, showToast() {}, render() {}
+  });
+  vm.runInContext(section('let installationPeopleView', 'function renderShiftSetup') +
+    section('function removeCrewPerson', 'function updatePersonField'), context);
+  assert.match(context.renderInstallationCrews(true, false), /data-remove-crew-person="Assigned Worker"/);
+  assert.doesNotMatch(context.renderInstallationCrews(true, false), /data-person-directory-row data-search-name="other worker"/);
+  context.removeCrewPerson(member.name);
+  assert.equal(member.group, "");
+  assert.equal(member.role, "Ironworker");
+  assert.doesNotMatch(context.renderInstallationCrews(true, false), /data-person-directory-row data-search-name="assigned worker"/);
+  const directory = context.renderCrewSetup(true, false);
+  assert.match(directory, /id="installationPeopleSearch"/);
+  assert.match(directory, /data-remove-person="Assigned Worker"/);
+  assert.match(directory, /data-remove-person="Other Worker"/);
+  assert.doesNotMatch(directory, /data-remove-crew-person/);
+});
+
+test("crew changes only reconcile draft timesheets", () => {
+  const draft = { area: "rebarInstall", group: "Crew A", status: "Draft" };
+  const submitted = { ...draft, status: "Submitted" };
+  const approved = { ...draft, status: "Approved" };
+  const another = { ...draft, group: "Crew B" };
+  const calls = [];
+  const context = vm.createContext({
+    state: { sheets: { draft, submitted, approved, another } },
+    syncSheetCrewRows: (sheet) => { calls.push(sheet); return true; }
+  });
+  vm.runInContext(section("function syncSheetsForCrew", "function seedSheet"), context);
+  assert.equal(context.syncSheetsForCrew("rebarInstall", "Crew A"), true);
+  assert.deepEqual(calls, [draft]);
+});
