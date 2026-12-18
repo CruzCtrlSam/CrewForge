@@ -3516,7 +3516,7 @@ function renderLogin() {
         <label>Password<span class="es">Contrasena</span><input id="loginPassword" name="password" type="password" autocomplete="current-password" required /></label>
         <button class="primary-action" id="loginButton" type="submit">${t("Sign in securely", "Iniciar sesion segura")}</button>
         ${state.companyCode ? "" : `<button class="text-button" id="ownerSignInButton" type="button">${t("Owner sign in", "Acceso del propietario")}</button>`}
-        <a class="secondary-action" id="verifiedWorkerReportEntry" href="./worker-report/?company=${encodeURIComponent(state.companyCode || "")}" hidden>${t("Worker reporting · No account needed", "Reportes de trabajadores · Sin cuenta")}</a>
+        <a class="secondary-action" id="verifiedWorkerReportEntry" hidden>${t("Worker reporting · No account needed", "Reportes de trabajadores · Sin cuenta")}</a>
         <p class="sub login-limit">The first secure sign-in needs internet. Afterward, an existing session and saved records remain available during spotty service.</p>
       </form>
     </main>
@@ -3526,21 +3526,43 @@ function renderLogin() {
     loginWithPassword();
   });
   const companyField = $("companyCode");
+  const refreshWorkerLink = bindLoginWorkerReporting(companyField, $("verifiedWorkerReportEntry"));
   $("ownerSignInButton")?.addEventListener("click", () => {
     companyField.value = "VALOR";
+    refreshWorkerLink(0);
     $("loginEmail").focus();
   });
-  const workerLink = $("verifiedWorkerReportEntry");
-  const companyCode = state.companyCode;
-  if (cloud && state.companyVerified && companyCode) {
-    void cloud.rpc("resolve_worker_reporting_company", { p_name: companyCode }).then(({ data, error }) => {
-      if (!error && workerLink.isConnected && companyField.value.trim().toUpperCase() === companyCode && data?.code === companyCode) {
-        workerLink.hidden = false;
-      }
-    }).catch(() => {});
-  }
-  companyField.addEventListener("input", () => { workerLink.hidden = true; });
   (companyField.value ? $("loginEmail") : companyField).focus();
+}
+
+function bindLoginWorkerReporting(companyField, workerLink) {
+  const companyValue = () => companyField.value.trim().toUpperCase();
+  let timer;
+  let requestId = 0;
+  const refresh = (delay = 300) => {
+    clearTimeout(timer);
+    const id = ++requestId;
+    const company = companyValue();
+    workerLink.hidden = true;
+    workerLink.removeAttribute("href");
+    if (!cloud || !company) return;
+    const check = async () => {
+      if (!workerLink.isConnected || id !== requestId || companyValue() !== company) return;
+      try {
+        const { data, error } = await cloud.rpc("resolve_worker_reporting_company", { p_name: company });
+        if (error || !data?.code || !workerLink.isConnected || id !== requestId || companyValue() !== company) return;
+        workerLink.href = `./worker-report/?company=${encodeURIComponent(data.code)}`;
+        workerLink.hidden = false;
+      } catch {
+        // Leave the link hidden if the company cannot be checked.
+      }
+    };
+    if (delay) timer = setTimeout(check, delay);
+    else void check();
+  };
+  companyField.addEventListener("input", () => refresh());
+  refresh(0);
+  return refresh;
 }
 
 function authFromSupabaseUser(user) {

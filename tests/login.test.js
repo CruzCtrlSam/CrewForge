@@ -6,6 +6,51 @@ const vm = require("node:vm");
 const source = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const login = source.slice(source.indexOf("async function loginWithPassword"), source.indexOf("async function endCloudSession"));
 
+test("worker reporting returns after retyping Valor and ignores stale lookups", async () => {
+  const requests = [];
+  const field = { value: "VALOR", addEventListener(_event, handler) { this.edit = handler; } };
+  const link = { isConnected: true, removeAttribute(key) { delete this[key]; } };
+  let timer;
+  const context = vm.createContext({
+    cloud: { rpc(method, { p_name }) {
+      assert.equal(method, "resolve_worker_reporting_company");
+      return new Promise((resolve) => requests.push({ code: p_name, resolve }));
+    } },
+    setTimeout: (callback) => { timer = callback; },
+    clearTimeout: () => { timer = undefined; }
+  });
+  vm.runInContext(source.slice(source.indexOf("function bindLoginWorkerReporting"), source.indexOf("function authFromSupabaseUser")), context);
+  context.bindLoginWorkerReporting(field, link);
+  const valor = { data: { code: "VALOR" } };
+  requests[0].resolve(valor);
+  await new Promise(setImmediate);
+  assert.equal(link.hidden, false);
+  field.value = "";
+  field.edit();
+  assert.equal(link.hidden, true);
+  assert.equal(link.href, undefined);
+  assert.equal(timer, undefined);
+  field.value = " vaLor ";
+  field.edit();
+  const retyped = timer();
+  assert.equal(requests[1].code, "VALOR");
+  requests[1].resolve(valor);
+  await retyped;
+  assert.equal(link.hidden, false);
+  assert.equal(link.href, "./worker-report/?company=VALOR");
+  field.edit();
+  const stale = timer();
+  field.value = "OTHER";
+  field.edit();
+  const latest = timer();
+  requests[3].resolve({ data: null });
+  await latest;
+  requests[2].resolve(valor);
+  await stale;
+  assert.equal(link.hidden, true);
+  assert.equal(link.href, undefined);
+});
+
 test("the initial-password visibility button preserves the typed value", () => {
   const fields = {
     ownerAccountPassword: { type: "password", value: "sample-value" },
