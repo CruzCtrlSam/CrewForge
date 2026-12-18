@@ -17,18 +17,58 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("../service-worker.js").catch(() => {});
 }
 
-let pending;
-try {
-  pending = JSON.parse(sessionStorage.getItem(storageKey));
-  if (pending?.p_id) {
-    for (const field of fields) form.elements[field].value = pending["p_" + field] || "";
-    statusLine.textContent = "Not yet submitted. Tap Submit report to retry.\nAun no se ha enviado. Toque Enviar reporte para reintentar.";
+const companyCheck = document.querySelector("#company-check");
+companyCheck.addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = companyCheck.elements.company;
+  const name = input.value.trim();
+  if (input.readOnly) return;
+  if (!name) {
+    statusLine.textContent = "Enter a company name or code. / Ingrese el nombre o código de la compañía.";
+    return;
   }
-} catch { pending = null; }
+  input.readOnly = true;
+  statusLine.textContent = "Checking company… / Verificando compañía…";
+  try {
+    const response = await fetch(new URL("resolve_worker_reporting_company", apiUrl), {
+      method: "POST",
+      headers: { apikey: apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_name: name }),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error();
+    const company = await response.json();
+    // This legacy endpoint always submits to the single branded program.
+    if (!company?.code || company.name !== "Valor Steel") {
+      statusLine.textContent = "Check the company name or code. / Verifique el nombre o código de la compañía.";
+      return;
+    }
+    companyCheck.hidden = true;
+    statusLine.textContent = "";
+    restoreDraft();
+    form.hidden = false;
+    form.elements.name.focus();
+  } catch {
+    statusLine.textContent = "Could not check company. Retry. / No se pudo verificar la compañía. Reintente.";
+  } finally {
+    input.readOnly = false;
+  }
+});
+
+let pending;
+function restoreDraft() {
+  try {
+    pending = JSON.parse(sessionStorage.getItem(storageKey));
+    if (pending?.p_id) {
+      for (const field of fields) form.elements[field].value = pending["p_" + field] || "";
+      statusLine.textContent = "Not yet submitted. Tap Submit report to retry.\nAun no se ha enviado. Toque Enviar reporte para reintentar.";
+    }
+  } catch { pending = null; }
+}
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (submitButton.disabled) return;
+  if (form.hidden || submitButton.disabled) return;
   const payload = Object.fromEntries(fields.map((field) => ["p_" + field, form.elements[field].value.trim()]));
   payload.p_time ||= null;
   payload.p_id = pending?.p_id || crypto.randomUUID();

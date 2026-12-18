@@ -131,3 +131,22 @@ following month and requires resolution of outstanding reviews. Approval and
 deduplication run in the database. Reports and raffle records are not stored in
 the shared workspace snapshot. Print the plain URL beside the QR code and keep
 that route (or a permanent redirect) when changing hosting.
+
+### Worker photo release v271
+
+Use only 20261218150000_worker_report_photos.sql with the worker intake schema.
+The separate legacy raffle page has no photo RPC dependency. Worker reporting
+requires a manual company lookup. This provides routing, not identity assurance.
+Optional original JPEG and PNG files (including embedded metadata) are limited
+to three at 8 MiB each. Server checks byte lengths and image signatures and end
+markers. The browser decodes images before upload. Only company Safety and Admin
+reviewers can request bytes. Ten new photo reports per company per minute are
+allowed within the existing total intake limit. Retry unchanged in the same tab.
+The photos are not stored in browser drafts.
+
+To disable photo writes without deleting records, revoke EXECUTE on
+public.submit_report_with_photos(text,jsonb,text[]) from public, anon and
+authenticated. Restore the company-entry-only worker assets and inbox with a
+new cache version. The original text-only RPC remains available. To suspend
+photo reads separately, revoke EXECUTE on public.read_report_photo(text,uuid,integer)
+from public, anon and authenticated. Retain the private evidence table.
