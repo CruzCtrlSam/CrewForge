@@ -3912,6 +3912,7 @@ function renderShell() {
             <small>${workspaceRoleLabel()}</small>
           </div>
           ${isOwnerAccount() ? `<button class="text-button" id="ownerConsoleLink" type="button">Exit to owner console<span class="es">Salir a consola del propietario</span></button>` : ""}
+          ${isValorPlatformOwner() ? `<button class="text-button" id="chooseSection" type="button">${t("Choose a section", "Escoger una sección")}</button>` : ""}
           ${visibleAreaEntries().length > 1 ? `<button class="text-button" id="changeArea" type="button">${t("Switch department", "Cambiar departamento")}</button>` : ""}
           <button class="text-button" id="logout" type="button">Log out<span class="es">Salir</span></button>
           
@@ -3983,11 +3984,14 @@ function renderShell() {
     if (menuWasOpen) $("navigationMenuButton")?.focus();
     else $("sidebarDepartment")?.focus();
   });
-  $("backToPillars")?.addEventListener("click", () => {
+  const openSectionPicker = () => {
+    closeNavigation();
     state.selectedPillar = "";
     state.activeTab = "dashboard";
     renderWorkspaceNavigationChange();
-  });
+  };
+  $("backToPillars")?.addEventListener("click", openSectionPicker);
+  $("chooseSection")?.addEventListener("click", openSectionPicker);
   $("ownerConsoleLink")?.addEventListener("click", openOwnerConsole);
   $("logout").addEventListener("click", logoutUser);
   $("weekStartSelect")?.addEventListener("change", (event) => setSelectedWeekStart(event.target.value));
