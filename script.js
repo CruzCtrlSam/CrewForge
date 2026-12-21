@@ -3844,6 +3844,15 @@ function renderSidebarDepartment() {
     </label>`;
 }
 
+function renderWorkspaceWeekControls() {
+  if (state.selectedPillar !== "production" || state.selectedRole === "Foreman") return "";
+  return `
+    <label class="select-label">Week starting<span class="es">Semana empieza</span><input id="weekStartSelect" type="date" value="${selectedWeekStart()}" /></label>
+    <div class="login-pill date-pill">Week ending<span class="es">Semana termina</span><strong>${state.selectedWeek}</strong></div>
+    ${dateShiftControls("selectedWeek", "Back one week", "Forward one week")}
+  `;
+}
+
 function renderShell() {
   ensureAreaForeman();
   if (state.auth) {
@@ -3917,9 +3926,7 @@ function renderShell() {
           <div class="top-actions">
             <div class="login-pill">Viewing as<span class="es">Viendo como</span><strong>${state.auth?.name || state.selectedRole}</strong><small>${workspaceRoleLabel()}</small></div>
             <div class="login-pill">Department<span class="es">Departamento</span><strong>${area().label}</strong><small>Record filter</small></div>
-            ${state.activeTab !== "timesheet" && state.selectedRole === "Foreman" ? "" : `<label class="select-label">Week starting<span class="es">Semana empieza</span><input id="weekStartSelect" type="date" value="${selectedWeekStart()}" /></label>
-            <div class="login-pill date-pill">Week ending<span class="es">Semana termina</span><strong>${state.selectedWeek}</strong></div>
-            ${dateShiftControls("selectedWeek", "Back one week", "Forward one week")}`}
+            ${renderWorkspaceWeekControls()}
           </div>
         </header>
         ${renderActiveTab()}
