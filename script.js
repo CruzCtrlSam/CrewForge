@@ -14363,6 +14363,7 @@ function handleShopInspectionFileSelection(event) {
 }
 
 function bindShopInspectionEvents() {
+  if ($("shopInspectionEquipment")) window.ShopInspections.bindMachinePicker($("shopInspectionEquipment"), state.companyCode, () => state.selectedArea);
   if ($("shopInspectionFrom")) $("shopInspectionFrom").addEventListener("change", (event) => { state.shopInspectionFrom = event.target.value; saveState(); render(); });
   if ($("shopInspectionTo")) $("shopInspectionTo").addEventListener("change", (event) => { state.shopInspectionTo = event.target.value; saveState(); render(); });
   if ($("shopInspectionFilterTemplate")) $("shopInspectionFilterTemplate").addEventListener("change", (event) => { state.shopInspectionFilterTemplate = event.target.value; saveState(); render(); });

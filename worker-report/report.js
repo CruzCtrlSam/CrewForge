@@ -192,7 +192,9 @@ function showReport(kind) {
   if (shop) {
     const area = reportForm.elements.area;
     const template = reportForm.elements.template;
+    const resetMachine = equipment ? window.ShopInspections.bindMachinePicker(reportForm.elements.equipment, company.code, () => area.value) : null;
     area.addEventListener("change", () => {
+      resetMachine?.();
       const choices = equipment ? window.ShopInspections.equipmentTemplatesForArea(area.value) :
         window.ShopInspections.templatesForArea(area.value);
       template.disabled = !choices.length;

@@ -4,6 +4,43 @@
   root.ShopInspections = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const item = (en, es) => ({ en, es });
+  // Valor Manufacturing Layout, equipment key in unit-number order.
+  const valorUnits = [
+    "Table Bender S. East", "Table Bender S. West", "Spiral", "Radius South",
+    "Sheer Line South", "Dbl L Bender", "Table Bender West A", "Table Bender West B",
+    "Sheer Line Middle", "Mep-01", "Table Bender North A", "Table Bender North B",
+    "Small Radius N. East A", "Small Radius N. East B", "Radius North",
+    "14J Bender", "Sheer Line North"
+  ];
+
+  function bindMachinePicker(input, company, area) {
+    if (!input || company !== "VALOR") return;
+    const picker = document.createElement("select");
+    picker.required = true;
+    picker.setAttribute("aria-label", "Machine / Máquina");
+    picker.add(new Option("Choose machine / Seleccione máquina", ""));
+    valorUnits.forEach((name, index) => picker.add(new Option(`#${index + 1} – ${name}`)));
+    picker.add(new Option("Other / Otra", "other"));
+    input.before(picker);
+    input.setAttribute("aria-label", "Machine or station ID / ID de máquina o estación");
+
+    // Both submission paths read the original field, including manual entries.
+    function sync() {
+      const manual = picker.disabled || picker.value === "other";
+      input.type = manual ? "text" : "hidden";
+      input.value = manual ? "" : picker.value;
+      input.placeholder = picker.disabled ? "" : "Machine ID / ID de máquina";
+    }
+    picker.addEventListener("change", sync);
+    function changeArea() {
+      picker.hidden = picker.disabled = area() !== "rebarFab";
+      picker.value = "";
+      sync();
+    }
+    changeArea();
+    return changeArea;
+  }
+
   const template = (id, departments, en, es, frequency, items) => ({ id, departments, en, es, frequency, items });
 
   const forklift = [
@@ -151,5 +188,5 @@
     return totals;
   }
 
-  return { templates, templatesForArea, equipmentTemplatesForArea, templateById, inferTemplate, recordMetrics, dashboard };
+  return { bindMachinePicker, templates, templatesForArea, equipmentTemplatesForArea, templateById, inferTemplate, recordMetrics, dashboard };
 });
