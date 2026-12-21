@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR Codes · Códigos QR | CrewForge</title>
+<link rel="icon" href="../assets/crewforge-favicon.png?v=68">
+<style>
+* { box-sizing:border-box }
+body { margin:0; font:16px/1.45 system-ui,sans-serif; color:white; background:#091c31 linear-gradient(125deg,#08192ff5,#124969aa) center/cover fixed }
+main { max-width:960px; margin:auto; padding:clamp(16px,4vw,44px) }
+header a { color:white; font-size:22px; font-weight:850; text-decoration:none }
+strong { color:#ffc347 }
+h1 { font-size:clamp(30px,5vw,46px); margin:24px 0 8px; line-height:1.12 }
+span { display:block; font-size:.83em; color:#bce6ff }
+p { margin:0 0 24px }
+section + p { margin-top:18px }
+section { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:20px }
+article { --accent:#174fa1; background:white; color:#0b2035; text-align:center; border-radius:16px; border-top:7px solid var(--accent); padding:20px; display:flex; flex-direction:column; align-items:center }
+article + article { --accent:#006755 }
+h2 { font-size:21px; margin:0 0 auto }
+article span { color:var(--accent) }
+img { width:min(100%,252px); margin:10px auto; aspect-ratio:1 }
+article a { color:var(--accent); overflow-wrap:anywhere; max-width:100%; padding:11px 0; font-size:14px }
+a[download] { background:var(--accent); color:white; width:100%; font-size:16px; font-weight:700; border-radius:9px; text-decoration:none; margin-top:8px }
+@media print {
+ body,header a,strong,span { background:white; color:black }
+ main { padding:0 }
+ section { grid-template-columns:1fr 1fr }
+ article { padding:6px; break-inside:avoid }
+ a[download] { display:none }
+}
+</style>
+</head>
+<body>
+<main>
+<header><a href="../">Crew<strong>Forge</strong></a></header>
+<h1>QR Codes <span lang="es">Códigos QR</span></h1>
+<p>Scan a code or tap a link. Download the SVG to print at any size.
+<span lang="es">Escanea un código o toca un enlace. Descarga el SVG para imprimirlo a cualquier tamaño.</span></p>
+<section>
+  <article>
+    <h2>CrewForge app <span lang="es">Aplicación CrewForge</span></h2>
+    <img src="crewforge.svg" alt="CrewForge QR">
+    <a href="https://crewforgeapp.com/">https://crewforgeapp.com/</a>
+    <a href="crewforge.svg" download>Download SVG / Descargar SVG</a>
+  </article>
+  <article>
+    <h2>Near Miss &amp; Inspections <span lang="es">Cuasi accidentes e inspecciones</span></h2>
+    <img src="worker-report.svg" alt="Worker reporting QR / QR de reportes">
+    <a href="https://crewforgeapp.com/worker-report/">https://crewforgeapp.com/worker-report/</a>
+    <a href="worker-report.svg" download>Download SVG / Descargar SVG</a>
+  </article>
+</section>
+<p>No account needed for reporting. Enter your company name or code.
+<span lang="es">Para reportar no necesitas una cuenta. Ingresa el nombre o código de tu compañía.</span></p>
+</main>
+</body>
+</html>

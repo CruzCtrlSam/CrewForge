@@ -3515,6 +3515,7 @@ function renderLogin() {
         <label>Password<span class="es">Contrasena</span><input id="loginPassword" name="password" type="password" autocomplete="current-password" required /></label>
         <button class="primary-action" id="loginButton" type="submit">${t("Sign in securely", "Iniciar sesion segura")}</button>
         <a class="secondary-action" href="./worker-report/">${t("Worker reporting · No account needed", "Reportes de trabajadores · Sin cuenta")}</a>
+        <a href="./qr-codes/" style="text-align:center;color:#bce6ff;padding:12px">QR Codes / Códigos QR</a>
       </form>
     </main>
   `;
