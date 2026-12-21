@@ -2801,7 +2801,7 @@ const shopInspectionAreas = ["rebarFab", "solarPiles", "skids"];
 
 const workspaceNavGroups = [
   ["Safety & Compliance", "Seguridad y cumplimiento", ["safetyCases", "workerSafetyInbox", "inspectionLog", "safety", "audits", "employeeIncidents", "drugTesting", "training", "iraCompliance"], "safety"],
-  ["Production", "Produccion", ["foundationProgress", "jobs", "documents", "bundlePlanner", "qualityControl", "production", "deliverables", "reimbursements"], "production"],
+  ["Production", "Producción", ["foundationProgress", "jobs", "documents", "bundlePlanner", "qualityControl", "production", "deliverables", "reimbursements"], "production"],
   ["Labor & Timesheets", "Mano de obra y horas", ["timesheet", "setup", "employeeReports"], "labor"]
 ];
 
@@ -3791,6 +3791,15 @@ function selectPillar(pillar) {
   renderWorkspaceNavigationChange();
 }
 
+function renderPillarIcon(pillar) {
+  const paths = {
+    safety: '<path d="M48 7Q30 19 13 20v25q0 27 35 44 35-17 35-44V20Q66 19 48 7Z"/><path class="pillar-highlight" d="m31 47 12 12 23-25"/>',
+    production: '<path d="M14 24h68v10H14zM14 75h68v10H14z"/><path class="pillar-highlight" d="M32 34q10 0 10 10v21q0 10-10 10M64 34q-10 0-10 10v21q0 10 10 10"/><path stroke-width="3" d="M14 7v10m68-10v10M14 12h68"/>',
+    labor: '<path d="M33 16H19a6 6 0 0 0-6 6v55a6 6 0 0 0 6 6h23M62 16h9a6 6 0 0 1 6 6v13M32 23V12h9a7 7 0 0 1 14 0h7v11zM27 38h29M27 51h13M27 64h8"/><g class="pillar-highlight"><circle cx="68" cy="66" r="22"/><path d="M68 54v13l9 6"/></g>'
+  };
+  return `<svg aria-hidden="true" viewBox="0 0 96 96" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">${paths[pillar]}</svg>`;
+}
+
 function renderPillarHub() {
   const reachable = roleReachableTabIds();
   const cards = workspaceNavGroups.filter(([en, es, ids]) => ids.some((id) => reachable.has(id)));
@@ -3809,8 +3818,8 @@ function renderPillarHub() {
             <p class="sub">${appTagline}</p>
           </div>
         </div>
-        <h1>${t("Choose a section", "Escoja una seccion")}</h1>
-        <p class="sub">${t("Pick where you want to work. You'll only see the tools for that section.", "Elija donde desea trabajar. Solo vera las herramientas de esa seccion.")}</p>
+        <h1>${t("Choose a section", "Escoja una sección")}</h1>
+        <p class="sub">${t("Pick where you want to work. You'll only see the tools for that section.", "Elija donde desea trabajar. Solo verá las herramientas de esa sección.")}</p>
         <div class="gate-header-actions">
           ${isOwnerAccount() ? `<button class="text-button" id="hubOwnerConsole" type="button">Owner console<span class="es">Consola del propietario</span></button>` : ""}
           <button class="text-button gate-logout" id="hubLogout" type="button">Log out<span class="es">Salir</span></button>
@@ -3819,7 +3828,9 @@ function renderPillarHub() {
       <section class="area-grid pillar-grid">
         ${cards.map(([en, es, ids, pillar]) => `
           <button class="pillar-card nav-pillar-${pillar}" type="button" data-pillar="${pillar}" aria-label="${en} / ${es}">
-            <img src="${asset("./assets/pillar-" + pillar + ".png")}" alt="${en} / ${es}" />
+            ${renderPillarIcon(pillar)}
+            <span class="pillar-title">${en}<span lang="es">${es}</span></span>
+            <span aria-hidden="true" class="pillar-arrow">→</span>
           </button>
         `).join("")}
       </section>
