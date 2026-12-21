@@ -21,7 +21,7 @@ test("legacy bilingual sections are editable and a short preview does not expose
 function setup(allowed = true, saveFails = false) {
   const course = {id:"one", title:"Original", description:"old", area:"rebarFab", jobId:"", files:[{id:"keep",name:"old.pdf"},{id:"remove",name:"unused.pdf"}], rubric:[{id:"old"}], createdAt:"original", questions:[]};
   const state = {auth:{uid:"user"},companyCode:"VALOR",trainingCourses:[course,{id:"other"}],trainingResults:[{courseId:"one",id:"result"}],activityLog:[],jobs:[]};
-  const formValues = {editTrainingTitle:"Revised",editTrainingEquipment:"Topic",editTrainingRole:"All employees",editTrainingType:"Safety training",editTrainingArea:"all",editTrainingJob:""};
+  const formValues = {editTrainingCategory:"quality",editTrainingTitle:"Revised",editTrainingEquipment:"Topic",editTrainingRole:"All employees",editTrainingType:"Safety training",editTrainingArea:"all",editTrainingJob:""};
   const dialog = {dataset:{},isConnected:true,close(){this.isConnected=false;},querySelector(selector){return selector==="#editTrainingFiles"?{files:[{name:"new.pdf"}]}:selector==="#saveTrainingEdits"?{}:{value:formValues[selector.slice(1)]};},querySelectorAll(selector){
     if(selector.includes("data-keep-training-file")) return [{dataset:{keepTrainingFile:"keep"}}];
     if(selector.includes('"content"')) return [{dataset:{rowId:"content-1"},querySelectorAll(){return [{dataset:{editField:"title"},value:"English"},{dataset:{editField:"body"},value:"Edited body"}];}}];
@@ -35,6 +35,7 @@ test("saving edits preserves course ID, unrelated courses, existing results and 
   const {c,state,dialog}=setup();
   await c.saveTrainingCourseEdits(dialog,"one");
   const updated=state.trainingCourses[0];
+  assert.equal(updated.libraryCategory,"quality");
   assert.equal(updated.id,"one"); assert.equal(updated.title,"Revised"); assert.equal(updated.createdAt,"original");
   assert.equal(updated.area,"all"); assert.equal(updated.description,"English\nEdited body");
   assert.equal(updated.files.map(f=>f.id).join(","),"keep,new");
@@ -50,4 +51,12 @@ test("permission denial and failed save keep original course unchanged",async()=
     assert.equal(state.trainingCourses[0],course);
     assert.equal(state.activityLog.length,0);
   }
+});
+
+test("each course section has its own disclosure with a bilingual fallback title", () => {
+  const {c} = setup();
+  const html = c.renderTrainingCourseContent({contentSections:[{title:"Reading",body:"Intro"},{body:"More"}]});
+  assert.equal(html.match(/<details /g).length, 2);
+  assert.equal(html.match(/ open>/g).length, 1);
+  assert.match(html, /Section 2 \/ Sección 2/);
 });

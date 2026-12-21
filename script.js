@@ -4744,6 +4744,113 @@ function renderTrainingTabNav(tabs, activeTab) {
   `;
 }
 
+// The order also sets precedence for courses covering multiple topics.
+const libraryCategories = [
+  ["lifting", "Cranes, Rigging & Lifting", "Grúas, aparejos e izaje", /crane|rigging|hoist|sling|lifting|grua|aparejo|izaje|eslinga/, "#956014", "M3 20h6M6 20V4l15 3H3l3-3M18 7v6c-4 0-4 6 0 6a3 3 0 0 0 3-3"],
+  ["fall", "Fall Protection", "Protección contra caídas", /ladder|scaffold|escalera|andamio|fall protection|fall arrest|fall prevention|heights|harness|caida|altura|arnes/, "#245eb2", "M5 3l5 7v5l-5 6M19 3l-5 7v5l5 6M4 13h16M10 10h4v5h-4z"],
+  ["electrical", "Electrical Safety", "Seguridad eléctrica", /electri|arc flash|arco electr|volta|voltaje/, "#925315", "M14 2L4 14h7l-1 8 10-12h-7z"],
+  ["ppe", "PPE", "Equipo de protección personal", /\b(ppe|epp)\b|personal protective|proteccion personal|respirator|hard hat|hearing protection/, "#087669", "M3 16a9 9 0 0 1 18 0M2 16h20v3H2zM10 11V5h4v6"],
+  ["emergency", "Emergency Response", "Respuesta a emergencias", /emergen|first aid|primeros auxilios|\bcpr\b|\brcp\b|fire|incendio|extintor|evacua/, "#af4344", "M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"],
+  ["orientation", "New Hire Orientation", "Inducción para nuevos empleados", /onboard|new hire|orientation|induccion|nuevo ingreso/, "#6251a1", "M3 5h18v15H3zM7 15h4M15 10h3m-3 4h3M11 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0"],
+  ["leadership", "Leadership & Supervision", "Liderazgo y supervisión", /leadership|supervis|liderazgo|foreman|capataz/, "#305d90", "M15 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M5 20a7 7 0 0 1 14 0M2 16l3-3M22 16l-3-3"],
+  ["quality", "Quality & Production", "Calidad y producción", /quality|production(?! machinery)|calidad|produccion|\bqa\b|\bqc\b/, "#16715b", "M5 5h14v16H5zM9 3h6v4H9zM8 14l3 3 5-6"],
+  ["equipment", "Equipment & Machinery", "Equipos y maquinaria", /grinder|abrasive wheel|esmeril|spotter|machine|machinery|forklift|bender|press brake|shear|skytrak|telehandler|aerial lift|boom lift|scissor lift|maquina|montacargas|dobladora|cizalla|plataforma|equipment operator/, "#2a647c", "M3 16V8h7l3 8H3zM14 3v14h7M9 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 8h4v6h-4z"],
+  ["general", "General Safety", "Seguridad general", /safety|seguridad|hazard|riesgo|heat|calor|hot work|welding|soldadura|osha|lockout/, "#236a86", "M12 2l9 4v6q0 6-9 10-9-4-9-10V6zM8 12l3 3 5-6"],
+  ["other", "Other Trainings", "Otras capacitaciones", /./, "#526376", "M3 5h7l2 3h9v12H3z"]
+];
+
+function libraryText(value) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
+function libraryCategory(course) {
+  const override = libraryCategories.find(([id]) => id === course.libraryCategory);
+  if (override) return override;
+  const topic = libraryText([course.title, course.equipment, course.templateId, course.trainingType].join(" ").replace(/[-_]/g, " "));
+  return libraryCategories.find(([, , , matches]) => matches.test(topic)) || libraryCategories.at(-1);
+}
+
+function categoryField(id, selected = "") {
+  return `<label>${t("Library category", "Categoría de la biblioteca")}<select id="${id}">
+    <option value="">Automatic / Automática</option>
+    ${libraryCategories.map(([key, en, es]) => `<option value="${key}" ${selected === key ? "selected" : ""}>${escapeHtml(en)} / ${escapeHtml(es)}</option>`).join("")}
+  </select></label>`;
+}
+
+function renderLibraryGroups(courses) {
+  const groups = new Map();
+  for (const course of courses) {
+    const category = libraryCategory(course);
+    if (!groups.has(category)) groups.set(category, []);
+    groups.get(category).push(course);
+  }
+  return `<div class="library-tools">
+    <input type="search" id="librarySearch" aria-label="Search courses / Buscar cursos" placeholder="Search courses / Buscar cursos">
+    <button type="button" id="libraryAll" aria-pressed="false">${t("All Trainings", "Todas las capacitaciones")}</button>
+    <output id="libraryCount" aria-live="polite"></output>
+  </div>
+  <div id="libraryGroups">${libraryCategories.filter(key => groups.has(key)).map(category => {
+    const [id,en,es,,color,path] = category;
+    const items = groups.get(category);
+    return `<details class="library-group" style="--accent:${color}" ${items.some(c => c.id === state.selectedTrainingCourse) ? "open" : ""}>
+      <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>
+        <strong>${t(en,es)}</strong><span class="library-total">${items.length}</span></summary>
+      ${items.map(course => `<details class="library-item" ${course.id === state.selectedTrainingCourse ? "open" : ""}
+        data-search="${escapeHtml(libraryText([course.title,course.equipment,course.role,course.trainingType,course.jobName,en,es].join(" ")))}">
+        <summary><strong>${escapeHtml(course.title)}</strong>
+          ${course.files?.length ? `<small>${course.files.length} ${course.files.length === 1 ? "file / archivo" : "files / archivos"}</small>` : ""}
+        </summary>
+        ${trainingCourseCard(course)}
+      </details>`).join("")}
+    </details>`;
+  }).join("")}</div>
+  <div class="empty-state" id="libraryEmpty" hidden>${t("No matches. Try a different search.", "Sin resultados. Pruebe otra búsqueda.")}</div>`;
+}
+
+function bindLibraryGroups() {
+  const search = $("librarySearch");
+  if (!search) return;
+  const all = $("libraryAll");
+  const groups = [...$("libraryGroups").children];
+  const saved = new Set();
+  let searching = false;
+  function filter() {
+    const query = libraryText(search.value);
+    let count = 0;
+    for (const group of groups) {
+      if (!searching && query && group.open) saved.add(group);
+      let shown = 0;
+      for (const item of group.querySelectorAll(".library-item")) {
+        item.hidden = !item.dataset.search.includes(query);
+        if (!item.hidden) shown++;
+      }
+      group.hidden = !shown;
+      if (query) group.open = !!shown;
+      else if (searching) group.open = saved.has(group);
+      group.querySelector(".library-total").textContent = shown;
+      count += shown;
+    }
+    searching = !!query;
+    if (!query) saved.clear();
+    $("libraryCount").textContent = count + " " + (count === 1 ? "course / curso" : "courses / cursos");
+    $("libraryEmpty").hidden = !!count;
+    updateButton();
+  }
+  function updateButton() {
+    all.setAttribute("aria-pressed", String(!searching && groups.every(group => group.open)));
+  }
+  all.onclick = () => {
+    const expand = all.getAttribute("aria-pressed") !== "true";
+    search.value = "";
+    filter();
+    groups.forEach(group => { group.open = expand; });
+    updateButton();
+  };
+  groups.forEach(group => group.addEventListener("toggle", updateButton));
+  search.addEventListener("input", filter);
+  filter();
+}
+
 function renderTraining() {
   const courses = trainingCoursesForArea();
   const selectedCourse = courses.find((course) => course.id === state.selectedTrainingCourse);
@@ -4772,6 +4879,7 @@ function renderTraining() {
           <div class="form-grid">
             <label>Training title<span class="es">Titulo</span><input id="trainingTitle" value="${escapeHtml(selectedTemplate?.title || "")}" placeholder="Fall protection, heat illness, rigging basics..." /></label>
             <label>Machine / topic<span class="es">Maquina / tema</span><input id="trainingEquipment" value="${escapeHtml(selectedTemplate?.equipment || "")}" placeholder="Bender, rigging, forklift..." /></label>
+            ${categoryField("trainingCategory")}
             <label>Training type<span class="es">Tipo</span><select id="trainingType">${setOptions(["Machine competency", "Safety training", "Company policy", "Client required", "Custom"], trainingTemplateType(selectedTemplate))}</select></label>
             <label>Role / audience<span class="es">Rol / audiencia</span><input id="trainingRole" value="${escapeHtml(selectedTemplate?.role || "")}" placeholder="Operator, helper, all employees..." /></label>
             <label>Job / site<span class="es">Trabajo / sitio</span><select id="trainingJob">${setOptions([{ id: "", name: "General / all jobs" }, ...jobs], "", (job) => job.name, (job) => job.id)}</select></label>
@@ -4790,7 +4898,7 @@ function renderTraining() {
       ${activeTrainingTab === "library" ? `<div class="training-library section-gap">
         <h3>Training library<span class="es">Biblioteca de capacitacion</span></h3>
         ${!manageResources ? `<p class="sub">Only Safety can upload or delete training resources.<span class="es">Solo Seguridad puede subir o borrar recursos de capacitacion.</span></p>` : ""}
-        ${courses.length ? courses.map(trainingCourseCard).join("") : `<div class="empty-state">No training courses yet.<span class="es">Todavia no hay capacitaciones.</span></div>`}
+        ${courses.length ? renderLibraryGroups(courses) : `<div class="empty-state">No training courses yet.<span class="es">Todavia no hay capacitaciones.</span></div>`}
         ${selectedCourse ? `<section id="openTrainingCourse" class="section-gap" tabindex="-1" aria-label="${escapeHtml(selectedCourse.title)}">${renderTrainingRunner(selectedCourse, false)}</section>` : ""}
       </div>` : ""}
       ${activeTrainingTab === "results" && reviewResults ? renderTrainingResults() : ""}
@@ -4864,12 +4972,12 @@ function trainingResourceUrl(value) {
 function renderTrainingCourseContent(course) {
   const sections = trainingContentSections(course);
   if (!sections.length) return "";
-  return sections.map((section) => `
-    <div class="section-gap">
-      ${section.title ? `<h4>${escapeHtml(section.title)}</h4>` : ""}
+  return sections.map((section, index) => `
+    <details class="lesson-section" ${index === 0 ? "open" : ""}>
+      <summary>${escapeHtml(section.title || `Section ${index + 1} / Sección ${index + 1}`)}</summary>
       ${section.body ? `<div class="sub" style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(section.body)}</div>` : ""}
       ${trainingResourceUrl(section.url) ? `<a href="${escapeHtml(trainingResourceUrl(section.url))}" target="_blank" rel="noopener noreferrer">Open resource / Abrir recurso</a>` : ""}
-    </div>
+    </details>
   `).join("");
 }
 
@@ -4952,6 +5060,7 @@ function openTrainingCourseEditor(courseId) {
     <h3 id="trainingEditorHeading">Edit training / Editar capacitacion</h3>
     <form id="trainingCourseEditForm">
       <div class="form-grid">
+        ${categoryField("editTrainingCategory", course.libraryCategory)}
         <label>Training title / Titulo<input id="editTrainingTitle" value="${escapeHtml(course.title || "")}" required /></label>
         <label>Topic / Tema<input id="editTrainingEquipment" value="${escapeHtml(course.equipment || "")}" /></label>
         <label>Audience / Audiencia<input id="editTrainingRole" value="${escapeHtml(course.role || "")}" /></label>
@@ -5020,6 +5129,7 @@ async function saveTrainingCourseEdits(dialog, courseId) {
   const jobId = value("editTrainingJob");
   const job = (state.jobs || []).find((entry) => entry.id === jobId);
   const updated = { ...course, title, equipment: value("editTrainingEquipment"), role: value("editTrainingRole"),
+    libraryCategory: dialog.querySelector("#editTrainingCategory")?.value || "",
     trainingType: value("editTrainingType"), area: value("editTrainingArea"), jobId, jobName: job?.name || (jobId === course.jobId && course.jobName) || "General",
     contentSections: sections, description: sections.map((section) => [section.title, section.body, section.url].filter(Boolean).join("\n")).join("\n\n"),
     rubric, evaluationChecklist, evaluationChecklistEdited: true, questions,
@@ -5067,7 +5177,6 @@ function trainingCourseCard(course) {
     <article class="document-card training-card">
       <div>
         <span class="tag">${escapeHtml(course.trainingType || "Training")}</span>
-        <h3>${escapeHtml(course.title)}</h3>
         <p class="sub">${escapeHtml(course.equipment || course.jobName || "General")} · ${escapeHtml(course.role || "All employees")} · ${course.files?.length || 0} file(s) · ${evaluationChecklist.length} checklist item(s) · ${resultCount} result(s)</p>
         <p class="sub">${escapeHtml(trainingCoursePreview(course))}</p>
         <div class="training-course-access">
@@ -5134,7 +5243,7 @@ function renderTrainingRunner(course, publicMode) {
   ];
   return `
     <div class="training-runner section-gap">
-      <div class="split">
+      <div class="lesson-content">
         <div>
           <h3>${escapeHtml(course.title)}</h3>
           ${renderTrainingCourseContent(course) || `<p class="sub">Review the training material and sign to record completion.</p>`}
@@ -5778,6 +5887,7 @@ async function saveTrainingCourse() {
     id: `training-${Date.now()}`,
     area: state.selectedArea || "all",
     templateId: template?.id || "",
+    libraryCategory: $("trainingCategory")?.value || "",
     trainingType: $("trainingType")?.value || "Training",
     equipment: $("trainingEquipment")?.value.trim() || template?.equipment || "",
     role: $("trainingRole")?.value.trim() || template?.role || "",
@@ -6064,6 +6174,7 @@ function openTrainingTab(tab) {
 }
 
 function bindTrainingEvents(publicMode = false) {
+  if (!publicMode && $("librarySearch")) bindLibraryGroups();
   const certificateForm = $("trainingCertificateTextForm");
   certificateForm?.addEventListener("submit", saveTrainingCertificateText);
   certificateForm?.addEventListener("input", (event) => {
