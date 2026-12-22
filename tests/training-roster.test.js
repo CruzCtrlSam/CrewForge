@@ -45,3 +45,17 @@ test("department exports exclude other departments and isolate legacy completion
   assert.equal(context.rosterFields(rows[0], false)[8], "Rebar Installation");
   assert.match(context.rosterFields(rows[2], true)[8], /^Unassigned/);
 });
+
+test("export choices only offer populated groups and prefer current department then unassigned", () => {
+  const legacy = {employeeName:"Example"};
+  const install = {departmentId:"rebarInstall",departmentName:"Rebar Installation"};
+  const skids = {departmentId:"skids",departmentName:"Skids"};
+  for (const records of [[],[legacy],[install,legacy],[legacy,install,skids,skids]]) {
+    const scopes = context.trainingExportScopes(records,"skids");
+    assert.equal(scopes[0]?.id,records.includes(skids)?"skids":records.length?"unassigned":undefined);
+    for (const scope of scopes) {
+      assert.ok(scope.count > 0);
+      assert.equal(context.trainingExportRows(records,scope.id).length,scope.count);
+    }
+  }
+});

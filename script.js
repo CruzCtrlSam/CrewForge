@@ -5682,15 +5682,26 @@ function trainingExportRows(records, scope) {
   return records.filter(r => scope === "unassigned" ? !r.departmentId : r.departmentId === scope);
 }
 
-function rosterActions(count) {
+function trainingExportScopes(records, active) {
+  const groups = new Map();
+  for (const record of records) {
+    const id = record.departmentId || "unassigned";
+    if (!groups.has(id)) groups.set(id, {id, label: trainingDepartmentLabel(record), count: 0});
+    groups.get(id).count++;
+  }
+  const rank = id => id === active ? 0 : id === "unassigned" ? 1 : 2;
+  return [...groups.values()].sort((a,b) => rank(a.id) - rank(b.id));
+}
+
+function rosterActions(records) {
+  const scopes = trainingExportScopes(records, state.selectedArea);
   return `<div class="button-group no-print" role="group" aria-label="Attendance roster / Lista de asistencia">
     <label>${t("Export department", "Departamento para exportar")}
-      <select id="trainingScope">
-        <option value="${escapeHtml(state.selectedArea)}">${escapeHtml(area().label)}</option>
-        <option value="unassigned">Unassigned / Sin asignar</option>
+      <select id="trainingScope" ${scopes.length ? "" : "disabled"}>
+        ${scopes.map(({id,label,count}) => `<option value="${escapeHtml(id)}">${escapeHtml(label)} (${count})</option>`).join("") || "<option>No records / Sin registros</option>"}
       </select>
     </label>
-    ${["PDF", "CSV", "Excel"].map(format => `<button type="button" class="secondary-action" data-roster="${format}" ${count ? "" : "disabled"}>
+    ${["PDF", "CSV", "Excel"].map(format => `<button type="button" class="secondary-action" data-roster="${format}" ${scopes.length ? "" : "disabled"}>
       ${t("Roster · " + format, "Lista · " + format)}</button>`).join("")}
   </div>`;
 }
@@ -5874,8 +5885,8 @@ function renderTrainingResults() {
         <h3>Training results<span class="es">Resultados de capacitacion</span></h3>
         <div class="button-group no-print">
           ${canAccreditTraining() ? `<button class="secondary-action" data-training-tab="prior" type="button">${t("Record prior training", "Registrar capacitacion previa")}</button>` : ""}
-          ${rosterActions(results.length)}
-          <button class="primary-action" id="exportTrainingCsv" type="button">Detailed CSV<span class="es">CSV detallado</span></button>
+          ${rosterActions(results)}
+          <button class="primary-action" id="exportTrainingCsv" type="button" ${results.length ? "" : "disabled"}>Detailed CSV<span class="es">CSV detallado</span></button>
         </div>
       </div>
       <div class="table-wrap">
@@ -6661,7 +6672,7 @@ function bindTrainingSubmissions() {
     if (!output.isConnected || company !== String(state.companyCode || "").toUpperCase() || !canReviewTrainingResults()) return;
     trainingSubmissionsCache = data || [];
     output.innerHTML = trainingSubmissionsCache.length
-      ? rosterActions(trainingSubmissionsCache.length) + trainingSubmissionsCache.map(trainingSubmissionCard).join("")
+      ? rosterActions(trainingSubmissionsCache.map(entry => entry.submission || {})) + trainingSubmissionsCache.map(trainingSubmissionCard).join("")
       : `<p class="empty-state">${t("No pending submissions.", "No hay envios pendientes.")}</p>`;
     bindRoster(output, trainingSubmissionsCache.map(entry => entry.submission || {}), true);
   };
