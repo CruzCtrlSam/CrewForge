@@ -5276,6 +5276,10 @@ function renderTrainingRunner(course, publicMode) {
           ${trainingNamePicker("trainingEmployeeName", "Employee name", "Nombre del empleado", roster.map((person) => person.name))}
           ${trainingNamePicker("trainingInstructorName", "Trainer name", "Nombre del instructor", trainerNames)}
         `}
+        <label>${t("Your department", "Su departamento")}<select required id="trainingDepartment">
+          <option value="">Choose department / Seleccione el departamento</option>
+          ${visibleAreaEntries().map(([id, info]) => `<option value="${escapeHtml(id)}">${escapeHtml(info.label)} / ${escapeHtml(info.es || info.label)}</option>`).join("")}
+        </select></label>
         <label>${t("Company name", "Nombre de la compania")}<select id="trainingCompanyName" required><option value="">Select company / Seleccione</option>${[...trainingCompanyAddresses.keys()].map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")}</select></label>
         <label>${t("Address / location", "Direccion / ubicacion")}<input id="trainingLocation" readonly /></label>
         <div class="training-signature-field">${t("Employee signature", "Firma del empleado")}
@@ -5666,6 +5670,165 @@ function printPriorTrainingCertificate(employeeIndex, recordId) {
   `);
 }
 
+function trainingSignatureSource(value) {
+  return typeof value === "string" && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value) ? value : "";
+}
+
+function trainingDepartmentLabel(result) {
+  return result.departmentId && result.departmentName || "Unassigned / Sin asignar";
+}
+
+function trainingExportRows(records, scope) {
+  return records.filter(r => scope === "unassigned" ? !r.departmentId : r.departmentId === scope);
+}
+
+function rosterActions(count) {
+  return `<div class="button-group no-print" role="group" aria-label="Attendance roster / Lista de asistencia">
+    <label>${t("Export department", "Departamento para exportar")}
+      <select id="trainingScope">
+        <option value="${escapeHtml(state.selectedArea)}">${escapeHtml(area().label)}</option>
+        <option value="unassigned">Unassigned / Sin asignar</option>
+      </select>
+    </label>
+    ${["PDF", "CSV", "Excel"].map(format => `<button type="button" class="secondary-action" data-roster="${format}" ${count ? "" : "disabled"}>
+      ${t("Roster · " + format, "Lista · " + format)}</button>`).join("")}
+  </div>`;
+}
+
+function rosterFields(result, pending) {
+  const accredited = !pending && result.accredited;
+  const status = pending ? "Awaiting review / Por revisar" : accredited ? "Trained and competent / Capacitado y competente"
+    : result.completionOnly ? "100% trained / Capacitado" : result.passed ? "Passed / Aprobado" : "Needs review / Requiere revisión";
+  return [result.employeeName, result.courseTitle, result.completedAt,
+    result.completionOnly || result.score == null ? "N/A" : result.score + "%", status,
+    accredited ? "Accredited / Acreditado" : "Pending / Pendiente",
+    accredited ? result.accreditedBy : "", accredited ? result.accreditedAt : "", trainingDepartmentLabel(result)
+  ].map(value => String(value ?? ""));
+}
+
+function trainingCsvCell(value) {
+  const text = String(value ?? "");
+  return csvCell(/^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text);
+}
+
+async function rosterSignature(value) {
+  const src = trainingSignatureSource(value);
+  if (src) {
+    const image = new Image();
+    image.src = src;
+    try {
+      await image.decode();
+      return { src, label: "Signed / Firmado", ratio: image.naturalWidth / image.naturalHeight };
+    } catch { /* Explicitly mark unreadable records. */ }
+  }
+  return { src: "", label: value ? "Unreadable / Ilegible" : "Missing / Sin firma" };
+}
+
+function rosterPrint(title, headers, rows) {
+  return `<style>
+    @page {size: landscape; margin: 10mm}
+    table {border-collapse:collapse;width:100%;table-layout:fixed;font-size:10px}
+    th,td {padding:6px;border:1px solid #bbc8d2;text-align:left;overflow-wrap:anywhere}
+    th {background:#edf3f8;color:#112d46}
+    th:last-child {width:16%} th:nth-child(4){width:5%}
+    thead {display:table-header-group} tr {break-inside:avoid}
+    img {display:block;width:100%;height:58px;object-fit:contain}
+  </style>
+  <h2>${escapeHtml(title)}</h2><p>${rows.length} records / registros</p>
+  <table><thead><tr>${headers.map(h => `<th>${h}</th>`).join("")}</tr></thead>
+  <tbody>${rows.map(({fields, signature}) => `<tr>
+    ${fields.map(value => `<td>${escapeHtml(value || "—")}</td>`).join("")}
+    <td>${signature.src ? `<img src="${signature.src}" alt="Signature / Firma">` : signature.label}</td>
+  </tr>`).join("")}</tbody></table>`;
+}
+
+function loadRosterExcel() {
+  if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "./vendor/exceljs-4.4.0.min.js";
+    script.onload = () => resolve(window.ExcelJS);
+    script.onerror = reject;
+    document.head.append(script);
+  });
+}
+
+async function rosterWorkbook(title, headers, rows) {
+  const Excel = await loadRosterExcel();
+  const book = new Excel.Workbook();
+  const sheet = book.addWorksheet("Roster", {views:[{state:"frozen", ySplit:2}]});
+  sheet.columns = [24,32,24,13,26,22,22,24,26,32].map(width => ({width}));
+  sheet.mergeCells("A1:J1");
+  sheet.getCell("A1").value = title;
+  sheet.addRow(headers);
+  for (const n of [1,2]) {
+    const row = sheet.getRow(n);
+    row.height = 30;
+    row.eachCell(cell => {
+      cell.font = {bold:true,color:{argb:"FFFFFFFF"}};
+      cell.fill = {type:"pattern",pattern:"solid",fgColor:{argb:n === 1 ? "FF102C44" : "FF206080"}};
+      cell.alignment = {vertical:"middle",wrapText:true};
+    });
+  }
+  for (const {fields, signature} of rows) {
+    const row = sheet.addRow([...fields, signature.src ? "" : signature.label]);
+    row.height = 66;
+    row.eachCell(cell => { cell.alignment = {vertical:"middle",wrapText:true}; });
+    if (signature.src) {
+      const id = book.addImage({base64:signature.src,extension:"png"});
+      const width = Math.min(188, 66 * signature.ratio);
+      // Two-cell anchors work across readers. Native offsets are in EMUs (9525 per pixel).
+      const anchor = (x, y) => ({nativeCol:9, nativeRow:row.number - 1,
+        nativeColOff:Math.round(x * 9525), nativeRowOff:Math.round(y * 9525)});
+      const height = width / signature.ratio;
+      sheet.addImage(id, {tl:anchor(6, 44 - height / 2),
+        br:anchor(6 + width, 44 + height / 2), editAs:"oneCell"});
+    }
+  }
+  return book.xlsx.writeBuffer();
+}
+
+function bindRoster(container, results, pending) {
+  const company = state.companyCode;
+  const uid = state.auth?.uid;
+  const allowed = () => container.isConnected && state.auth && state.auth.uid === uid &&
+    state.companyCode === company && canReviewTrainingResults();
+  container.querySelectorAll("[data-roster]").forEach(button => {
+    button.onclick = async () => {
+      if (!allowed() || !results.length || button.disabled) return;
+      const scope = container.querySelector("#trainingScope").value;
+      const selected = trainingExportRows(results, scope);
+      if (!selected.length) return showToast("No records for this department / Sin registros para este departamento");
+      const format = button.dataset.roster;
+      const page = format === "PDF" ? window.open("", "_blank") : null;
+      if (format === "PDF" && !page) return showToast("Allow popups / Permita ventanas emergentes");
+      const title = (pending ? "Pending submissions / Envíos pendientes" : "Training attendance & certification / Asistencia y certificación") + " · " + company;
+      const filename = "training-" + (pending ? "pending" : "roster") + "-" + scope + "-" + new Date().toISOString().slice(0,10);
+      const headers = ["Employee / Empleado","Course / Curso","Completed / Completado","Score / Nota","Status / Estado",
+        "Accreditation / Acreditación","Accredited by / Acreditado por","Accredited at / Fecha de acreditación","Department / Departamento","Signature / Firma"];
+      button.disabled = true;
+      try {
+        const rows = [];
+        for (const result of selected) {
+          rows.push({fields:rosterFields(result,pending),signature:await rosterSignature(result.signature)});
+        }
+        if (!allowed()) return page?.close();
+        if (page) writePrintDocument(title, rosterPrint(title,headers,rows),page);
+        else if (format === "CSV") {
+          const values = rows.map(({fields, signature}) => [...fields,signature.label]);
+          downloadFile(filename + ".csv", "\uFEFF" + [headers,...values].map(row => row.map(trainingCsvCell).join(",")).join("\r\n"));
+        } else {
+          const buffer = await rosterWorkbook(title,headers,rows);
+          if (allowed()) downloadFile(filename + ".xlsx",buffer,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        }
+      } catch {
+        page?.close();
+        showToast("Export failed. Retry. / No se pudo exportar. Reintente.");
+      } finally { button.disabled = false; }
+    };
+  });
+}
+
 function printTrainingResultCertificate(resultId) {
   if (!canReviewTrainingResults()) return;
   const result = (state.trainingResults || []).find((entry) => entry.id === resultId);
@@ -5673,6 +5836,7 @@ function printTrainingResultCertificate(resultId) {
   const brand = currentCompanyPrintBrand();
   const fields = [
     ["Completed / Completado", dateOnly(result.completedAt)],
+    ["Department / Departamento", trainingDepartmentLabel(result)],
     ["Instructor / Instructor", result.instructorName],
     ["Company / Compania", result.companyName],
     ["Equipment or topic / Equipo o tema", result.equipment],
@@ -5692,6 +5856,9 @@ function printTrainingResultCertificate(resultId) {
         <p><strong>${escapeHtml(result.courseTitle)}</strong></p>
       </header>
       <dl class="grid">${fields.filter(([, value]) => value).map(([label, value]) => `<div><dt><strong>${label}</strong></dt><dd style="margin:0">${escapeHtml(value)}</dd></div>`).join("")}</dl>
+      <div style="break-inside:avoid"><strong>Employee signature / Firma del empleado</strong>
+        ${trainingSignatureSource(result.signature) ? `<img style="display:block;max-height:72px;max-width:240px" src="${trainingSignatureSource(result.signature)}" alt="Signature / Firma">` : " — Unavailable / No disponible"}
+      </div>
       ${renderTrainingCertificateFooter("completion", trainingCompletionCertificateTopic(result))}
       <small>Record ID / ID de registro: ${escapeHtml(result.id)}</small>
     </section>
@@ -5707,8 +5874,8 @@ function renderTrainingResults() {
         <h3>Training results<span class="es">Resultados de capacitacion</span></h3>
         <div class="button-group no-print">
           ${canAccreditTraining() ? `<button class="secondary-action" data-training-tab="prior" type="button">${t("Record prior training", "Registrar capacitacion previa")}</button>` : ""}
-          <button class="secondary-action" data-print="training-results" type="button">Export PDF<span class="es">Exportar PDF</span></button>
-          <button class="primary-action" id="exportTrainingCsv" type="button">Export CSV<span class="es">Exportar CSV</span></button>
+          ${rosterActions(results.length)}
+          <button class="primary-action" id="exportTrainingCsv" type="button">Detailed CSV<span class="es">CSV detallado</span></button>
         </div>
       </div>
       <div class="table-wrap">
@@ -5717,7 +5884,7 @@ function renderTrainingResults() {
           <tbody>
             ${results.length ? results.slice(0, 50).map((result) => `
               <tr>
-                <td>${escapeHtml(result.employeeName)}</td>
+                <td>${escapeHtml(result.employeeName)}<div class="sub">${escapeHtml(trainingDepartmentLabel(result))}</div></td>
                 <td>${escapeHtml(result.instructorName || "")}</td>
                 <td>${escapeHtml(result.companyName || "")}</td>
                 <td>${escapeHtml(result.courseTitle)}</td>
@@ -6110,6 +6277,9 @@ function submitTrainingResult() {
   if (!course) return;
   const employeeName = trainingSelectedName("trainingEmployeeName");
   const instructorName = trainingSelectedName("trainingInstructorName");
+  const departmentId = $("trainingDepartment")?.value;
+  const department = visibleAreaEntries().find(([id]) => id === departmentId)?.[1];
+  if (!department) return showToast("Choose your department / Seleccione su departamento");
   const companyName = $("trainingCompanyName")?.value.trim() || "";
   const location = trainingCompanyAddresses.get(companyName) || "";
   const signature = $("trainingSignaturePreview")?.getAttribute("src") || "";
@@ -6131,6 +6301,8 @@ function submitTrainingResult() {
     employeeName,
     instructorName,
     companyName,
+    departmentId,
+    departmentName: department.label,
     location,
     signature,
     equipment: course.equipment || "",
@@ -6249,7 +6421,10 @@ function bindTrainingEvents(publicMode = false) {
   if ($("trainingTemplate")) $("trainingTemplate").addEventListener("change", loadTrainingTemplate);
   if ($("saveTrainingCourse")) $("saveTrainingCourse").addEventListener("click", saveTrainingCourse);
   if ($("submitTrainingResult")) $("submitTrainingResult").addEventListener("click", submitTrainingResult);
-  if ($("exportTrainingCsv")) $("exportTrainingCsv").addEventListener("click", exportTrainingCsv);
+  if ($("exportTrainingCsv")) {
+    $("exportTrainingCsv").addEventListener("click", exportTrainingCsv);
+    bindRoster($("exportTrainingCsv").closest(".training-results"), state.trainingResults || [], false);
+  }
   if (!publicMode) document.querySelectorAll("[data-edit-training-course]").forEach((button) => {
     button.addEventListener("click", () => openTrainingCourseEditor(button.dataset.editTrainingCourse));
   });
@@ -6463,6 +6638,7 @@ function trainingSubmissionCard(sub) {
     <div>
       <h3>${escapeHtml(s.employeeName || "")}</h3>
       <p class="sub">${escapeHtml(s.courseTitle || "")} &middot; ${escapeHtml(s.companyName || "")} &middot; ${escapeHtml(dateOnly(s.completedAt) || "")}</p>
+      <p class="sub">${escapeHtml(trainingDepartmentLabel(s))}</p>
       ${s.instructorName ? `<p class="sub">${t("Trainer", "Instructor")}: ${escapeHtml(s.instructorName)}</p>` : ""}
       ${s.signature ? `<img src="${escapeHtml(s.signature)}" alt="signature" style="max-height:60px;border:1px solid var(--line);border-radius:6px;background:#fff" />` : ""}
     </div>
@@ -6482,10 +6658,12 @@ function bindTrainingSubmissions() {
     output.textContent = t("Loading\u2026", "Cargando\u2026");
     const { data, error } = await cloud.from("training_submissions").select("*").eq("company_code", company).is("reviewed_at", null).order("received_at", { ascending: false });
     if (error) { output.textContent = t("Could not load submissions.", "No se pudieron cargar los envios."); return; }
+    if (!output.isConnected || company !== String(state.companyCode || "").toUpperCase() || !canReviewTrainingResults()) return;
     trainingSubmissionsCache = data || [];
     output.innerHTML = trainingSubmissionsCache.length
-      ? trainingSubmissionsCache.map(trainingSubmissionCard).join("")
+      ? rosterActions(trainingSubmissionsCache.length) + trainingSubmissionsCache.map(trainingSubmissionCard).join("")
       : `<p class="empty-state">${t("No pending submissions.", "No hay envios pendientes.")}</p>`;
+    bindRoster(output, trainingSubmissionsCache.map(entry => entry.submission || {}), true);
   };
   $("refreshTrainingSubmissions")?.addEventListener("click", reload);
   output.addEventListener("click", (event) => {
@@ -13102,8 +13280,15 @@ function exportEmployeeCsv() {
   showToast("Employee CSV exported");
 }
 
-function exportTrainingCsv() {
+async function exportTrainingCsv() {
+  if (!state.auth || !canReviewTrainingResults()) return;
+  const owner = state.auth;
+  const company = state.companyCode;
+  const scope = $("trainingScope").value;
+  const selected = trainingExportRows(state.trainingResults || [], scope);
+  if (!selected.length) return showToast("No records / Sin registros");
   const headers = [
+    "Department",
     "Employee",
     "Instructor",
     "Company",
@@ -13124,7 +13309,8 @@ function exportTrainingCsv() {
     "Evaluation checklist",
     "Answers"
   ];
-  const rows = (state.trainingResults || []).map((result) => {
+  const rows = [];
+  for (const result of selected) {
     const stages = (result.stageResponses || []).map((stage) => {
       const note = stage.note ? ` - ${stage.note}` : "";
       return `${stage.id}: ${stage.status}${note}`;
@@ -13137,7 +13323,8 @@ function exportTrainingCsv() {
       const expected = answer.gradable && !answer.correct ? ` (expected: ${answer.correctAnswer || "not set"})` : "";
       return `${answer.question}: ${answer.answerText || answer.answer}${expected}`;
     }).join(" | ");
-    return [
+    rows.push([
+      trainingDepartmentLabel(result),
       result.employeeName,
       result.instructorName || "",
       result.companyName || "",
@@ -13152,16 +13339,17 @@ function exportTrainingCsv() {
       result.accreditedBy || "",
       result.accreditedAt || "",
       result.completedAt || "",
-      result.signature || "",
+      (await rosterSignature(result.signature)).label,
       result.createdBy || "",
       stages,
       evaluation,
       answers
-    ];
-  });
-  const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\n");
+    ]);
+  }
+  if (owner !== state.auth || company !== state.companyCode || !canReviewTrainingResults()) return;
+  const csv = [headers, ...rows].map((row) => row.map(trainingCsvCell).join(",")).join("\n");
   const stamp = new Date().toISOString().slice(0, 10);
-  downloadFile(`crewforge-training-records-${state.selectedArea}-${stamp}.csv`, csv);
+  downloadFile(`crewforge-training-records-${scope}-${stamp}.csv`, csv);
   showToast("Training CSV exported");
 }
 
