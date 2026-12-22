@@ -349,7 +349,6 @@ const InstallationField = (() => {
       <form id="ifScope">${grid(
         `<label>${tr("Jobsite|Obra")}<select name="job" required><option value="">—</option>${options}</select></label>` +
           input("day", "Date|Fecha", "date", true, `value="${localDateInputValue()}"`) +
-          input("shift", "Shift|Turno", ["Day|Día", "Night|Noche"]) +
           input("kind", "Document|Documento", [
             "Daily JHA|Análisis diario",
             "General Safety Inspection|Inspección general de seguridad",
@@ -430,7 +429,7 @@ const InstallationField = (() => {
     return `<!doctype html><html lang="en"><title>CrewForge · ${h(r.scope.kind)}</title>
       <style>body{font:14px Arial;color:#10273c}th,td{padding:6px;text-align:left;border-bottom:1px solid #acc;overflow-wrap:anywhere}tr,p{break-inside:avoid}table{width:100%;table-layout:fixed;border-collapse:collapse}h1{color:#086456;border-bottom:3px solid #086456;padding-bottom:10px}.section{background:#eef7f6;color:#085755}th{width:60%}pre{white-space:pre-wrap}</style>
       <h1>CrewForge · ${h(r.scope.kind)}</h1><b>SAFETY RECORD · NOT A WORK PERMIT</b>
-      <p>${h(r.scope.company)} · Installation · ${h(r.job)} · ${h(r.scope.day)} · ${h(r.scope.shift)}</p>
+      <p>${h(r.scope.company)} · Installation · ${h(r.job)} · ${h(r.scope.day)}</p>
       <p>${r.version === 1 ? "Original" : "Revision " + (r.version - 1)} · ${h(r.at)} · ${h(r.author)}</p>
       <p>Safety review · ${h(r.decision || "Pending")} · ${h(r.reviewedBy)} ${h(r.reviewedAt)}</p><p>${h(r.policy)}</p><p>${h(r.notes)}</p><p>${h(r.totals)}</p><table>${lines}</table>${r.scope.kind === "Daily JHA" ? `<h3>Original hazard catalog · reference only</h3><pre style="white-space:pre-wrap;font-size:10px">${h(r.reference)}</pre>` : `<p>${h(r.ack)}</p>`}${ink}</html>`;
   }
@@ -459,7 +458,7 @@ const InstallationField = (() => {
       );
     scopeForm.onsubmit = async (e) => {
       e.preventDefault();
-      const scope = { company, uid, area, ...Object.fromEntries(new FormData(scopeForm)) };
+      const scope = { company, uid, area, shift: "Day", ...Object.fromEntries(new FormData(scopeForm)) };
       if (!valid(scope)) return;
       scopeForm.querySelectorAll("select,input,button").forEach((x) => (x.disabled = true));
       let plan;
