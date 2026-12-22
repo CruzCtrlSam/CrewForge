@@ -383,6 +383,7 @@ function renderSafetyAuditEditor(workspace, admin) {
       <div class="action-row">
         <button class="secondary-action" type="button" data-safety-audit="csv" ${disabled}>Download CSV</button>
         <button class="secondary-action" type="button" data-safety-audit="print" ${disabled}>Save as PDF</button>
+        ${safetyMailButton("audit", record.id)}
       </div>` : ""}
     ${section ? renderSafetyAuditProgram(workspace, admin, step, section, responses, applicability, hidden, result.results[step]) : `
       <h3 id="safetyAuditStepHeading" tabindex="-1">Review audit</h3>

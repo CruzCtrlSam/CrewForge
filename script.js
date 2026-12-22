@@ -10468,6 +10468,7 @@ function renderSafetyForms() {
           <p class="sub">Fill out daily safety records by department and location, attach evidence, and keep the packet available for print or review.</p>
         </div>
         <span class="tag sync-tag">Offline draft ready<span class="es">Borrador sin conexion</span></span>
+      ${safetyMailButton("general")}
       </div>
       ${editing ? `<div class="notice section-gap"><strong>${t("Editing saved incident report", "Editando reporte de incidente guardado")}</strong> &middot; ${escapeHtml(editing.accident?.employee || "")} &middot; ${escapeHtml(editing.date || "")}</div>` : ""}
       ${["Annual Evaluation", "General Safety Audit"].includes(selectedType) ? `
@@ -10621,7 +10622,7 @@ function safetyFormCard(form) {
       <div class="document-actions">
         ${form.type === "Accident Report" && canManageSafetyForms() ? `<button class="secondary-action table-action" data-edit-accident="${escapeHtml(form.id)}" type="button">${t("Edit report", "Editar reporte")}</button>` : ""}
         ${form.type === "Accident Report" ? `<button class="secondary-action table-action" data-print-accident-summary="${escapeHtml(form.id)}" type="button">${t("Management Summary", "Resumen para gerencia")}</button>` : ""}
-        ${form.type === "Accident Report" ? `<button class="secondary-action table-action" data-accident-email="${escapeHtml(form.id)}" type="button">${t("Email Summary", "Resumen por correo")}</button>` : ""}
+        ${safetyMailButton("form", form.id)}
         ${isSafetyInspection(form) ? `<button class="secondary-action table-action" data-safety-inspection-csv="${escapeHtml(form.id)}" type="button">${t("Download CSV", "Descargar CSV")}</button>` : ""}
         <button class="primary-action table-action" data-print-safety="${escapeHtml(form.id)}" type="button">${isSafetyInspection(form) ? t("Save as PDF", "Guardar como PDF") : t("Print", "Imprimir")}</button>
       </div>
@@ -11629,6 +11630,7 @@ function renderEmployeeProfilePanel(canEditProfiles) {
         ${!canEditProfiles ? `<span class="tag">View only</span>` : ""}
       </div>
       ${directoryControls}
+      ${safetyMailButton("employee")}
       <div class="form-grid compact-form-grid">
         <label>Normal crew / shift<span class="es">Cuadrilla / turno</span><input value="${escapeHtml(person.group || "")}" disabled /></label>
         <label>Role<span class="es">Puesto</span><input value="${escapeHtml(person.role || "")}" disabled /></label>
@@ -15639,6 +15641,7 @@ function updateProductionItem(event) {
 }
 
 function render() {
+  document.getElementById("safetyMail")?.remove();
   document.body.classList.remove("pillar-hub-bg");
   if (publicTrainingId) renderPublicTraining();
   else if (!state.companyVerified || !state.auth) renderLogin();

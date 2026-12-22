@@ -224,6 +224,7 @@ function renderAnnualEvaluations() {
         <div class="document-actions">
           ${editable && !complete ? `<button class="secondary-action" type="button" data-annual-edit="${escapeHtml(record.id)}">${t("Continue", "Continuar")}</button>` : ""}
           <button class="secondary-action" type="button" data-annual-print="${escapeHtml(record.id)}">${t("Print / PDF", "Imprimir / PDF")}</button>
+          ${safetyMailButton("annual", record.id)}
         </div></article>`;
     }).join("") || `<p class="empty-state">${t("No evaluations saved.", "No hay evaluaciones guardadas.")}</p>`}</div>
   </section>`;
