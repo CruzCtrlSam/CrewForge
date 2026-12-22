@@ -1885,6 +1885,7 @@ async function initCloud() {
     try {
       const response = await workspaceRequest("read");
       if (!current()) return;
+      if (!initial && (workspaceSaving || $("employeeEditor")?.open)) return;
       if (!initial && response.version === workspaceVersion && response.role === state.auth.role && response.area === state.auth.area) return;
       if (!initial && ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
       state.auth.role = response.role; state.auth.area = response.area; state.auth.employeeName = response.employeeName;
@@ -2704,7 +2705,7 @@ function canEditPayRates() { return canEnterMoney();
 }
 
 function canEditEmployeeProfiles() {
-  return ["Admin", "Quality", "Safety"].includes(state.selectedRole);
+  return ["Admin", "Management", "Quality", "Safety"].includes(state.selectedRole);
 }
 
 function canEnterMoney(areaId = state.selectedArea) { return state.selectedRole === "Payroll" || (state.selectedRole === "Management" && areaId !== "rebarInstall") || (state.selectedRole === "Foreman" && state.auth?.area === "rebarInstall" && areaId === "rebarInstall"); }
@@ -11597,6 +11598,83 @@ function renderForemanCrewAdminTool(foreman, crewMembers) {
   `;
 }
 
+function editEmployeeProfile() {
+  if (!isFullWorkspaceRole() || state.auth?.role !== state.selectedRole) return;
+  const person = selectedEmployeeProfile();
+  if (!person) return;
+  const {name:original,area:department} = person;
+  const uid=state.auth.uid, generation=cloudSessionGeneration;
+  const crew=area().mode==="crew";
+  const groups=crew ? foremenForArea().filter(p=>p!==person).map(p=>crewNameForForeman(p.name)) : [...shifts];
+  if (!crew || person.role!=="Foreman") groups.push(person.group||"");
+  const dialog=document.createElement("dialog");
+  dialog.id="employeeEditor";
+  dialog.className="training-result-edit-dialog";
+  dialog.setAttribute("aria-labelledby","employeeEditorTitle");
+  dialog.innerHTML=`<form>
+    <h2 id="employeeEditorTitle">${t("Edit employee profile","Editar perfil del empleado")}</h2>
+    <p class="sub">${escapeHtml(area().label)} · ${escapeHtml(original)}</p>
+    <label>${t("Employee name","Nombre del empleado")}<input name="employee" required maxlength="120" value="${escapeHtml(original)}"></label>
+    <label>${t("Position","Puesto")}<select name="position">${setOptions(roleOptionsForArea(department,person.role),person.role,escapeHtml,escapeHtml)}</select></label>
+    <label>${t("Normal crew / shift","Cuadrilla / turno")}<select name="crew">${setOptions([...new Set(["",...groups])],person.group||"",g=>escapeHtml(g||"Unassigned / Sin asignar"),escapeHtml)}</select></label>
+    <p class="sub" id="crewHint">${t("Foreman crews follow the foreman's name.","La cuadrilla lleva el nombre del capataz.")}</p>
+    <p role="alert"></p>
+    <div class="action-row">
+      <button type="button" class="secondary-action">${t("Cancel","Cancelar")}</button>
+      <button type="submit" class="primary-action">${t("Save profile","Guardar perfil")}</button>
+    </div></form>`;
+  $("app").append(dialog);
+  const form=dialog.querySelector("form"), fields=form.elements;
+  const error=dialog.querySelector('[role="alert"]');
+  const updateCrew=()=>{
+    const lead=crew && fields.position.value==="Foreman";
+    fields.crew.closest("label").style.display=lead?"none":"";
+    $("crewHint").hidden=!lead;
+  };
+  fields.position.onchange=updateCrew;
+  updateCrew();
+  form.querySelector('[type="button"]').onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  dialog.oncancel=e=>{if(form.inert)e.preventDefault()};
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(form.inert || state.auth?.uid!==uid || generation!==cloudSessionGeneration || !isFullWorkspaceRole())return;
+    const name=fields.employee.value.trim(),role=fields.position.value,group=fields.crew.value;
+    if(!name || isFictitiousEmployeeName(name) || normalizeForemanName(name)!==name || state.people.some(p=>p!==person && sameName(name,p.name) && name!==original)){
+      error.textContent="Use a unique employee name / Use un nombre único"; return;
+    }
+    if(crew && person.role==="Foreman" && role!=="Foreman" &&
+       !confirm("Remove this foreman and unassign their crew? / ¿Quitar al capataz y dejar su cuadrilla sin asignar?")) return;
+    if(!cloud || !workspaceReady || workspaceConflict || workspaceSaving || !navigator.onLine){
+      error.textContent="Wait for sync or reconnect / Espere la sincronización o vuelva a conectarse";return;
+    }
+    form.inert=true;
+    try {
+      if(workspaceDirty) await pushCloud(true);
+      if(workspaceConflict || workspaceDirty || workspaceSaving || !dialog.isConnected || generation!==cloudSessionGeneration)
+        throw Error("Wait for sync / Espere la sincronización");
+      workspaceSaving=true;
+      const saved=await workspaceRequest("profile",{version:workspaceVersion,edit:{original,area:department,name,role,group}});
+      if(generation!==cloudSessionGeneration || state.auth?.uid!==uid)return;
+      workspaceVersion=saved.version;
+      state=mergeSharedState(saved.data);
+      state.selectedEmployeeProfile=name;
+      if(state.setupForeman===original)state.setupForeman=name;
+      if(state.currentForeman===original)state.currentForeman=name;
+      lastCloudPush=JSON.stringify(sharedSnapshot());
+      dialog.close();
+      render();
+      showToast("Profile saved / Perfil guardado");
+    } catch(e){
+      error.textContent=e.conflict?"Workspace changed. Reload and retry. / Actualice y vuelva a intentar.":e.message;
+    } finally {
+      if(generation===cloudSessionGeneration)workspaceSaving=false;
+      form.inert=false;
+    }
+  };
+  dialog.showModal();
+}
+
 function renderEmployeeProfilePanel(canEditProfiles) {
   const person = selectedEmployeeProfile();
   const people = peopleForArea().slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -11641,6 +11719,7 @@ function renderEmployeeProfilePanel(canEditProfiles) {
         ${!canEditProfiles ? `<span class="tag">View only</span>` : ""}
       </div>
       ${directoryControls}
+      ${isFullWorkspaceRole() ? `<button type="button" class="primary-action" id="editEmployeeProfile">${t("Edit profile","Editar perfil")}</button>` : ""}
       ${safetyMailButton("employee")}
       <div class="form-grid compact-form-grid">
         <label>Normal crew / shift<span class="es">Cuadrilla / turno</span><input value="${escapeHtml(person.group || "")}" disabled /></label>
@@ -12645,6 +12724,7 @@ function bindTabEvents() {
     button.addEventListener("click", () => removeCrewPerson(button.dataset.removeCrewPerson));
   });
 
+  $("editEmployeeProfile")?.addEventListener("click", editEmployeeProfile);
   document.querySelectorAll("[data-person-field]").forEach((input) => {
     input.addEventListener("change", updatePersonField);
   });

@@ -127,7 +127,7 @@ function openSafetyMail(kind,formId){
   }
   el("mailClose").onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.remove();
-  const employeeKey=p=>JSON.stringify([p.area,p.name]);
+  const employeeKey=p=>JSON.stringify([p.area,p.profileContactName||p.name]);
   edit.employee.add(new Option("Other contact / Otro contacto",""));
   for(const p of state.people)edit.employee.add(new Option(p.name+" · "+(areas[p.area]?.label||p.area),employeeKey(p)));
   function fill(c){
@@ -164,7 +164,7 @@ function openSafetyMail(kind,formId){
     const key=edit.employee.value;
     const existing=data.contacts.find(c=>c.employee===key);
     if(existing)return fill(existing);
-    if(key)edit.display.value=JSON.parse(key)[1];
+    if(key)edit.display.value=state.people.find(p=>employeeKey(p)===key)?.name || JSON.parse(key)[1];
   };
   async function refresh(){
     data=await request("list");

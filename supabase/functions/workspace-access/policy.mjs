@@ -54,7 +54,7 @@ export function project(data,ctx) {
   if(ctx.role==="Foreman") ["sheets","shopInspections","fieldAudits","safetyForms","foundationMaps"].forEach(k=>keep.add(k));
   for(const k of keys) if(!keep.has(k)) out[k]=arrayKeys.includes(k)?[]:objectKeys.includes(k)?{}:false;
   if(ctx.role==="Safety" || ctx.role==="Quality"){
-    out.people=out.people.map(p=>pick(p,[...basicPerson.filter(k=>k!=="hourlyRate"),"certs","machines","manualBadges","drugTestingEligible","drugTestingDepartment","drugTestingId","drugTestingShift","drugTestingExcluded"]));
+    out.people=out.people.map(p=>pick(p,[...basicPerson.filter(k=>k!=="hourlyRate"),"profileContactName","certs","machines","manualBadges","drugTestingEligible","drugTestingDepartment","drugTestingId","drugTestingShift","drugTestingExcluded"]));
     if(ctx.role==="Safety") out.jobs=out.jobs.map(j=>pick(j,[...publicJob,"iraRequired","iraRoster","iraRosterSeedVersion","iraRosterSourceDate","iraMinimumPercent","iraMaximumPercent","foundationIds"]));
   }
   if(ctx.role==="Payroll") out.jobs=out.jobs.map(j=>pick(j,publicJob));
@@ -90,6 +90,13 @@ function mergePeople(data,incoming,ctx) {
     if(!allowedPerson(data,ctx,p)) return p;
     const n=proposed.find(x=>personKey(x)===personKey(p)&&x.area===p.area);
     if(!n)return p;
+    if(ctx.role==="Management") {
+      const fields = moneyAllowed(ctx,p.area) ? ["hourlyRate"] : [];
+      for (const field of ["certs","machines"]) {
+        if(Array.isArray(n[field]) && n[field].length<=100 && n[field].every(v=>typeof v==="string" && v.length<=120)) fields.push(field);
+      }
+      return {...p,...pick(n,fields)};
+    }
     if(moneyAllowed(ctx,p.area)) return {...p,...pick(n,["hourlyRate"])};
     if(["Safety","Quality"].includes(ctx.role)) return {...p,...pick(n,["certs","machines","manualBadges","drugTestingEligible","drugTestingDepartment","drugTestingId","drugTestingShift","drugTestingExcluded"])};
     return p;
