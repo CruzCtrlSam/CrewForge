@@ -4121,29 +4121,68 @@ function toggleOwnerForemanScope(role) {
   }
 }
 
+const clearanceRoles = ["Admin", "Safety", "Quality", "Management", "Payroll", "Foreman"];
+function clearanceEditor(user) {
+  if (user.protected || user.id === state.auth.uid || user.email?.toLowerCase() === ownerEmail)
+    return t("Protected owner", "Propietario protegido");
+  return `<label>${t("Clearance", "Nivel de acceso")}
+    <select data-clearance>${setOptions(clearanceRoles, user.role, role => ({
+      Admin:"Admin / Administrador", Safety:"Safety / Seguridad", Quality:"Quality / Calidad",
+      Management:"Production Manager / Gerente de producción", Payroll:"Payroll / Nómina", Foreman:"Foreman / Capataz"
+    })[role])}</select></label>
+    <div data-scope></div>
+    <button class="secondary-action table-action" type="button" data-owner-edit-access="${escapeHtml(user.id)}">
+    ${t("Edit access", "Editar acceso")}</button>`;
+}
+
 async function editOwnerAccountAccess(button) {
   if (!isOwnerAccount()) return;
-  const account = ownerAdminData.users.find((user) => user.id === button.dataset.ownerEditAccess);
-  const role = button.closest("td")?.querySelector("select")?.value;
-  if (!account || !["Admin", "Safety", "Quality", "Management", "Payroll"].includes(role) || role === account.role) return;
+  const account = ownerAdminData.users.find(user => user.id === button.dataset.ownerEditAccess);
+  const cell = button.closest("td"), picker = cell.querySelector("[data-clearance]");
+  const role = picker.value, scope = cell.querySelector("[data-scope]");
+  if (!account || account.protected || !clearanceRoles.includes(role)) return;
+  if (role === account.role && role !== "Foreman") return showToast("Select a different role / Elija otro nivel");
+  const payload = {userId:account.id, companyCode:account.company_code, previousRole:account.role, role};
   const name = account.display_name || account.email;
-  if (!confirm(`Change ${name} from ${account.role} to ${role} in ${account.company_code}? / Confirmar cambio de acceso?`)) return;
-  button.disabled = true;
+  button.disabled = picker.disabled = true;
   try {
-    const data = await ownerAdminRequest("update_role", { userId: account.id, role });
-    if (account.id === state.auth?.uid) {
-      const { data: refreshed } = await cloud.auth.refreshSession();
-      if (refreshed?.session?.user) {
-        state.auth = authFromSupabaseUser(refreshed.session.user);
-        state.selectedRole = state.auth.role;
-        persistLocalState();
+    let detail = "";
+    if (role === "Foreman") {
+      const area = scope.querySelector("select");
+      if (!area) {
+        const data = await ownerAdminRequest("role_scope", payload);
+        if (!data.areas.length) {
+          scope.innerHTML = t("First add one matching Foreman in the employee directory.", "Primero registre a un capataz con el mismo nombre en el directorio.");
+          return;
+        }
+        scope.innerHTML = `<label>${t("Department","Departamento")}<select><option value="">—</option>
+          ${data.areas.map(a => `<option value="${escapeHtml(a.id)}" ${a.id === account.area ? "selected" : ""}>${escapeHtml(a.label || areas[a.id]?.label || a.id)}</option>`).join("")}</select></label>
+          <fieldset><legend>${t("Assigned jobs","Obras asignadas")}</legend>
+          ${data.jobs.map(j => `<label class="checkbox-tile"><input type="checkbox" value="${escapeHtml(j.id)}" ${account.area === "rebarInstall" && account.job_ids?.includes(j.id) ? "checked" : ""}>${escapeHtml(j.name || j.id)}</label>`).join("") || t("No active jobs","Sin obras activas")}</fieldset>`;
+        const select = scope.querySelector("select");
+        select.onchange = () => scope.querySelector("fieldset").hidden = select.value !== "rebarInstall";
+        select.onchange();
+        button.innerHTML = t("Save access", "Guardar acceso");
+        return;
       }
+      payload.area = area.value;
+      const jobs = area.value === "rebarInstall" ? [...scope.querySelectorAll("input:checked")] : [];
+      payload.jobIds = jobs.map(j => j.value);
+      if (!area.value || (area.value === "rebarInstall" && !jobs.length))
+        return showToast("Select department and applicable jobs / Elija departamento y obras correspondientes");
+      detail = [area.selectedOptions[0].text, ...jobs.map(j => j.parentElement.textContent)].join(" · ");
+    } else if (account.role === "Foreman") {
+      detail = "Remove foreman scope / Quitar asignaciones de capataz";
     }
+    if (!confirm(`Change access? / ¿Cambiar acceso?
+${name} · ${account.email} · ${account.company_code}
+${account.role} → ${role}
+${detail}`)) return;
+    await ownerAdminRequest("update_role", payload);
     await loadOwnerAdmin(true);
-    showToast(data.directoryWarning ? "Access changed; company directory could not be updated." : "Access updated. The account holder may need to sign in again. / Acceso actualizado.");
-  } catch (error) {
-    button.disabled = false;
-    showToast(error.message || "Access could not be updated");
+    showToast("Access updated. Sign in again to refresh. / Acceso actualizado. Vuelva a iniciar sesión.");
+  } finally {
+    button.disabled = picker.disabled = false;
   }
 }
 
@@ -4208,9 +4247,10 @@ function renderOwnerAdmin() {
       </tbody></table></div>
     </section>
     <section class="panel">
-      <div><h2>${t("Company accounts", "Cuentas de compania")}</h2><p class="sub">Passwords are never displayed or stored in this list.</p></div>
+      <div><h2>${t("Company accounts", "Cuentas de compania")}</h2><p class="sub">${t("Clearance applies to sign-in accounts. Create an account above for employees without one.", "El acceso se asigna a cuentas. Cree una cuenta arriba para empleados que no tengan una.")}</p>
+      <label>${t("Find by name, email or company", "Buscar por nombre, correo o empresa")}<input type="search" id="ownerSearch"></label></div>
       <div class="table-wrap section-gap"><table><thead><tr><th>Name<span class="es">Nombre</span></th><th>Email<span class="es">Correo</span></th><th>Company<span class="es">Compania</span></th><th>Role<span class="es">Puesto</span></th><th>Status<span class="es">Estado</span></th><th>${t("Edit access", "Editar acceso")}</th></tr></thead><tbody>
-        ${users.map((user) => `<tr><td><strong>${escapeHtml(user.display_name || user.email)}</strong>${user.area ? `<small>${escapeHtml(areas[user.area]?.label || user.area)} · ${(user.job_ids || []).map((jobId) => escapeHtml(jobName(jobId) || jobId)).join(", ")}</small>` : ""}</td><td>${escapeHtml(user.email)}</td><td>${escapeHtml(user.company_code || "Unassigned")}</td><td>${escapeHtml(user.role || "Safety")}</td><td><span class="tag">${user.banned_until ? "Disabled / Desactivada" : "Active / Activa"}</span></td><td>${["Admin", "Safety", "Quality", "Management", "Payroll"].includes(user.role) ? `<div class="button-group"><select aria-label="Company role">${setOptions(["Admin", "Safety", "Quality", "Management", "Payroll"], user.role, (role) => role === "Management" ? "Production Manager" : role)}</select><button class="secondary-action table-action" type="button" data-owner-edit-access="${escapeHtml(user.id)}">${t("Save access", "Guardar acceso")}</button></div>` : t("Job-scoped role", "Rol limitado por trabajo")}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty-state">No accounts loaded.<span class="es">No hay cuentas cargadas.</span></div></td></tr>`}
+        ${users.map((user) => `<tr><td><strong>${escapeHtml(user.display_name || user.email)}</strong>${user.area ? `<small>${escapeHtml(areas[user.area]?.label || user.area)} · ${(user.job_ids || []).map((jobId) => escapeHtml(user.company_code === state.companyCode ? jobName(jobId) || jobId : jobId)).join(", ")}</small>` : ""}</td><td>${escapeHtml(user.email)}</td><td>${escapeHtml(user.company_code || "Unassigned")}</td><td>${escapeHtml(user.role || "Safety")}</td><td><span class="tag">${user.banned_until ? "Disabled / Desactivada" : "Active / Activa"}</span></td><td>${clearanceEditor(user)}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty-state">No accounts loaded.<span class="es">No hay cuentas cargadas.</span></div></td></tr>`}
       </tbody></table></div>
     </section>
   `;
@@ -4258,7 +4298,18 @@ function renderOwnerConsole() {
   $("ownerOpenWorkspace")?.addEventListener("click", openOwnerCompanyWorkspace);
   $("ownerConsoleLogout")?.addEventListener("click", changeCompany);
   document.querySelectorAll("[data-owner-edit-access]").forEach((button) => {
-    button.addEventListener("click", () => editOwnerAccountAccess(button));
+    const cell = button.closest("td");
+    cell.querySelector("[data-clearance]").onchange = () => {
+      cell.querySelector("[data-scope]").replaceChildren();
+      button.innerHTML = t("Edit access", "Editar acceso");
+    };
+    button.addEventListener("click", () => editOwnerAccountAccess(button).catch(error => showToast(error.message)));
+  });
+  $("ownerSearch")?.addEventListener("input", event => {
+    const query = event.target.value.trim().toLowerCase();
+    event.target.closest("section").querySelectorAll("tbody tr").forEach(row => {
+      row.hidden = ![...row.cells].slice(0,3).some(cell => cell.textContent.toLowerCase().includes(query));
+    });
   });
 }
 

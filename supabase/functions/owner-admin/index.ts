@@ -50,33 +50,57 @@ Deno.serve(async (req) => {
     const body = await req.json();
     const action = String(body?.action || "");
 
-    if (action === "update_role") {
+    if (action === "update_role" || action === "role_scope") {
       const id = String(body?.userId || "");
       const role = String(body?.role || "");
-      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || !["Admin", "Safety", "Quality", "Management", "Payroll"].includes(role)) {
-        return response({ ok: false, error: "Select an account and a valid office role" }, 400);
+      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || !allowedRoles.has(role)) {
+        return response({ ok: false, error: "Select an account and a valid company role" }, 400);
       }
       const { data: target, error: targetError } = await admin.auth.admin.getUserById(id);
       if (targetError || !target.user) return response({ ok: false, error: "Account not found" }, 404);
       const metadata = target.user.app_metadata || {};
-      if (metadata.is_owner === true && cleanCode(metadata.company_code) === "VALOR") {
+      if (metadata.is_owner === true || id === authData.user.id || target.user.email?.toLowerCase() === ownerAddress) {
         return response({ ok: false, error: "Platform Owner access is not edited here" }, 400);
       }
-      if (metadata.role === "Foreman") return response({ ok: false, error: "Job-scoped Foreman access is managed separately" }, 400);
+
       const code = cleanCode(metadata.company_code);
-      const { data: company, error: companyError } = await admin.from("companies").select("code").eq("code", code).eq("active", true).maybeSingle();
+      const { data: company, error: companyError } = await admin.from("companies").select("code,workspace_id").eq("code", code).eq("active", true).maybeSingle();
       if (companyError) throw companyError;
       if (!company) return response({ ok: false, error: "Account has no active company" }, 400);
-      if (metadata.role === role) return response({ ok: true });
+      if (body.companyCode !== code || body.previousRole !== metadata.role)
+        return response({ok:false,error:"Account changed. Refresh accounts and try again."},409);
+      const area = role === "Foreman" ? String(body.area || "") : "";
+      const jobIds = role === "Foreman" ? cleanJobIds(body.jobIds) : [];
+      let employeeName = metadata.employee_name || "";
+      if (role === "Foreman") {
+        const {data: workspace,error} = await admin.from("app_state").select("data").eq("id",company.workspace_id).single();
+        if (error) throw error;
+        const {people = [], jobs = [], customDepartments = []} = workspace.data;
+        const name = String(metadata.employee_name || metadata.display_name || "").trim().toLowerCase();
+        const matches = people.filter((p) => name && p.role === "Foreman" && !p.archived && p.active !== false &&
+          String(p.name).trim().toLowerCase() === name && (allowedAreas.has(p.area) ||
+          customDepartments.some((d) => d.id === p.area && !d.archived && d.mode === "shift")));
+        const eligible = matches.filter((p) => matches.filter((m) => m.area === p.area).length === 1);
+        const activeJobs = jobs.filter((j) => j.id && j.area === "rebarInstall" && j.jobType === "Wind Farm" && (j.status || "Active") === "Active");
+        if (action === "role_scope") return response({ok:true,
+          areas:eligible.map((p) => ({id:p.area,label:customDepartments.find((d) => d.id === p.area)?.label})),
+          jobs:activeJobs.map((j) => ({id:j.id,name:j.name}))});
+        const employee = eligible.find((p) => p.area === area);
+        if (!employee || (area === "rebarInstall" ? !jobIds.length || jobIds.some(id => !activeJobs.some((j) => j.id === id)) : jobIds.length))
+          return response({ok:false,error:"Check the foreman employee record, department and jobs."},400);
+        employeeName = employee.name;
+      } else if (action === "role_scope") return response({ok:false,error:"Select Foreman"},400);
       const { error: updateError } = await admin.auth.admin.updateUserById(id, {
-        app_metadata: { ...metadata, role, area: "", job_ids: [] }
+        app_metadata: { ...metadata, role, area, job_ids: jobIds, employee_name: employeeName }
       });
       if (updateError) throw updateError;
       const { error: memberError } = await admin.from("company_members").update({ role })
-        .eq("user_id", id).eq("company_code", code);
+        .eq("user_id", id).eq("company_code", code).select("user_id").single();
       if (memberError) {
-        console.error("Owner role changed, but company directory update failed", memberError);
-        return response({ ok: true, directoryWarning: true });
+        const rollback = await admin.auth.admin.updateUserById(id, {
+          app_metadata: {area:"",job_ids:[],employee_name:"",...metadata}
+        });
+        return response({ok:false,error:rollback.error ? "Access may be inconsistent. Check this account immediately." : "Company membership update failed. Access restored."},409);
       }
       return response({ ok: true });
     }
@@ -107,8 +131,9 @@ Deno.serve(async (req) => {
           company_code: cleanCode(user.app_metadata?.company_code),
           role: allowedRoles.has(user.app_metadata?.role) ? user.app_metadata.role : "Safety",
           employee_name: user.app_metadata?.employee_name || user.app_metadata?.display_name || "",
-          area: allowedAreas.has(user.app_metadata?.area) ? user.app_metadata.area : "",
+          area: String(user.app_metadata?.area || ""),
           job_ids: cleanJobIds(user.app_metadata?.job_ids),
+          protected: user.id === authData.user.id || user.app_metadata?.is_owner === true || user.email?.toLowerCase() === ownerAddress,
           banned_until: user.banned_until || null,
           created_at: user.created_at
         }));

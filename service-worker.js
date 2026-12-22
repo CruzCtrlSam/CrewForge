@@ -1,4 +1,4 @@
-const CACHE_NAME = "crewforge-v295";
+const CACHE_NAME = "crewforge-v296";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -22,7 +22,7 @@ const APP_SHELL = [
   "./installation.css?v=295",
   "./installation-source.js?v=293",
   "./installation.js?v=295",
-  "./script.js?v=294",
+  "./script.js?v=296",
   "./report/",
   "./manifest-report.webmanifest?v=271",
   "./assets/worker-report-bg.jpg",
