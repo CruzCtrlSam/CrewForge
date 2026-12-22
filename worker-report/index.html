@@ -9,11 +9,15 @@
   <link rel="apple-touch-icon" href="../assets/crewforge-app-icon.png?v=68">
   <link rel="manifest" href="../manifest-report.webmanifest?v=271">
   <link rel="stylesheet" href="../styles.css?v=200">
-  <link rel="stylesheet" href="./report.css?v=244">
+  <link rel="stylesheet" href="./report.css?v=281">
 </head>
 <body>
   <main class="worker-report">
-    <nav style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px"><a href="../">CrewForge sign-in</a><a href="../qr-codes/">QR Codes / Códigos QR</a></nav>
+    <nav>
+      <b>Crew<span>Forge</span></b>
+      <a href="../">Sign in<span lang="es">Iniciar sesión</span></a>
+      <a href="../qr-codes/">QR Codes<span lang="es">Códigos QR</span></a>
+    </nav>
     <h1>Worker reporting <span class="es">Reportes de trabajadores</span></h1>
     <button class="text-button" id="worker-install" type="button" hidden>Add to Home Screen <span class="es">Agregar a la pantalla de inicio</span></button>
     <p class="sub" id="worker-install-help" hidden></p>
@@ -24,13 +28,16 @@
       <button class="primary-action" type="submit">Continue <span class="es">Continuar</span></button>
     </form>
     <section id="worker-options" hidden aria-labelledby="worker-company-name">
-      <h2 id="worker-company-name"></h2>
-      <div class="action-row" id="worker-types">
-        <button class="secondary-action" type="button" data-kind="near-miss">Near Miss <span class="es">Casi accidente</span></button>
-        <button class="secondary-action" type="button" data-kind="accident">Report an Incident <span class="es">Reportar un incidente</span></button>
-        <button class="secondary-action" type="button" data-kind="inspection">Inspections <span class="es">Inspecciones</span></button>
+      <div class="company-row">
+        <h2 id="worker-company-name"></h2>
+        <button class="text-button" id="worker-change-company" type="button">Change company <span class="es">Cambiar compañía</span></button>
       </div>
-      <button class="text-button" id="worker-change-company" type="button">Change company <span class="es">Cambiar compañía</span></button>
+      <div class="action-row" id="worker-types">
+        <button type="button" data-kind="near-miss"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3Q13 3 14 5L22 19Q23 21 20 21H4Q1 21 2 19L10 5Q11 3 12 3ZM12 9V14M12 17V17.2"/></svg><span>Near Miss <span class="es">Casi accidente</span></span></button>
+        <button type="button" data-kind="accident"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H15V9H21V15H15V21H9V15H3V9H9Z"/></svg><span>Report an Incident <span class="es">Reportar un incidente</span></span></button>
+        <button type="button" data-kind="inspection"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5H5V22H19V5H16M8 3H16V7H8ZM8 14L11 17L16 11"/></svg><span>Inspections <span class="es">Inspecciones</span></span></button>
+      </div>
+
     </section>
     <p id="worker-status" tabindex="-1" role="status" aria-live="polite"></p>
     <form id="worker-form" hidden></form>

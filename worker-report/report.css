@@ -1,11 +1,3 @@
-.worker-report {
-  max-width: 760px;
-  margin: 1.5rem auto;
-  padding: 1.25rem;
-  border-radius: 14px;
-  background: white;
-  color: #071426;
-}
 
 .worker-report [hidden] { display: none; }
 .worker-report label { display: block; margin-bottom: 1rem; }
@@ -32,9 +24,6 @@
 .worker-report .priority-high:has(input:checked) { background: #b91c1c; color: #fff; }
 .worker-report .priority-option:focus-within { outline: 3px solid #2563eb; outline-offset: 2px; }
 
-@media (max-width: 600px) {
-  .worker-report { margin: .6rem; padding: .85rem; }
-}
 
 body.worker-report-bg {
   background-image: linear-gradient(rgba(7, 20, 38, 0.72), rgba(7, 20, 38, 0.9)), url("../assets/worker-report-bg.jpg");
@@ -42,4 +31,48 @@ body.worker-report-bg {
   background-position: center;
   background-repeat: no-repeat;
   min-height: 100dvh;
+}
+
+body { min-height:100dvh; padding:clamp(12px,4vw,56px) 14px; font-family:system-ui,sans-serif }
+.worker-report { max-width:920px; margin:auto; color:white }
+.worker-report nav, .company-row { display:flex; align-items:center; gap:clamp(12px,3vw,26px) }
+.worker-report nav { padding-bottom:18px; border-bottom:1px solid #ffffff45 }
+.worker-report nav b { margin-right:auto; letter-spacing:-.05em; font-size:clamp(18px,4vw,26px) }
+.worker-report nav b span { color:#ffc14c }
+.worker-report nav a { display:grid; align-content:center; min-height:44px; color:white; font-size:14px; font-weight:700; text-decoration:none }
+.worker-report nav a span { color:#bce4ff; font-size:12px }
+.worker-report nav a:hover, #worker-change-company:hover { text-decoration:underline }
+.worker-report h1 { font-size:clamp(29px,5vw,44px); letter-spacing:-.04em; margin:clamp(22px,4vw,44px) 0 24px }
+.worker-report h1 .es { color:#bce4ff; font-size:17px; letter-spacing:0; font-weight:500 }
+#worker-options, #worker-company, #worker-form {
+  background:#f5f8fc; color:#10243d; border-radius:22px; padding:clamp(14px,3vw,28px);
+  box-shadow:0 18px 44px #00112438; margin-top:16px;
+}
+#worker-company { max-width:540px }
+#worker-company input { background:white; margin-top:10px }
+#worker-company button { width:100%; min-height:52px; border-radius:12px }
+.company-row { justify-content:space-between; margin-bottom:18px }
+#worker-company-name { font-size:21px; margin:0; overflow-wrap:anywhere }
+#worker-change-company { color:#155c93; text-align:right; font-size:14px; padding:0; margin:0; min-height:44px; flex-shrink:0 }
+#worker-install .es, #worker-install-help, #worker-status { color:#d0ebff }
+#worker-types { display:grid; grid-template-columns:repeat(3,1fr); gap:14px }
+#worker-types button {
+  --tone:#ad5207; --wash:#ffedd2;
+  display:flex; flex-direction:column; position:relative; gap:28px; align-items:start;
+  border:1px solid #d5dfea; background:white; padding:20px; margin:0; border-radius:16px;
+  font:700 18px/1.3 system-ui,sans-serif; text-align:left; color:#10243d;
+  box-shadow:0 3px 6px #0c354409; cursor:pointer;
+}
+#worker-types [data-kind="accident"] { --tone:#c02c46; --wash:#ffe5eb }
+#worker-types [data-kind="inspection"] { --tone:#007264; --wash:#d4f7ef }
+#worker-types svg { width:48px; height:48px; padding:10px; border-radius:14px; color:var(--tone); background:var(--wash); stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; fill:none }
+#worker-types .es { font:500 14px/1.4 system-ui,sans-serif; color:#4c6178 }
+#worker-types button::after { content:""; position:absolute; right:22px; top:38px; width:9px; height:9px; border:solid var(--tone); border-width:2px 2px 0 0; transform:rotate(45deg) }
+#worker-types button:is(:hover,:focus-visible) { border-color:var(--tone); box-shadow:0 0 0 2px var(--wash) }
+@media(max-width:760px) {
+  #worker-types { grid-template-columns:1fr; gap:10px }
+  #worker-types button { flex-direction:row; align-items:center; padding:16px 30px 16px 12px; gap:12px; font-size:16px }
+  #worker-types svg { flex:none; width:40px; height:40px; padding:8px }
+  #worker-types button::after { top:calc(50% - 5px); right:16px }
+  .worker-report nav { flex-wrap:wrap }
 }
