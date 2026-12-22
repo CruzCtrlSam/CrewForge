@@ -1,0 +1,106 @@
+#installField {
+  --accent: #076957;
+  color: #10273c;
+  overflow-wrap: anywhere;
+}
+#installField [hidden],
+#installField[lang="en"] [lang="es"],
+#installField[lang="es"] [lang="en"] {
+  display: none !important;
+}
+#installField summary {
+  cursor: pointer;
+  font-weight: 800;
+  padding: 13px 6px;
+  color: #123954;
+}
+#installField details {
+  border-block-start: 1px solid #c8d7de;
+  margin-top: 10px;
+}
+#installField h3 {
+  color: var(--accent);
+  margin: 20px 0 10px;
+}
+#installField .ifGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: 10px;
+  align-items: end;
+}
+#installField :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+  margin-top: 4px;
+}
+#installField label {
+  display: block;
+  min-width: 0;
+  margin-block: 5px;
+}
+#installField .ifRow {
+  padding: 12px;
+  border-radius: 9px;
+  background: #f1f6f8;
+  margin-block: 7px;
+}
+#installField .ifRow b {
+  color: var(--accent);
+}
+#installField button {
+  min-height: 44px;
+  margin: 4px 0;
+}
+#installField canvas {
+  display: block;
+  width: min(100%, 350px);
+  height: 86px;
+  background: white;
+  border: 1px solid #8b9ca7;
+  touch-action: none;
+}
+#installField pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#installField .ifWarning {
+  background: #fff5d9;
+  color: #68410a;
+  padding: 10px;
+  border-left: 4px solid #eba435;
+}
+#installField output {
+  display: block;
+  position: sticky;
+  bottom: 5px;
+  background: #fff;
+  color: #99371e;
+  font-weight: bold;
+}
+#installField .ifCount {
+  color: #075648;
+  background: #def5ec;
+  position: sticky;
+  top: 0;
+  padding: 10px;
+  z-index: 1;
+}
+#installField :is([data-author], [data-print-index], #ifNew, #ifReset) {
+  border: 1px solid #a6ccc6;
+  border-radius: 8px;
+  color: #075648;
+  background: white;
+  padding: 8px 14px;
+  font-weight: 750;
+}
+#installField #ifDecision summary {
+  background: #e4f5ef;
+  padding: 14px;
+  border-radius: 8px;
+}
+#installField :is(button, summary):focus-visible {
+  outline: 3px solid #976400;
+  outline-offset: 2px;
+}

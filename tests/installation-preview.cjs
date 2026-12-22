@@ -1,0 +1,330 @@
+const fs = require("fs"),
+  assert = require("assert/strict");
+(async () => {
+  const b = await require("playwright").chromium.launch({
+    executablePath: await (await import("@sparticuz/chromium")).default.executablePath(),
+  });
+  const fx = await require("./installation-db.cjs")();
+  try {
+    const p = await b.newPage({ serviceWorkers: "block" });
+    await fx.attach(p, 0);
+    p.setDefaultTimeout(4500);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.stack));
+    const serve = (r) => {
+      const u = new URL(r.request().url()),
+        path = "." + u.pathname;
+      if (u.host !== "localhost" || !fs.existsSync(path)) return r.abort();
+      if (path === "./script.js")
+        return r.fulfill({
+          contentType: "application/javascript",
+          body: fs.readFileSync(path, "utf8").replace("bootstrapApp();", ""),
+        });
+      return r.fulfill({ path });
+    };
+    await p.route("**/*", serve);
+    await p.goto("http://localhost/index.html");
+    await p.setViewportSize({ width: 1600, height: 950 });
+    p.on("dialog", (d) => d.accept());
+    await p.evaluate(() => {
+      workspaceReady = true;
+      Object.assign(state, {
+        companyCode: "DEMO",
+        companyVerified: true,
+        selectedRole: "Foreman",
+        selectedArea: "rebarInstall",
+        showIntro: false,
+        selectedPillar: "safety",
+        activeTab: "timesheet",
+        people: [{ name: "Demo Lead", area: "rebarInstall", role: "Foreman" }],
+        jobs: ["jobA", "jobB"].map((id) => ({
+          area: "rebarInstall",
+          id,
+          name: id,
+          number: "101",
+          status: "Active",
+        })),
+      });
+      state.auth = {
+        role: "Foreman",
+        uid: "00000000-0000-4000-8000-000000000001",
+        area: "rebarInstall",
+        jobIds: ["jobA"],
+        name: "Demo Lead",
+        companyCode: "DEMO",
+      };
+      renderShell();
+    });
+    await p.locator('[data-tab="installationField"]').click();
+    await p.waitForSelector("#ifScope");
+    const select = (k, v) => p.locator('[name="' + k + '"]').selectOption(v);
+    const fill = (k, v) => p.locator('[name="' + k + '"]').fill(v);
+    const press = () => p.locator("#ifReport button.primary-action").click();
+    assert.equal(await p.locator("#ifScope [name=job] option").count(), 2);
+    await p.selectOption("#ifLang", "es");
+    await select("job", "jobA");
+    await select("shift", "Day");
+    await select("kind", "Daily JHA");
+    await p.click("#ifScope button");
+    await p.waitForSelector("#ifReport");
+    await fill("description", "Amarre de varilla");
+    await fill("descriptionEN", "Tie rebar");
+    await p.screenshot({ path: "/tmp/field-full.png" });
+    assert.equal(await p.locator("[name^=Q]").count(), 22);
+    await p.locator("#ifReport summary").filter({ hasText: "Acarreo" }).click();
+    await select("steel.pinch", "Present");
+    assert.equal(await p.inputValue('[name="steel.pinch.hands"]'), "");
+    await p.locator('[name="steel.pinch"]').evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await p.screenshot({ path: "/tmp/hazard.png" });
+    await select("steel.pinch.hands", "In place");
+    await select("steel.pinch.ppe", "Not in place");
+    await fill("steel.pinch.plan", "Faltan guantes");
+    await fill("steel.pinch.planEN", "Gloves missing");
+    async function complete() {
+      await p.evaluate(() => {
+        const form = document.querySelector("#ifReport");
+        for (let i = 0; i < 3; i++) {
+          for (const el of form.querySelectorAll("input:required,select:required")) {
+            if (el.value || el.disabled || el.readOnly) continue;
+            el.value =
+              el.tagName === "SELECT"
+                ? el.options[1].value
+                : el.type === "date"
+                  ? "2026-12-01"
+                  : el.type === "time"
+                    ? "10:30"
+                    : "Sample";
+          }
+          form.dispatchEvent(new Event("input"));
+        }
+      });
+    }
+    async function sign(key) {
+      const pad = p.locator("#pad-" + key);
+      await pad.scrollIntoViewIfNeeded();
+      const { x, y } = await pad.boundingBox();
+      await p.mouse.move(x + 10, y + 15);
+      await p.mouse.down();
+      await p.mouse.move(x + 70, y + 50, { steps: 5 });
+      await p.mouse.up();
+    }
+    await complete();
+    await fill("signer0", "Demo Lead");
+    await fill("date0", "2026-12-22");
+    await sign("sign0");
+    await press();
+    const history = p.locator("[data-print-index]");
+    console.log(await p.locator("#installField output").innerText());
+    await history.first().waitFor();
+    async function printReport(i) {
+      const next = p.waitForEvent("popup");
+      await history.nth(i).click();
+      const win = await next;
+      await win.waitForSelector("table");
+      const text = await win.locator("body").innerText();
+      await win.pdf({
+        path: "/tmp/" + (text.includes("General Safety Inspection") ? "audit" : "jha") + i + ".pdf",
+        margin: { top: "0.4in", bottom: "0.4in", left: "0.4in", right: "0.4in" },
+      });
+      await win.close();
+      return text;
+    }
+    const original = await printReport(0);
+    assert.match(original, /Tie rebar/);
+    assert.match(original, /Gloves missing/);
+    assert.doesNotMatch(original, /Faltan guantes/);
+    await p.click("#ifNew");
+    assert.equal(await p.locator("#pad-sign0").getAttribute("data-has-ink"), null);
+    assert.equal(await p.inputValue('[name="steel.pinch.hands"]'), "");
+    await p.locator("#ifReport summary").filter({ hasText: "Acarreo" }).click();
+    await select("steel.pinch.ppe", "In place");
+    await fill("reason", "Corrección");
+    await fill("reasonEN", "Correction");
+    await fill("descriptionEN", "Revised steel placement");
+    await complete();
+    await fill("signer0", "Demo Lead");
+    await fill("date0", "2026-12-22");
+    await sign("sign0");
+    await press();
+    await history.nth(1).waitFor();
+    assert.equal(await printReport(0), original);
+    assert.match(await printReport(1), /Revised steel placement/);
+    await p.click("#ifBack");
+    await select("job", "jobA");
+    await select("shift", "Night");
+    await select("kind", "Daily JHA");
+    await p.click("#ifScope button");
+    await p.waitForSelector("#ifReport");
+    assert.equal(await history.count(), 0);
+    await p.click("#ifBack");
+    await select("job", "jobA");
+    await select("shift", "Day");
+    await select("kind", "General Safety Inspection");
+    await p.click("#ifScope button");
+    await p.waitForSelector("#ifReport");
+    assert.equal(await p.locator("[data-audit]").count(), 32);
+    await p.selectOption("#ifLang", "es");
+    await complete();
+    await select("S.170", "Needs Improvement");
+    await sign("inspectorSign");
+    await press();
+    assert.equal(await history.count(), 0);
+    await fill("S.170.finding", "Falta refugio");
+    await fill("S.170.findingEN", "Missing shelter");
+    await press();
+    assert.equal(await history.count(), 0);
+    await fill("S.170.action", "Se instaló refugio");
+    await fill("S.170.actionEN", "Shelter installed");
+    await press();
+    assert.equal(await history.count(), 0);
+    await fill("reviewer", "Demo reviewer");
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.locator('[name="S.170"]').evaluate((e) => e.closest(".ifRow").scrollIntoView());
+    await p.waitForFunction(
+      () =>
+        document.querySelector("#navigationCloseButton").getBoundingClientRect().right <= 0 ||
+        !document.querySelector("#navigationCloseButton").offsetWidth,
+    );
+    assert.deepEqual(errors, []);
+    await p.screenshot({ path: "/tmp/audit-phone.png" });
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await press();
+    await history.first().waitFor();
+    const audit = await printReport(0);
+    assert.match(audit, /Number of Findings: 1 · Number of Actions: 1/);
+    assert.match(audit, /Shelter installed/);
+    assert.match(audit, /S.482/);
+    const [first, second, auditReq] = fx.captures.filter((x) => x.op === "submit");
+    const scope = first.scope;
+    assert.deepEqual(
+      await fx.run(3, { op: "history", scope: { ...scope, uid: fx.ids[3], company: "SECOND" } }),
+      [],
+    );
+    await assert.rejects(fx.run(0, first), /Refresh/);
+    await assert.rejects(fx.run(1, first), /Refresh|denied/);
+    const repeat = { ...first, scope: { ...scope, shift: "Night" } };
+    await assert.rejects(fx.run(0, { ...repeat, payload: { ...repeat.payload, ink: [] } }), /Crew leader/);
+    await assert.rejects(
+      fx.run(0, {
+        ...repeat,
+        payload: { ...repeat.payload, raw: { ...first.payload.raw, "steel.pinch.ppe": "" } },
+      }),
+      /Missing/,
+    );
+    await assert.rejects(
+      fx.run(0, {
+        ...auditReq,
+        scope: { ...auditReq.scope, shift: "Night" },
+        payload: { ...auditReq.payload, raw: { ...auditReq.payload.raw, "S.170.action": "" } },
+      }),
+      /Finding/,
+    );
+    const review = {
+      op: "review",
+      scope,
+      expected: 2,
+      confirmed: true,
+      decision: "Approved",
+      notes: "Reviewed",
+      requirements: "Example",
+    };
+    await assert.rejects(fx.run(0, review), /denied/);
+    await assert.rejects(fx.run(1, { ...review, expected: 1 }), /Refresh/);
+    await fx.run(0, repeat);
+    await assert.rejects(fx.run(1, { ...review, scope: repeat.scope, expected: 1 }), /controls/);
+    await fx.run(1, { ...review, scope: repeat.scope, expected: 1, decision: "Returned" });
+    const safety = await b.newPage({ serviceWorkers: "block", viewport: { width: 1600, height: 1000 } });
+    await fx.attach(safety, 1);
+    safety.on("pageerror", (e) => errors.push(e.stack));
+    safety.on("dialog", (d) => d.accept());
+    safety.setDefaultTimeout(5000);
+    await safety.route("**/*", serve);
+    await safety.goto("http://localhost/index.html");
+    await safety.evaluate(
+      ({ jobs, uid }) => {
+        workspaceReady = true;
+        Object.assign(state, {
+          companyCode: "DEMO",
+          companyVerified: true,
+          selectedRole: "Safety",
+          selectedArea: "rebarInstall",
+          showIntro: false,
+          selectedPillar: "safety",
+          activeTab: "installationField",
+          people: [],
+          jobs,
+        });
+        state.auth = { role: "Safety", uid, name: "Demo Safety", companyCode: "DEMO" };
+        renderShell();
+      },
+      { jobs: await p.evaluate(() => state.jobs), uid: fx.ids[1] },
+    );
+    await safety.selectOption("[name=job]", scope.job);
+    await safety.fill("[name=day]", scope.day);
+    await safety.selectOption("[name=shift]", scope.shift);
+    await safety.selectOption("[name=kind]", scope.kind);
+    await safety.click("#ifScope button");
+    await safety.click("[data-author]");
+    await safety.waitForSelector("#ifDecision");
+    await safety.fill("[name=requirements]", "Demo site · placement plan reviewed");
+    await safety.fill("[name=notes]", "Crew leader signed. Hand controls rechecked.");
+    await safety.selectOption("[name=decision]", "Approved");
+    await safety.check("[name=confirmed]");
+    await safety.locator("#ifDecision summary").scrollIntoViewIfNeeded();
+    await safety.screenshot({ path: "/tmp/safety-read.png" });
+    await safety.click("#ifDecision summary");
+    await safety.locator("#ifDecision button").scrollIntoViewIfNeeded();
+    await safety.screenshot({ path: "/tmp/safety-review.png" });
+    await safety.click("#ifDecision button");
+    await safety.getByText("Approved by Safety", { exact: true }).waitFor();
+    const preview = safety.waitForEvent("popup");
+    await safety.locator("[data-print-index]").nth(1).click();
+    const signed = await preview;
+    await signed.waitForSelector("table");
+    assert.match(await signed.locator("body").innerText(), /Safety review · Approved/);
+    await signed.pdf({
+      path: "/tmp/approved.pdf",
+      margin: { top: "0.4in", bottom: "0.4in", left: "0.4in", right: "0.4in" },
+    });
+    await signed.close();
+    await assert.rejects(fx.run(1, review), /duplicate key/);
+    const approved = await fx.run(0, { op: "history", scope });
+    assert.equal(approved[0].decision, null);
+    assert.equal(approved[1].decision, "Approved");
+    assert.equal(approved[1].signatures.sign0, true);
+    assert.equal(approved[1].ink.length, 1);
+    await fx.run(0, { ...second, expected: 2 });
+    const revised = await fx.run(0, { op: "history", scope });
+    await fx.run(1, { ...review, scope: auditReq.scope, expected: 1, decision: "Returned" });
+    const checkedAudit = await fx.run(0, { op: "history", scope: auditReq.scope });
+    assert.equal(checkedAudit[0].decision, "Returned");
+    assert.equal(checkedAudit[0].raw["S.170.finding"], "Falta refugio");
+    assert.equal(checkedAudit[0].raw["S.170.findingEN"], "Missing shelter");
+    await fx.restart();
+    assert.deepEqual(await fx.run(0, { op: "history", scope }), revised);
+    assert.deepEqual(revised.slice(0, 2), approved);
+    assert.equal(revised[2].decision, null);
+    assert.deepEqual(errors, []);
+    await safety.close();
+    assert.equal(
+      await p.evaluate(() => {
+        const old = state.auth;
+        for (const patch of [{ companyCode: "OTHER" }, { role: "Management" }, { area: "skids" }]) {
+          state.auth = { ...old, ...patch };
+          if (
+            InstallationField.allowed(state) ||
+            availableTabs().some(([key]) => key === "installationField")
+          )
+            return false;
+        }
+        state.auth = old;
+        return true;
+      }),
+      true,
+    );
+    console.log("Installation entry, JHA, revisions, audit, print and isolation passed");
+  } finally {
+    await fx.close();
+    await b.close();
+  }
+})();

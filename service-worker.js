@@ -1,11 +1,11 @@
-const CACHE_NAME = "crewforge-v292";
+const CACHE_NAME = "crewforge-v293";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./qr-codes/",
   "./qr-codes/crewforge.svg",
   "./qr-codes/worker-report.svg",
-  "./styles.css?v=292",
+  "./styles.css?v=293",
   "./foundation-progress.js?v=177",
   "./ira-compliance.js?v=177",
   "./shop-inspections.js?v=279",
@@ -18,8 +18,11 @@ const APP_SHELL = [
   "./vendor/lz-string.min.js?v=1.5.0",
   "./vendor/training-qr.min.js?v=1.5.4",
   "./vendor/exceljs-4.4.0.min.js",
-  "./safety-mail.js?v=289",
-  "./script.js?v=288",
+  "./safety-mail.js?v=293",
+  "./installation.css?v=293",
+  "./installation-source.js?v=293",
+  "./installation.js?v=293",
+  "./script.js?v=293",
   "./report/",
   "./manifest-report.webmanifest?v=271",
   "./assets/worker-report-bg.jpg",

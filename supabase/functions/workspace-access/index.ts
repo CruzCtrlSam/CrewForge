@@ -1,3 +1,4 @@
+import {editProfile,resolveProfileLogin} from "./profile.mjs";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { identity, project, mergeWorkspace } from "./policy.mjs";
 
@@ -22,11 +23,17 @@ Deno.serve(async req=>{
     if(readError)throw readError;
     const current=record?.data||{};
     const version=record?.updated_at||null;
+    ctx=resolveProfileLogin(current,ctx);
     if(body.action==="read")return reply({data:project(current,ctx),version,role:ctx.role,area:ctx.area,employeeName:ctx.employeeName});
-    if(body.action!=="write")return reply({error:"Unknown action"},400);
+    if(body.action!=="write" && body.action!=="profile")return reply({error:"Unknown action"},400);
     if(body.version!==version)return reply({conflict:true,error:"Workspace changed; refresh before saving."},409);
     if(!record && ctx.role!=="Admin")return reply({error:"Administrator must initialize workspace"},403);
-    const next=mergeWorkspace(current,body.snapshot,ctx);
+    let next;
+    if(body.action==="profile"){
+      if(!["Admin","Management"].includes(ctx.role))return reply({error:"Not allowed"},403);
+      try{next=editProfile(current,body.edit,ctx);}
+      catch{return reply({error:"Check name, position and crew / Revise el nombre, puesto y cuadrilla"},400);}
+    }else next=mergeWorkspace(current,body.snapshot,ctx);
     if(JSON.stringify(current)===JSON.stringify(next))return reply({data:project(current,ctx),version});
     const stamp=new Date(Math.max(Date.now(),version ? Date.parse(version)+1 : 0)).toISOString();
     const write=record
