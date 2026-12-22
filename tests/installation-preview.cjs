@@ -67,31 +67,52 @@ const fs = require("fs"),
     await select("kind", "Daily JHA");
     await p.click("#ifScope button");
     await p.waitForSelector("#ifReport");
-    await p.evaluate(() => Object.defineProperty(navigator, "geolocation", {configurable: true, value: {getCurrentPosition: (_, fail) => fail()}}));
+    await p.evaluate(() =>
+      Object.defineProperty(navigator, "geolocation", {
+        configurable: true,
+        value: { getCurrentPosition: (_, fail) => fail() },
+      }),
+    );
     await p.click("#ifGps");
-    assert.match(await p.innerText("#ifGpsStatus"), /coordenadas/);
-    await p.evaluate(() => Object.defineProperty(navigator, "geolocation", {value: {getCurrentPosition: done => done({coords:{latitude:32,longitude:-97,accuracy:7}})}}));
+    assert.match(await p.innerText("#ifGpsStatus"), /ubicación/);
+    await p.evaluate(() =>
+      Object.defineProperty(navigator, "geolocation", {
+        value: {
+          getCurrentPosition: (done) => done({ coords: { latitude: 32, longitude: -97, accuracy: 7 } }),
+        },
+      }),
+    );
     await p.click("#ifGps");
     assert.equal(await p.inputValue("[name=gps]"), "32.000000, -97.000000");
     await select("Q4", "N/A");
-    await fill("description", "Amarre de varilla");
-    await fill("descriptionEN", "Tie rebar");
+    await select("description", "Carry, tie & place rebar");
+    assert.equal(await p.locator("#pad-crew1Out").count(), 0);
+    assert.equal(await p.locator("#ifReport input[type=text]:visible:not([readonly])").count(), 0);
+    assert.equal(await p.inputValue("[name=address]"), "");
+    assert.equal(await p.innerText("#ifReport button.primary-action"), "Enviar");
     await p.screenshot({ path: "/tmp/field-full.png" });
     assert.equal(await p.locator("[name^=Q]").count(), 22);
     await p.locator("#ifReport summary").filter({ hasText: "Acarreo" }).click();
+    assert.deepEqual(await p.locator('[name="steel.pinch"] option[data-es]').allTextContents(), [
+      "Sí hay",
+      "No hay",
+    ]);
     await select("steel.pinch", "Present");
     assert.equal(await p.inputValue('[name="steel.pinch.hands"]'), "");
     await p.locator('[name="steel.pinch"]').evaluate((e) => e.scrollIntoView({ block: "center" }));
     await p.screenshot({ path: "/tmp/hazard.png" });
     await select("steel.pinch.hands", "In place");
     await select("steel.pinch.ppe", "Not in place");
-    await fill("steel.pinch.plan", "Faltan guantes");
-    await fill("steel.pinch.planEN", "Gloves missing");
+    await select("steel.pinch.plan", "Stop work until missing controls are in place");
     async function complete() {
       await p.evaluate(() => {
         const form = document.querySelector("#ifReport");
         for (let i = 0; i < 3; i++) {
           for (const el of form.querySelectorAll("input:required,select:required")) {
+            if (el.type === "checkbox") {
+              el.checked = true;
+              continue;
+            }
             if (el.value || el.disabled || el.readOnly) continue;
             el.value =
               el.tagName === "SELECT"
@@ -116,7 +137,7 @@ const fs = require("fs"),
       await p.mouse.up();
     }
     await complete();
-    await fill("signer0", "Demo Lead");
+    await select("crew1", "Demo Lead");
     await fill("date0", "2026-12-22");
     await sign("sign0");
     await press();
@@ -137,25 +158,25 @@ const fs = require("fs"),
       return text;
     }
     const original = await printReport(0);
-    assert.match(original, /Tie rebar/);
-    assert.match(original, /Gloves missing/);
-    assert.doesNotMatch(original, /Faltan guantes/);
+    assert.match(original, /Carry, tie/);
+    assert.match(original, /Stop work until/);
+    assert.doesNotMatch(original, /Detener el trabajo/);
     await p.click("#ifNew");
     assert.equal(await p.locator("#pad-sign0").getAttribute("data-has-ink"), null);
     assert.equal(await p.inputValue('[name="steel.pinch.hands"]'), "");
     await p.locator("#ifReport summary").filter({ hasText: "Acarreo" }).click();
     await select("steel.pinch.ppe", "In place");
-    await fill("reason", "Corrección");
-    await fill("reasonEN", "Correction");
-    await fill("descriptionEN", "Revised steel placement");
+    await select("reason", "Correction");
+    await select("steel.pinch.plan", "Listed controls cover this hazard");
+    await p.click("#ifGps");
     await complete();
-    await fill("signer0", "Demo Lead");
+    await select("crew1", "Demo Lead");
     await fill("date0", "2026-12-22");
     await sign("sign0");
     await press();
     await history.nth(1).waitFor();
     assert.equal(await printReport(0), original);
-    assert.match(await printReport(1), /Revised steel placement/);
+    assert.match(await printReport(1), /Listed controls cover/);
     await p.click("#ifBack");
     await select("job", "jobA");
     await select("shift", "Night");
@@ -237,7 +258,21 @@ const fs = require("fs"),
     };
     await assert.rejects(fx.run(0, review), /denied/);
     await assert.rejects(fx.run(1, { ...review, expected: 1 }), /Refresh/);
+    await assert.rejects(
+      fx.run(0, { ...repeat, payload: { ...repeat.payload, raw: { ...repeat.payload.raw, gps: "999, 0" } } }),
+      /Missing address/,
+    );
     await fx.run(0, repeat);
+    await assert.rejects(fx.run(0, { scope, op: "rotate" }), /denied/);
+    const key = await fx.run(1, { scope, op: "rotate" });
+    const summary = await fx.view(key);
+    assert.equal(summary.length, 2);
+    assert.doesNotMatch(JSON.stringify(summary), /PRIVATE|Demo Lead|base64|32.000000|signature/i);
+    assert.match(JSON.stringify(summary), /Required PPE/);
+    const newKey = await fx.run(1, { scope, op: "rotate" });
+    assert.deepEqual(await fx.view(key), []);
+    await fx.run(1, { scope, op: "revoke" });
+    assert.deepEqual(await fx.view(newKey), []);
     await assert.rejects(fx.run(1, { ...review, scope: repeat.scope, expected: 1 }), /controls/);
     await fx.run(1, { ...review, scope: repeat.scope, expected: 1, decision: "Returned" });
     const safety = await b.newPage({ serviceWorkers: "block", viewport: { width: 1600, height: 1000 } });
@@ -271,6 +306,39 @@ const fs = require("fs"),
     await safety.selectOption("[name=shift]", scope.shift);
     await safety.selectOption("[name=kind]", scope.kind);
     await safety.click("#ifScope button");
+    await safety.click("#ifBody details summary");
+    await safety.click("#ifBody form button");
+    await safety.waitForSelector('#ifBody [role=status]:has-text("Saved")');
+    await safety.click("[data-rotate]");
+    const link = safety.locator("[data-code] a[target]");
+    await link.waitFor();
+    const url = await link.getAttribute("href");
+    assert.match(url, /jha\/#/);
+    const visitor = await b.newPage({ serviceWorkers: "block", viewport: { width: 390, height: 844 } });
+    visitor.on("pageerror", (e) => errors.push(e.message));
+    await visitor.route("**/*", async (r) => {
+      if (r.request().url().endsWith("/rest/v1/rpc/jha_public_v1"))
+        return r.fulfill({
+          headers: { "access-control-allow-origin": "*" },
+          json: await fx.view(r.request().postDataJSON().link),
+        });
+      if (r.request().url().includes("localhost/jha/"))
+        return r.fulfill({ path: "jha/index.html", contentType: "text/html" });
+      return r.abort();
+    });
+    await visitor.goto(url);
+    visitor.setDefaultTimeout(5000);
+    await visitor.waitForSelector("article");
+    const downloading = visitor.waitForEvent("download");
+    await visitor.locator("article button").first().click();
+    const saved = fs.readFileSync(await (await downloading).path(), "utf8");
+    assert.match(saved, /Required PPE/);
+    assert.doesNotMatch(saved, /PRIVATE|Demo Lead|base64|32.000000|signature|<script/i);
+    await safety.click("[data-revoke]");
+    await link.waitFor({ state: "detached" });
+    await visitor.reload();
+    await visitor.waitForSelector("main:has-text('No records')");
+    await visitor.close();
     await safety.click("[data-author]");
     await safety.waitForSelector("#ifDecision");
     await safety.fill("[name=requirements]", "Demo site · placement plan reviewed");

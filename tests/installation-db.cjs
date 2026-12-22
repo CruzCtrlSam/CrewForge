@@ -49,6 +49,7 @@ module.exports = async function database() {
   }
   await db.exec(fs.readFileSync("supabase/migrations/20261223120000_installation_history.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/migrations/20261224120000_installation_screen_na.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/migrations/20261225120000_jha_choices.sql", "utf8"));
   const run = (i, req, role = "authenticated") =>
     db.transaction(async (tx) => {
       await tx.exec("set local role " + role + "; set local fixture.uid='" + ids[i] + "'");
@@ -79,6 +80,29 @@ module.exports = async function database() {
     ),
     /permission denied/,
   );
+  const plan = Object.fromEntries(
+    [
+      "hospital",
+      "hospitalAddress",
+      "venom",
+      "venomAddress",
+      "leadPhone",
+      "supervisor",
+      "supervisorPhone",
+      "routeEN",
+      "routeES",
+    ].map((k) => [k, "PRIVATE"]),
+  );
+  plan.lead = "Demo Lead";
+  const setup = { op: "save_plan", scope, plan };
+  await assert.rejects(run(0, setup), /denied/);
+  await run(1, setup);
+  assert.equal(await run(1, { op: "plan", scope: { ...scope, job: "jobB" } }), null);
+  const view = (key) =>
+    db.transaction(async (tx) => {
+      await tx.exec("set local role anon");
+      return (await tx.query("select public.jha_public_v1($1) result", [key])).rows[0].result;
+    });
   const captures = [];
   async function attach(p, i) {
     await p.exposeFunction("fixtureRpc", async (name, { request }) => {
@@ -95,5 +119,5 @@ module.exports = async function database() {
       window.supabase = { createClient: () => ({ supabaseUrl: "http://localhost", rpc: window.fixtureRpc }) };
     });
   }
-  return { restart, close, ids, run, attach, captures };
+  return { view, restart, close, ids, run, attach, captures };
 };

@@ -118,7 +118,7 @@ const InstallationField = (() => {
             .map(([id, name, ...controls]) => {
               const key = task + "." + id;
               return row(
-                input(key, name, ["Present|Presente", "Absent|Ausente"], false, "data-hazard") +
+                input(key, name, ["Present|Sí hay", "Absent|No hay"], false, "data-hazard") +
                   `<div hidden data-controls="${key}">${controls
                     .map((c) => {
                       const [code, text] = c.split(":");
@@ -130,45 +130,150 @@ const InstallationField = (() => {
                     })
                     .join(
                       "",
-                    )}${narrative(key + ".plan", "Site-specific controls, gaps and justification|Medidas del sitio, pendientes y justificación")}</div>`,
+                    )}${choice(key + ".plan", "Site action or reason|Medida del sitio o motivo", plans)}</div>`,
               );
             })
             .join("")}</details>`,
       )
       .join("");
   }
-  function jha() {
+  const siteFields = {
+    address: "Job address (optional)|Dirección de la obra (opcional)",
+    hospital: "Nearest hospital|Hospital más cercano",
+    hospitalAddress: "Hospital address|Dirección del hospital",
+    venom: "Hospital with antivenom|Hospital con antiveneno",
+    venomAddress: "Antivenom hospital address|Dirección del hospital con antiveneno",
+    lead: "Crew leader|Líder de cuadrilla",
+    leadPhone: "Leader phone|Teléfono del líder",
+    supervisor: "Supervisor|Supervisor",
+    supervisorPhone: "Supervisor phone|Teléfono del supervisor",
+    routeEN: "Evacuation route (EN)|Ruta de evacuación (inglés)",
+    routeES: "Evacuation route (ES)|Ruta de evacuación (español)",
+  };
+  function planFields(plan, setup) {
+    return grid(
+      Object.entries(siteFields)
+        .map(([key, label]) =>
+          input(
+            key,
+            label,
+            "text",
+            key !== "address",
+            `${setup ? "" : "readonly"} value="${h(plan?.[key])}"`,
+          ),
+        )
+        .join(""),
+    );
+  }
+  function setupJob(root, scope, plan, token, failed) {
+    root.innerHTML = `<details ${plan ? "" : "open"}><summary>${tr("Job emergency plan & public QR|Plan de emergencia y QR público de la obra")}</summary>
+      <form>${planFields(plan, true)}<button class="primary-action">${tr("Save job plan|Guardar plan de obra")}</button></form>
+      <p>${tr("Anyone with the code can download current and previous shifts’ safety summaries, even before review. Saved copies cannot be revoked.|Cualquier persona con el código puede descargar resúmenes de turnos actuales y anteriores, incluso antes de la revisión. Las copias descargadas no se pueden revocar.")}</p>
+      <button data-rotate>${tr("Create or replace QR|Crear o reemplazar QR")}</button>
+      <button data-revoke>${tr("Revoke QR|Desactivar QR")}</button>
+      <div data-code></div><div role="status"></div></details>`;
+    const form = root.querySelector("form"),
+      rotate = root.querySelector("[data-rotate]"),
+      revoke = root.querySelector("[data-revoke]"),
+      box = root.querySelector("[data-code]");
+    async function display(key) {
+      box.replaceChildren();
+      rotate.disabled = !plan;
+      revoke.disabled = !key;
+      if (!key) return;
+      const url = new URL("./jha/#" + key, location.href).href;
+      const src = await TrainingQRCode.toDataURL(url, { width: 768, margin: 4 });
+      if (key !== token) return;
+      box.innerHTML = `<img alt="QR" style="display:block;width:min(100%,280px)" src="${src}">
+        <a href="${src}" download="JHA-QR.png">${tr("Download QR|Descargar QR")}</a> · <a target="_blank" rel="noreferrer" href="${h(url)}">${tr("View public summary|Ver resumen público")}</a>`;
+    }
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        plan = await call(scope, "save_plan", { plan: Object.fromEntries(new FormData(form)) });
+        rotate.disabled = false;
+        root.querySelector("[role=status]").innerHTML = tr("Saved|Guardado");
+      } catch {
+        failed();
+      }
+    };
+    for (const btn of [rotate, revoke])
+      btn.onclick = async () => {
+        if (!confirm("Change public access for this job? / ¿Cambiar acceso público de esta obra?")) return;
+        rotate.disabled = revoke.disabled = true;
+        try {
+          token = await call(scope, btn === rotate ? "rotate" : "revoke");
+          await display(token);
+        } catch {
+          failed();
+        }
+      };
+    display(token).catch(failed);
+  }
+
+  const plans = [
+    "Listed controls cover this hazard|Las medidas indicadas cubren este peligro",
+    "Stop work until missing controls are in place|Detener el trabajo hasta implementar las medidas faltantes",
+    "Keep crew clear and request Safety review|Mantener alejada a la cuadrilla y solicitar revisión de Seguridad",
+    "Equipment or activity not used in this task|Equipo o actividad no utilizados en esta tarea",
+    "Use exclusion zone and designated spotter|Usar zona de exclusión y señalero asignado",
+  ];
+  const choice = (key, label, options, required = true) =>
+    input(key, label, options, required, "data-choice");
+  function jha(plan) {
     const foreman = state.auth.employeeName || state.auth.name;
     const people = state.people.filter(
       (p) =>
         p.area === area &&
         (sameName(p.name, foreman) || sameName(p.group || "", crewNameForForeman(foreman))),
     );
-    const contact = (id, label) => grid(input(id, label) + input(id + "Phone", "Phone|Teléfono", "tel"));
     return (
       title("Daily Job Hazard Analysis|Análisis diario de riesgos laborales") +
       grid(
         input("foreman", "Foreman|Capataz", "text", true, `readonly value="${h(foreman)}"`) +
-          `<div>${input("gps", "GPS Coordinates|Coordenadas GPS")}
+          `<div>${input("gps", "GPS Coordinates|Coordenadas GPS", "text", true, "readonly")}
             <button type="button" id="ifGps">${tr("Use GPS|Usar GPS")}</button>
             <span id="ifGpsStatus" role="status"></span></div>` +
-          input("address", "Address|Dirección"),
+          tr(
+            "Capture GPS at the jobsite. The address is optional.|Use el GPS en la obra. La dirección es opcional.",
+          ),
       ) +
-      narrative("description", "Description|Descripción del trabajo") +
+      choice(
+        "description",
+        "Main task|Tarea principal",
+        installationSource.tasks.map((t) => t[1]),
+      ) +
       title("Activity screening|Revisión de actividades") +
-      `<div class="ifQuestions">${installationSource.screen.map(([id, en, es]) => {
-        const [english, spanish] = prompts[id].split("|");
-        return input("Q" + id, `${id}. ${en}|${id}. ${es}`, [...yes, "N/A|N/A"],
-          true, "", `${id}. ${english}|${id}. ${spanish}`);
-      }).join("")}</div>` +
+      `<div class="ifQuestions">${installationSource.screen
+        .map(([id, en, es]) => {
+          const [english, spanish] = prompts[id].split("|");
+          return input(
+            "Q" + id,
+            `${id}. ${en}|${id}. ${es}`,
+            [...yes, "N/A|N/A"],
+            true,
+            "",
+            `${id}. ${english}|${id}. ${spanish}`,
+          );
+        })
+        .join("")}</div>` +
       title("Tasks and hazards|Tareas y peligros") +
       tr(
         "Open applicable tasks. Mark hazards and verify each control on site. Blank means unassessed.|Abra las tareas aplicables. Marque los peligros y verifique cada medida en sitio. En blanco significa sin evaluar.",
       ) +
       tasks() +
       title("Other|Otro") +
-      narrative("other", "Other task or hazard|Otra tarea o peligro", false) +
-      narrative("otherPlan", "Other corrective action|Otra medida correctiva", false) +
+      choice(
+        "other",
+        "Additional hazard|Peligro adicional",
+        [
+          "Access blocked|Acceso bloqueado",
+          "Unidentified hazard — stop and contact Safety|Peligro sin identificar — detenerse y avisar a Seguridad",
+          "Damaged material|Material dañado",
+        ],
+        false,
+      ) +
+      choice("otherPlan", "Corrective action|Medida correctiva", plans.slice(1, 3), false) +
       input(
         "otherStatus",
         "Other control status|Estado de la otra medida",
@@ -177,12 +282,10 @@ const InstallationField = (() => {
       ) +
       `<details><summary>${tr("Original corrective action catalog · reference only|Catálogo original de acciones correctivas · solo referencia")}</summary><pre>${h(installationSource.reference)}</pre></details>` +
       title("Emergency information|Información de emergencia") +
+      planFields(plan, false) +
+      `<label><input type="checkbox" required style="width:auto">${tr("I verified this emergency plan and contacts for this shift.|Verifiqué el plan de emergencia y los contactos para este turno.")}</label>` +
       grid(
-        input("hospital", "Nearest Hospital · Name|Hospital más cercano · Nombre") +
-          input("hospitalAddress", "Hospital address|Dirección del hospital") +
-          input("venom", "Venom Hospital · Name|Hospital con antiveneno · Nombre") +
-          input("venomAddress", "Venom hospital address|Dirección del hospital con antiveneno") +
-          input("cpr", "CPR trained on site|Personal capacitado en RCP", yes) +
+        input("cpr", "CPR trained on site|Personal capacitado en RCP", yes) +
           input("fire", "Fire Index Rating|Índice de incendio", [
             "Blue|Azul",
             "Green|Verde",
@@ -192,14 +295,22 @@ const InstallationField = (() => {
           ]) +
           input("flag", "Red Flag Warning|Alerta de bandera roja", yes),
       ) +
-      contact("lead", "Crew Leader|Líder de cuadrilla") +
-      contact("supervisor", "Supervisor|Supervisor") +
-      grid(
-        input("routeEN", "Evacuation route (EN)|Ruta de evacuación (inglés)") +
-          input("routeES", "Evacuation route (ES)|Ruta de evacuación (español)"),
+      choice("inventory", "Fire suppression equipment|Equipo contra incendios", [
+        "Extinguishers|Extintores",
+        "Water and shovels|Agua y palas",
+        "Extinguishers and water|Extintores y agua",
+        "Extinguishers, water and shovels|Extintores, agua y palas",
+        "None available — notify Safety|Ninguno disponible — avisar a Seguridad",
+      ]) +
+      choice(
+        "notes",
+        "Safety notes (optional)|Notas de seguridad (opcional)",
+        [
+          "Stop work pending Safety review|Detener el trabajo hasta la revisión de Seguridad",
+          "Conditions changed — reassess|Cambiaron las condiciones — volver a evaluar",
+        ],
+        false,
       ) +
-      narrative("inventory", "Fire suppression tool inventory|Inventario de herramientas contra incendios") +
-      narrative("notes", "Safety notes|Notas de seguridad", false) +
       title("JHA meeting attendance|Asistencia a la reunión") +
       `<datalist id="ifCrew">${people.map((p) => `<option value="${h(p.name)}"></option>`).join("")}</datalist><div id="attendance"></div>
       <button type="button" id="addAttendee">${tr("Add attendee|Agregar asistente")}</button>` +
@@ -208,7 +319,17 @@ const InstallationField = (() => {
         .map((role, i) =>
           row(
             grid(
-              input("signer" + i, role, "text", i === 0) + input("date" + i, "Date|Fecha", "date", i === 0),
+              input(
+                "signer" + i,
+                role,
+                i
+                  ? [plan.supervisor, plan.lead, ...people.map((p) => p.name)].map((n) =>
+                      String(n).replaceAll("|", " "),
+                    )
+                  : "text",
+                i === 0,
+                i ? "" : `readonly value="${h(plan.lead)}"`,
+              ) + input("date" + i, "Date|Fecha", "date", i === 0),
             ) + signature("sign" + i, role, i === 0),
           ),
         )
@@ -341,6 +462,7 @@ const InstallationField = (() => {
       const scope = { company, uid, area, ...Object.fromEntries(new FormData(scopeForm)) };
       if (!valid(scope)) return;
       scopeForm.querySelectorAll("select,input,button").forEach((x) => (x.disabled = true));
+      let plan;
       async function queue() {
         const list = await call(scope, "queue");
         if (!valid(scope)) return;
@@ -353,6 +475,13 @@ const InstallationField = (() => {
               ),
             )
             .join("") || tr("No submissions|Sin envíos"));
+        if (scope.kind === "Daily JHA") {
+          const token = await call(scope, "qr");
+          if (!valid(scope)) return;
+          const setup = document.createElement("div");
+          body.prepend(setup);
+          setupJob(setup, scope, plan, token, failed);
+        }
         $("ifReset").onclick = () => {
           root.outerHTML = shell();
           bind();
@@ -440,17 +569,26 @@ const InstallationField = (() => {
         $("ifNew").onclick = () => {
           if (!valid(scope)) return;
           $("ifNew").hidden = true;
-          edit(scope, rows.at(-1), history);
+          if (scope.kind === "Daily JHA" && !plan) {
+            $("ifEditor").innerHTML = tr(
+              "Safety must set up this job’s emergency plan first.|Seguridad debe configurar el plan de emergencia de esta obra primero.",
+            );
+            return;
+          }
+          edit(scope, rows.at(-1), history, plan);
         };
         if (!rows.length) $("ifNew").click();
         translate();
       }
-      (safety() ? queue() : history()).catch(() => {
+      (async () => {
+        if (scope.kind === "Daily JHA") plan = await call(scope, "plan");
+        if (valid(scope)) await (safety() ? queue() : history());
+      })().catch(() => {
         scopeForm.querySelectorAll("select,input,button").forEach((x) => (x.disabled = false));
         failed();
       });
     };
-    function edit(scope, prior, history) {
+    function edit(scope, prior, history, plan) {
       const daily = scope.kind === "Daily JHA";
       const policy = policies.find(
         (p) => p.company === company && p.job === scope.job && p.reviewer && p.reviewedAt,
@@ -460,10 +598,10 @@ const InstallationField = (() => {
         : "GC/client requirements and authorization pending Safety review";
       $("ifEditor").innerHTML = `<form id="ifReport" novalidate>
         <p class="ifWarning">${tr(policyText + "|" + (policy?.requirementsEs || "Requisitos del contratista general o cliente y autorización pendientes de revisión por Seguridad"))}</p>
-        ${prior ? narrative("reason", "Reason for revision|Motivo de revisión") : ""}
-        ${daily ? jha() : audit()}
+        ${prior ? (daily ? choice("reason", "Reason for revision|Motivo de revisión", ["Correction|Corrección", "Crew change|Cambio de cuadrilla", "Conditions changed|Cambio de condiciones", "Controls updated|Medidas actualizadas"]) : narrative("reason", "Reason for revision|Motivo de revisión")) : ""}
+        ${daily ? jha(plan) : audit()}
         <div id="ifReview" hidden>${input("reviewer", "English translation reviewed by|Quién revisó la traducción al inglés", "text", false)}</div>
-        <button class="primary-action">${tr("Submit to Safety|Enviar a Seguridad")}</button></form>`;
+        <button class="primary-action">${tr("Submit|Enviar")}</button></form>`;
       const form = $("ifReport"),
         field = (k) => form.elements.namedItem(k);
       let count = 0;
@@ -471,38 +609,45 @@ const InstallationField = (() => {
         node.querySelectorAll("canvas").forEach((c) => bindSignaturePad(c.id, "clear-" + c.dataset.key, 2));
       bindPads(form);
       if (daily) {
-        const gps = field("gps"), locate = $("ifGps"), status = $("ifGpsStatus");
+        const gps = field("gps"),
+          locate = $("ifGps"),
+          status = $("ifGpsStatus");
         locate.onclick = () => {
           const before = gps.value;
           locate.disabled = true;
           status.innerHTML = tr("Locating…|Buscando ubicación…");
           const fail = () => {
             locate.disabled = false;
-            status.innerHTML = tr("Allow location access and retry, or enter coordinates manually.|Permita el acceso a la ubicación e intente de nuevo o escriba las coordenadas.");
+            status.innerHTML = tr(
+              "Allow location access and retry.|Permita el acceso a la ubicación e intente de nuevo.",
+            );
           };
           if (!navigator.geolocation) return fail();
-          navigator.geolocation.getCurrentPosition(({ coords }) => {
-            locate.disabled = false;
-            status.textContent = "";
-            if (!form.isConnected || gps.value !== before || !valid(scope)) return;
-            gps.value = coords.latitude.toFixed(6) + ", " + coords.longitude.toFixed(6);
-            gps.dispatchEvent(new Event("input", { bubbles: true }));
-            status.innerHTML = tr("Check location · ±|Verifique la ubicación · ±") + Math.ceil(coords.accuracy) + " m";
-          }, fail, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+          navigator.geolocation.getCurrentPosition(
+            ({ coords }) => {
+              locate.disabled = false;
+              status.textContent = "";
+              if (!form.isConnected || gps.value !== before || !valid(scope)) return;
+              gps.value = coords.latitude.toFixed(6) + ", " + coords.longitude.toFixed(6);
+              gps.dispatchEvent(new Event("input", { bubbles: true }));
+              status.innerHTML =
+                tr("Check location · ±|Verifique la ubicación · ±") + Math.ceil(coords.accuracy) + " m";
+            },
+            fail,
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+          );
         };
+        field("date0").value = scope.day;
+        const roster = [...new Set([...$("ifCrew").options].map((o) => o.value))].sort();
         const add = () => {
           const id = "crew" + ++count;
           $("attendance").insertAdjacentHTML(
             "beforeend",
             row(
               grid(
-                input(id, count + ". Name|" + count + ". Nombre", "text", false, 'list="ifCrew"') +
-                  input(id + "Date", "Date|Fecha", "date", false),
-              ) +
-                grid(
-                  signature(id + "In", "Sign In|Entrada", false) +
-                    signature(id + "Out", "Sign Out|Salida", false),
-                ),
+                `<label>${count}. ${tr("Name|Nombre")}<select name="${id}" required><option value="">—</option>${roster.map((n) => `<option value="${h(n)}">${h(n)}</option>`).join("")}</select></label>` +
+                  input(id + "Date", "Date|Fecha", "date", true, `value="${h(scope.day)}"`),
+              ) + grid(signature(id + "In", "Sign In|Entrada", false)),
             ),
           );
           bindPads($("attendance").lastElementChild);
@@ -515,11 +660,7 @@ const InstallationField = (() => {
         remove.innerHTML = tr("Remove last blank row|Quitar última fila vacía");
         remove.onclick = () => {
           const last = $("attendance").lastElementChild;
-          if (
-            count <= 1 ||
-            [...last.querySelectorAll("input")].some((x) => x.value) ||
-            last.querySelector('[data-has-ink="true"]')
-          )
+          if (count <= 1 || last.querySelector("select").value || last.querySelector('[data-has-ink="true"]'))
             return;
           last.remove();
           count--;
@@ -560,6 +701,14 @@ const InstallationField = (() => {
             lang.value === "es" ? "Hallazgos: " + findings + " · Acciones: " + actions : totals;
         } else {
           for (const box of form.querySelectorAll("[data-controls]")) {
+            const missing = [...box.querySelectorAll("select:not([data-choice])")].some(
+              (x) => x.value === "Not in place",
+            );
+            const action = box.querySelector("[data-choice]");
+            for (const [i, o] of [...action.options].entries()) {
+              o.disabled = missing && ![0, 2, 3].includes(i);
+              if (o.selected && o.disabled) action.value = "";
+            }
             box.hidden = field(box.dataset.controls).value !== "Present";
             box.querySelectorAll("input,select").forEach((x) => (x.disabled = box.hidden));
           }
@@ -588,6 +737,10 @@ const InstallationField = (() => {
         if (x.hasAttribute("data-original")) {
           x.dataset.language = lang.value;
           field(x.name + "EN").value = "";
+        }
+        if (daily && /^crew[0-9]+$/.test(x.name)) {
+          const pad = $("pad-" + x.name + "In");
+          if (pad?.dataset.hasInk === "true") $("clear-" + x.name + "In").click();
         }
         if (x.hasAttribute("data-hazard") && x.value !== "Present") {
           x.closest(".ifRow")
@@ -618,6 +771,10 @@ const InstallationField = (() => {
         event.preventDefault();
         if (!valid(scope)) return;
         update();
+        if (daily && !field("gps").value) {
+          $("ifGps").focus();
+          return warn("Capture GPS before submitting.", "Use el GPS antes de enviar.");
+        }
         for (const x of form.querySelectorAll("input,select")) {
           if (!x.disabled && ((x.required && !x.value.trim()) || !x.checkValidity())) return focus(x);
         }
@@ -625,8 +782,19 @@ const InstallationField = (() => {
           focus(form.querySelector("[data-hazard]"));
           return warn(
             "Mark a hazard present or document Other.",
-            "Marque un peligro presente o registre Otro.",
+            "Marque «Sí hay» en algún peligro o registre Otro.",
           );
+        }
+        if (daily) {
+          const attendees = new Set();
+          for (let i = 1; i <= count; i++) {
+            const attendee = field("crew" + i);
+            if (attendees.has(attendee.value)) {
+              focus(attendee);
+              return warn("Already on the list.", "Esta persona ya está en la lista.");
+            }
+            attendees.add(attendee.value);
+          }
         }
         const ink = [];
         for (const pad of form.querySelectorAll("canvas")) {
@@ -649,6 +817,7 @@ const InstallationField = (() => {
         }
         const raw = Object.fromEntries(new FormData(form)),
           languages = {};
+        for (const x of form.querySelectorAll("[data-choice]:enabled")) if (x.value) languages[x.name] = "en";
         for (const x of form.querySelectorAll("[data-original]:enabled")) {
           if (x.value.trim()) languages[x.name] = x.dataset.language || lang.value;
         }
@@ -663,6 +832,17 @@ const InstallationField = (() => {
         const entry = { version: (prior?.version || 0) + 1, raw, ink, languages, count };
         try {
           event.submitter.disabled = true;
+          if (daily) {
+            const currentPlan = await call(scope, "plan");
+            if (!valid(scope)) return;
+            if (!currentPlan || Object.keys(siteFields).some((k) => currentPlan[k] !== plan[k])) {
+              warn(
+                "Safety changed the emergency plan. Reopen this shift.",
+                "Seguridad cambió el plan de emergencia. Vuelva a abrir el turno.",
+              );
+              return;
+            }
+          }
           await journal(scope, entry);
           if (valid(scope)) await history();
         } catch {

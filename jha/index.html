@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="referrer" content="no-referrer" /><meta name="robots" content="noindex,nofollow" />
+  <title>CrewForge · Daily JHA</title>
+  <style>
+    body {
+      max-width: 760px;
+      margin: auto;
+      padding: 20px;
+      color: #10273c;
+      background: #f3f7f8;
+      font: 16px/1.45 system-ui;
+    }
+    article {
+      background: white;
+      padding: 18px;
+      border-top: 5px solid #076957;
+      margin: 16px 0;
+      border-radius: 10px;
+    }
+    p {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      border-bottom: 1px solid #dae4ea;
+      padding-bottom: 7px;
+      break-inside: avoid;
+    }
+    strong {
+      color: #07594d;
+      text-align: right;
+    }
+    button {
+      padding: 12px;
+      background: #076957;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-weight: 700;
+    }
+    @media print {
+      button {
+        display: none;
+      }
+      article {
+        break-before: page;
+      }
+      article:first-child {
+        break-before: auto;
+      }
+    }
+  </style>
+  <h1>CrewForge · Daily JHA</h1>
+  Public summary · Resumen público<br />Does not authorize work. No autoriza el trabajo.
+  <main>Loading… / Cargando…</main>
+  <script>
+    const SUPABASE_URL = "https://ehexrdmtqoxjywahqjmh.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_6Nal5T6ZOVJpI-yzzvGOxw_Ypre8otF";
+    const main = document.querySelector("main");
+    async function load() {
+      const link = location.hash.slice(1);
+      if (!/^[a-f0-9-]{36}$/i.test(link)) throw Error();
+      const res = await fetch(SUPABASE_URL + "/rest/v1/rpc/jha_public_v1", {
+        method: "POST",
+        cache: "no-store",
+        headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ link }),
+      });
+      if (!res.ok) throw Error();
+      const records = await res.json();
+      if (!records.length) throw Error();
+      main.replaceChildren();
+      for (const r of records) {
+        const article = document.createElement("article"),
+          heading = document.createElement("h2");
+        heading.textContent = [r.day, r.shift, "v" + r.version, r.status].join(" · ");
+        article.append(heading);
+        for (const [label, value] of r.items) {
+          const p = document.createElement("p"),
+            answer = document.createElement("strong");
+          answer.textContent = value;
+          p.append(label, answer);
+          article.append(p);
+        }
+        const download = document.createElement("button");
+        download.textContent = "Download / Descargar";
+        download.onclick = () => {
+          const a = document.createElement("a");
+          a.download = "JHA-" + r.day + "-" + r.shift + "-v" + r.version + ".html";
+          a.href = URL.createObjectURL(
+            new Blob(
+              [
+                '<!doctype html><meta charset="utf-8"><style>',
+                document.querySelector("style").textContent,
+                "</style><h1>CrewForge · Daily JHA</h1>Public summary · Does not authorize work. No autoriza el trabajo.",
+                article.cloneNode(true).outerHTML.replace(/<button.*?<\/button>/g, ""),
+              ],
+              { type: "text/html" },
+            ),
+          );
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+        };
+        article.append(download);
+        main.append(article);
+      }
+    }
+    window.onhashchange = () => location.reload();
+    load().catch(() => (main.textContent = "No records available / Sin registros disponibles"));
+  </script>
+</html>
