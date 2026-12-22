@@ -1,8 +1,11 @@
 export function requireSafety(user, member, company) {
   const meta = user?.app_metadata;
-  if (!user?.id || meta?.role !== "Safety" || meta.is_owner || !company ||
-      meta.company_code !== company || member?.user_id !== user.id || member?.role !== "Safety" ||
-      !member.active || member.company_code !== company) throw Error("Forbidden");
+  const owner = meta?.is_owner === true && company === "VALOR";
+  const safety = !meta?.is_owner && meta?.role === "Safety" && member?.role === "Safety";
+  if (!user?.id || (!owner && !safety) || !company || meta?.company_code !== company ||
+      member?.user_id !== user.id || member.active !== true || member.company_code !== company) {
+    throw Error("Forbidden");
+  }
 }
 export function check(ok) {
   if (!ok) throw Error("Invalid request");

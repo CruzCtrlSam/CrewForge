@@ -24,6 +24,7 @@ function mailCsv(text) {
 
 // Only hold private addresses while this Safety dialog is open.
 function safetyMailAllowed() {
+  if (isValorPlatformOwner()) return true;
   return state.auth?.role === "Safety" && state.selectedRole === "Safety" &&
     state.auth.companyCode === state.companyCode && !state.auth.platformOwner;
 }

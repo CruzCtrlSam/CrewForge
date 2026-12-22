@@ -43,7 +43,7 @@ export async function handler(req){
     const {data:{user},error}=await db.auth.getUser(token);
     if(error||!user)return reply({error:"auth"},401);
     const company=user.app_metadata.company_code;
-    if(!company||user.app_metadata.role!=="Safety")return reply({error:"forbidden"},403);
+    if(!company)return reply({error:"forbidden"},403);
     const member=await read(db.from("company_members").select("user_id,role,company_code,active").eq("company_code",company).eq("user_id",user.id).maybeSingle());
     requireSafety(user,member,company);
     const tenant=await read(db.from("companies").select("workspace_id").eq("code",company).eq("active",true).maybeSingle());
