@@ -5937,3 +5937,54 @@ body.pillar-hub-bg {
 .metric:nth-child(3n) { border-top-color: #ea8a1b; }
 .training-tab .es { color: var(--blue-dark); }
 .training-tab.active { background: var(--tint); color: var(--workspace); box-shadow: inset 0 -3px var(--workspace); }
+
+.worker-positions.panel {
+  padding: 8px 14px;
+}
+.worker-positions summary,
+.position-list > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.worker-positions summary {
+  cursor: pointer;
+  min-height: 44px;
+}
+.worker-positions summary::-webkit-details-marker {
+  display: none;
+}
+.worker-positions summary::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border: solid #5941af;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.worker-positions[open] summary::after {
+  transform: rotate(225deg);
+}
+.worker-positions summary .tag {
+  margin-left: auto;
+  white-space: normal;
+}
+.position-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+.position-list > div {
+  padding: 6px 10px;
+  background: #f5f6fc;
+  border-radius: 6px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.position-list small {
+  color: #514591;
+  font-weight: 700;
+}

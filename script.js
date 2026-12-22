@@ -11309,39 +11309,41 @@ function roleOptionsForArea(areaId = state.selectedArea, currentRole = "") {
 
 function renderWorkerPositionManager() {
   const positions = workerPositionsForArea(state.selectedArea, true);
+  const defaults = area().roles || [];
+  const spanish = {
+    Foreman: "Capataz", "Machine Operator": "Operador de maquinaria", Helper: "Ayudante",
+    "Quality Control": "Control de calidad", Cleaning: "Limpieza", Unassigned: "Sin asignar",
+    Ironworker: "Montador de estructuras metálicas", Rodbuster: "Armador de varilla"
+  };
   return `
-    <section class="panel">
-      <div class="split">
-        <div>
-          <h2>${t("Worker positions", "Puestos de trabajadores")}</h2>
-          <p class="sub">Add positions for ${escapeHtml(area().label)}. They will appear when employees are added, edited, or assigned to a crew.</p>
-          <p class="sub es">Agregue puestos para ${escapeHtml(area().es)}. Apareceran al agregar, editar o asignar trabajadores a una cuadrilla.</p>
-        </div>
-        <span class="tag">${escapeHtml(area().label)}</span>
+    <details class="panel worker-positions" id="workerPositions">
+      <summary>
+        <strong>${t("Worker positions", "Puestos de trabajadores")}</strong>
+        <span class="tag">${escapeHtml(area().label)} · ${defaults.length + positions.length}</span>
+      </summary>
+      <div class="position-list">
+        ${defaults.map(name => `
+          <div>
+            <strong>${escapeHtml(name)}<span class="es">${escapeHtml(spanish[name] || name)}</span></strong>
+            <small>${t("Built-in", "Predeterminado")}</small>
+          </div>`).join("")}
+        ${positions.map(position => `
+          <div>
+            <strong>${escapeHtml(position.name)}<span class="es">${escapeHtml(position.es || position.name)}</span>
+              ${position.archived ? "<small>Archived / Archivado</small>" : ""}
+            </strong>
+            <button type="button" class="${position.archived ? "secondary-action" : "danger-action"} table-action"
+              data-id="${escapeHtml(position.id)}" onclick="setWorkerPositionArchived(this.dataset.id, ${!position.archived})">
+              ${position.archived ? t("Restore", "Restaurar") : t("Archive", "Archivar")}
+            </button>
+          </div>`).join("")}
       </div>
       <div class="form-grid section-gap">
         <label>Position name<span class="es">Nombre del puesto</span><input id="newWorkerPositionName" placeholder="Example: Welder" /></label>
-        <label>Spanish name (optional)<span class="es">Nombre en espanol (opcional)</span><input id="newWorkerPositionNameEs" placeholder="Ejemplo: Soldador" /></label>
+        <label>Spanish name (optional)<span class="es">Nombre en español (opcional)</span><input id="newWorkerPositionNameEs" placeholder="Ejemplo: Soldador" /></label>
         <button class="primary-action" type="button" onclick="addWorkerPosition()">${t("Add position", "Agregar puesto")}</button>
       </div>
-      <div class="table-wrap section-gap">
-        <table>
-          <thead><tr><th>Position<span class="es">Puesto</span></th><th>Spanish name<span class="es">Nombre en espanol</span></th><th>Status<span class="es">Estado</span></th><th>Actions<span class="es">Acciones</span></th></tr></thead>
-          <tbody>
-            ${positions.map((position) => `
-              <tr>
-                <td><strong>${escapeHtml(position.name)}</strong></td>
-                <td>${escapeHtml(position.es || position.name)}</td>
-                <td><span class="tag">${position.archived ? "Archived / Archivado" : "Active / Activo"}</span></td>
-                <td>${position.archived
-                  ? `<button class="secondary-action table-action" type="button" onclick="setWorkerPositionArchived('${position.id}', false)">${t("Restore", "Restaurar")}</button>`
-                  : `<button class="danger-action table-action" type="button" onclick="setWorkerPositionArchived('${position.id}', true)">${t("Archive", "Archivar")}</button>`}</td>
-              </tr>
-            `).join("") || `<tr><td colspan="4"><div class="empty-state">No custom positions in this department yet.<span class="es">Todavia no hay puestos personalizados en este departamento.</span></div></td></tr>`}
-          </tbody>
-        </table>
-      </div>
-    </section>
+    </details>
   `;
 }
 
@@ -11372,6 +11374,7 @@ function addWorkerPosition() {
   logActivity("Worker position added", { department: area().label, field: name });
   saveState();
   render();
+  $("workerPositions")?.setAttribute("open", "");
   showToast(`${name} added / agregado`);
 }
 
@@ -11383,6 +11386,7 @@ function setWorkerPositionArchived(positionId, archived) {
   logActivity(archived ? "Worker position archived" : "Worker position restored", { department: area().label, field: position.name });
   saveState();
   render();
+  $("workerPositions")?.setAttribute("open", "");
   showToast(`${position.name} ${archived ? "archived / archivado" : "restored / restaurado"}`);
 }
 
