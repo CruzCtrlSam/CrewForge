@@ -21,8 +21,8 @@ function workerInspectionTitle(entry) {
 
 function renderWorkerSafetyInbox() {
   return `<section class="panel">
-    <h2>${t("Worker Safety Inbox", "Reportes de trabajadores")} \u2014 ${escapeHtml(areas[state.selectedArea]?.label || state.selectedArea || "")}</h2>
-    <p>${t("Showing worker submissions for the selected department. Change the department filter to see another.", "Mostrando reportes del departamento seleccionado. Cambie el filtro de departamento para ver otro.")}</p>
+    <h2>${t("Worker Safety Inbox", "Reportes de trabajadores")}${state.auth?.role === "Foreman" ? "" : ` — ${escapeHtml(areas[state.selectedArea]?.label || state.selectedArea || "")}`}</h2>
+    ${state.auth?.role === "Foreman" ? "" : `<p>${t("Showing worker submissions for the selected department. Change the department filter to see another.", "Mostrando reportes del departamento seleccionado. Cambie el filtro de departamento para ver otro.")}</p>`}
     <button class="secondary-action" type="button" id="refreshWorkerInbox">Refresh / Actualizar</button>
     <div id="workerSafetyInboxResults" class="section-gap" aria-live="polite">Loading worker submissions…</div>
   </section>`;
@@ -30,12 +30,12 @@ function renderWorkerSafetyInbox() {
 
 function workerSafetyReportCard(entry) {
   const report = entry.report || {};
-  const fields = Object.entries(workerInboxLabels).map(([key, label]) =>
+  const fields = Object.entries(workerInboxLabels).filter(([key]) => key !== "department" || state.auth?.role !== "Foreman").map(([key, label]) =>
     typeof report[key] === "string" && report[key] ? `<dt>${label}</dt><dd>${escapeHtml(report[key])}</dd>` : "").join("");
   const checks = Array.isArray(report.checklist) ? report.checklist.map((answer) =>
     `<li><strong>${escapeHtml(answer?.answer)}</strong> · ${escapeHtml(answer?.item)}</li>`).join("") : "";
   return `<details class="panel section-gap safety-audit-item">
-    <summary>${workerPriorityBadge(report.priority)}${escapeHtml(workerInspectionTitle(entry) || entry.kind)} · ${escapeHtml(areas[entry.area]?.label || entry.area)} ·
+    <summary>${workerPriorityBadge(report.priority)}${escapeHtml(workerInspectionTitle(entry) || entry.kind)}${state.auth?.role === "Foreman" ? "" : ` · ${escapeHtml(areas[entry.area]?.label || entry.area)}`} ·
       ${escapeHtml(report.location)} · ${entry.reviewed_at ? "Reviewed" : "New"}</summary>
     <p>Received ${escapeHtml(new Date(entry.received_at).toLocaleString())} · Reference ${escapeHtml(entry.id)}</p>
     <dl>${fields}</dl>
@@ -72,9 +72,9 @@ function renderInspectionLog() {
   return `<section class="panel">
     <div class="split">
       <div><h2>${t("Inspection Log", "Registro de inspecciones")}</h2>
-        <p class="sub">${t("Saved inspections and worker submissions for the selected department.", "Inspecciones guardadas y enviadas por trabajadores del departamento seleccionado.")}</p>
+    ${state.auth?.role === "Foreman" ? "" : `<p class="sub">${t("Saved inspections and worker submissions for the selected department.", "Inspecciones guardadas y enviadas por trabajadores del departamento seleccionado.")}</p>`}
       </div>
-      <span class="tag">${escapeHtml(areas[state.selectedArea]?.label || state.selectedArea)}</span>
+    ${state.auth?.role === "Foreman" ? "" : `<span class="tag">${escapeHtml(areas[state.selectedArea]?.label || state.selectedArea)}</span>`}
     </div>
     <div class="form-grid section-gap">
       <label>${t("Search inspections", "Buscar inspecciones")}

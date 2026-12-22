@@ -2807,10 +2807,12 @@ const workspaceNavGroups = [
 ];
 
 function renderWorkspaceNavigation(tabs) {
+  const tabButton = ([id, label, labelEs]) => `<button class="nav-tab ${state.activeTab === id ? "active" : ""}" data-tab="${id}" type="button" ${state.activeTab === id ? 'aria-current="page"' : ""}>${label}<span class="es">${labelEs}</span></button>`;
+  if (state.auth?.role === "Foreman") return tabs.map(tabButton).join("");
   return workspaceNavGroups.map(([en, es, ids, pillar]) => {
     const options = tabs.filter(([id]) => ids.includes(id));
     if (!options.length) return "";
-    const buttons = options.map(([id, label, labelEs]) => `<button class="nav-tab ${state.activeTab === id ? "active" : ""}" data-tab="${id}" type="button" ${state.activeTab === id ? 'aria-current="page"' : ""}>${label}<span class="es">${labelEs}</span></button>`).join("");
+    const buttons = options.map(tabButton).join("");
     if (options.length === 1 && options[0][1] === en) return buttons;
     return `<details class="workspace-nav-group nav-pillar-${pillar || ""}" ${options.some(([id]) => id === state.activeTab) ? "open" : ""}>
       <summary>${en}<span class="es">${es}</span></summary>${buttons}
@@ -3410,6 +3412,7 @@ function routeFromState() {
   if (isOwnerAccount() && state.activeTab === "ownerAdmin") return "owner";
   if (state.showIntro) return "intro";
   if (!state.selectedArea) return "areas";
+  if (state.auth.role === "Foreman") return `work/${state.activeTab}`;
   return `${state.selectedArea}/${state.activeTab || "dashboard"}`;
 }
 
@@ -3449,7 +3452,8 @@ function applyRoute(route = "") {
     state.showIntro = false;
     state.selectedArea = "";
   } else {
-    const [areaId, tab = "dashboard"] = route.split("/");
+    const [segment, tab = "dashboard"] = route.split("/");
+    const areaId = segment === "work" && state.auth?.role === "Foreman" ? state.auth.area : segment;
     if (state.auth && visibleAreaEntries().some(([id]) => id === areaId)) {
       state.showIntro = false;
       state.selectedArea = areaId;
@@ -3845,6 +3849,7 @@ function renderPillarHub() {
 }
 
 function renderSidebarDepartment() {
+  if (state.auth?.role === "Foreman") return "";
   const departments = visibleAreaEntries();
   if (departments.length < 2) {
     return `<div class="area-badge"><span>${t("Department", "Departamento")}</span><strong>${escapeHtml(area().label)}</strong></div>`;
@@ -3867,6 +3872,27 @@ function renderWorkspaceWeekControls() {
   `;
 }
 
+function renderForemanWorkspace() {
+  state.selectedRole = "Foreman";
+  state.selectedPillar = "";
+  state.showIntro = false;
+  forceAreaPicker = false;
+  const assigned = visibleAreaEntries()[0]?.[0];
+  if (!assigned || assigned !== state.auth.area) {
+    state.selectedArea = "";
+    $("app").innerHTML = `<main class="login-screen"><section class="login-card">
+      <p>${t("Ask your administrator to check your assignment.", "Pide al administrador que revise tu asignación.")}</p>
+      <button id="logout">${t("Log out", "Salir")}</button></section></main>`;
+    $("logout").onclick = logoutUser;
+    return;
+  }
+  state.selectedArea = assigned;
+  if (!availableTabs().some(([id]) => id === state.activeTab)) {
+    state.activeTab = isShopForeman() ? "timesheet" : "foundationProgress";
+  }
+  renderShell();
+}
+
 function renderShell() {
   ensureAreaForeman();
   if (state.auth) {
@@ -3874,6 +3900,7 @@ function renderShell() {
   }
   if (!visibleAreaEntries().some(([id]) => id === state.selectedArea)) { state.selectedArea = ""; return renderGate(); }
   let tabs = availableTabs();
+  if (state.auth?.role === "Foreman") state.selectedPillar = "";
   if (state.selectedPillar) {
     const group = workspaceNavGroups.find((entry) => entry[3] === state.selectedPillar);
     if (group) {
@@ -3931,15 +3958,15 @@ function renderShell() {
                 <img src="${asset("./assets/crewforge-app-icon.png")}" alt="CrewForge icon" />
                 <strong>${appName}</strong>
               </div>
-              <p class="eyebrow">Safety recordkeeping · ${area().label}</p>
+            ${state.selectedRole === "Foreman" ? "" : `<p class="eyebrow">Safety recordkeeping · ${area().label}</p>`}
               <h1>${activeTab[1]}</h1>
               <p class="mobile-section-translation">${activeTab[2]}</p>
-              ${state.selectedRole === "Foreman" ? `<p class="sub">${escapeHtml(state.auth?.name || "Foreman")} · ${escapeHtml(area().label)}</p>` : isFieldEntryMode() ? `<p class="sub">${state.currentForeman} · ${selectedWeekStart()} to ${state.selectedWeek}</p>` : ""}
+              ${state.selectedRole !== "Foreman" && isFieldEntryMode() ? `<p class="sub">${state.currentForeman} · ${selectedWeekStart()} to ${state.selectedWeek}</p>` : ""}
             </div>
           </div>
           <div class="top-actions">
             <div class="login-pill">Viewing as<span class="es">Viendo como</span><strong>${state.auth?.name || state.selectedRole}</strong><small>${workspaceRoleLabel()}</small></div>
-            <div class="login-pill">Department<span class="es">Departamento</span><strong>${area().label}</strong><small>Record filter</small></div>
+            ${state.selectedRole === "Foreman" ? "" : `<div class="login-pill">Department<span class="es">Departamento</span><strong>${area().label}</strong><small>Record filter</small></div>`}
             ${renderWorkspaceWeekControls()}
           </div>
         </header>
@@ -11290,7 +11317,7 @@ function renderSetup() {
 
 function renderForemanPeople() {
   const people = peopleForArea().filter(p => state.auth?.area !== "rebarInstall" || p.group === crewNameForForeman(state.currentForeman) || sameName(p.name, state.currentForeman));
-  return `<section class="panel"><h2>${t("People", "Personas")}</h2><p class="sub">${escapeHtml(area().label)}</p><div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Shift / Crew</th>${canEditPayRates() ? "<th>Hourly rate</th>" : ""}</tr></thead><tbody>${people.map(p=>`<tr><td>${escapeHtml(p.name)}</td><td>${escapeHtml(p.role)}</td><td>${escapeHtml(p.group)}</td>${canEditPayRates() ? `<td><input type="number" min="0" step="0.01" data-person-field="hourlyRate" data-person-name="${escapeHtml(p.name)}" value="${Number(p.hourlyRate)||0}"></td>` : ""}</tr>`).join("")}</tbody></table></div></section>`;
+  return `<section class="panel"><h2>${t("People", "Personas")}</h2><div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Shift / Crew</th>${canEditPayRates() ? "<th>Hourly rate</th>" : ""}</tr></thead><tbody>${people.map(p=>`<tr><td>${escapeHtml(p.name)}</td><td>${escapeHtml(p.role)}</td><td>${escapeHtml(p.group)}</td>${canEditPayRates() ? `<td><input type="number" min="0" step="0.01" data-person-field="hourlyRate" data-person-name="${escapeHtml(p.name)}" value="${Number(p.hourlyRate)||0}"></td>` : ""}</tr>`).join("")}</tbody></table></div></section>`;
 }
 
 function workerPositionsForArea(areaId = state.selectedArea, includeArchived = false) {
@@ -15744,6 +15771,7 @@ function render() {
   if (publicTrainingId) renderPublicTraining();
   else if (!state.companyVerified || !state.auth) renderLogin();
   else if (!workspaceReady) { $("app").innerHTML = `<main class="login-screen"><section class="login-card"><h1>Verifying workspace access / Verificando acceso</h1><p>Connect to the internet to load authorized records.</p><button class="primary-action" id="retryWorkspace">Retry / Reintentar</button><button class="text-button" id="cancelWorkspace">Log out / Salir</button></section></main>`; $("retryWorkspace").onclick=()=>initCloud(); $("cancelWorkspace").onclick=logoutUser; }
+  else if (state.auth.role === "Foreman") renderForemanWorkspace();
   else if (isOwnerAccount() && state.activeTab === "ownerAdmin") renderOwnerConsole();
   else if (state.showIntro) renderIntro();
   else if (forceAreaPicker && !state.selectedArea) renderGate();
