@@ -104,3 +104,17 @@
   outline: 3px solid #976400;
   outline-offset: 2px;
 }
+#installField .ifQuestions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+}
+#installField .ifQuestions label {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px;
+  background: #f1f7f6;
+  border-radius: 10px;
+}
+#installField .ifQuestions select, #ifGps { min-height: 44px; margin-top: 6px; }

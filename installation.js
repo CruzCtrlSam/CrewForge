@@ -23,7 +23,31 @@ const InstallationField = (() => {
   const grid = (html) => `<div class="ifGrid">${html}</div>`;
   const row = (html) => `<div class="ifRow">${html}</div>`;
   const yes = ["Yes|Sí", "No|No"];
-  function input(key, label, kind = "text", required = true, extra = "") {
+  const prompts = {
+    1: "Is everyone wearing the required PPE?|¿Todos traen puesto el EPP requerido?",
+    2: "Could objects fall on anyone?|¿Le puede caer algún objeto a alguien?",
+    3: "Will anyone be exposed to excessive noise?|¿Habrá exposición a ruido excesivo?",
+    4: "Will the crew use a SkyTrak?|¿Se usará un SkyTrak?",
+    5: "Will the crew use hand or power tools?|¿Se usarán herramientas manuales o eléctricas?",
+    6: "Will anyone weld today?|¿Se va a soldar hoy?",
+    7: "Will there be hot work today?|¿Habrá trabajos en caliente hoy?",
+    8: "Does everyone have their site badge?|¿Todos tienen su gafete de acceso?",
+    9: "Is a first aid kit available?|¿Hay un botiquín disponible?",
+    10: "Are fuel containers in good condition?|¿Están en buen estado los recipientes de combustible?",
+    11: "Can the crew reach the spill kit?|¿Está al alcance el kit para derrames?",
+    12: "Is anyone at risk of falling?|¿Hay riesgo de caídas?",
+    13: "Are there slippery surfaces?|¿Hay superficies resbalosas?",
+    14: "Could anyone injure their hands?|¿Hay riesgo de lesiones en las manos?",
+    15: "Could heat or cold affect the crew?|¿El calor o el frío podrían afectar a la cuadrilla?",
+    16: "Will the crew use ladders?|¿Se usarán escaleras de mano?",
+    17: "Could anyone breathe in silica dust?|¿Alguien podría respirar polvo de sílice?",
+    18: "Will the crew unload trucks?|¿Se descargarán camiones?",
+    19: "Are the welding machines in good condition?|¿Están en buen estado las máquinas de soldar?",
+    20: "Are traffic cones available?|¿Hay conos de tráfico disponibles?",
+    21: "Has the rigging equipment been inspected?|¿Ya se revisó el equipo de izaje?",
+    22: "Is a fire extinguisher available?|¿Hay un extintor disponible?",
+  };
+  function input(key, label, kind = "text", required = true, extra = "", display = label) {
     const attrs = `name="${h(key)}" data-label="${h(label.split("|")[0])}" ${required ? "required" : ""} ${extra}`;
     const field = Array.isArray(kind)
       ? `<select ${attrs}><option value="">—</option>${kind
@@ -33,7 +57,7 @@ const InstallationField = (() => {
           })
           .join("")}</select>`
       : `<input ${attrs} type="${kind}" maxlength="1200">`;
-    return `<label>${tr(label)}${field}</label>`;
+    return `<label>${tr(display)}${field}</label>`;
   }
   function narrative(key, label, required = true) {
     return grid(
@@ -125,16 +149,18 @@ const InstallationField = (() => {
       title("Daily Job Hazard Analysis|Análisis diario de riesgos laborales") +
       grid(
         input("foreman", "Foreman|Capataz", "text", true, `readonly value="${h(foreman)}"`) +
-          input("gps", "GPS Coordinates|Coordenadas GPS") +
+          `<div>${input("gps", "GPS Coordinates|Coordenadas GPS")}
+            <button type="button" id="ifGps">${tr("Use GPS|Usar GPS")}</button>
+            <span id="ifGpsStatus" role="status"></span></div>` +
           input("address", "Address|Dirección"),
       ) +
       narrative("description", "Description|Descripción del trabajo") +
       title("Activity screening|Revisión de actividades") +
-      grid(
-        installationSource.screen
-          .map(([id, en, es]) => input("Q" + id, `${id}. ${en}|${id}. ${es}`, yes))
-          .join(""),
-      ) +
+      `<div class="ifQuestions">${installationSource.screen.map(([id, en, es]) => {
+        const [english, spanish] = prompts[id].split("|");
+        return input("Q" + id, `${id}. ${en}|${id}. ${es}`, [...yes, "N/A|N/A"],
+          true, "", `${id}. ${english}|${id}. ${spanish}`);
+      }).join("")}</div>` +
       title("Tasks and hazards|Tareas y peligros") +
       tr(
         "Open applicable tasks. Mark hazards and verify each control on site. Blank means unassessed.|Abra las tareas aplicables. Marque los peligros y verifique cada medida en sitio. En blanco significa sin evaluar.",
@@ -445,6 +471,25 @@ const InstallationField = (() => {
         node.querySelectorAll("canvas").forEach((c) => bindSignaturePad(c.id, "clear-" + c.dataset.key, 2));
       bindPads(form);
       if (daily) {
+        const gps = field("gps"), locate = $("ifGps"), status = $("ifGpsStatus");
+        locate.onclick = () => {
+          const before = gps.value;
+          locate.disabled = true;
+          status.innerHTML = tr("Locating…|Buscando ubicación…");
+          const fail = () => {
+            locate.disabled = false;
+            status.innerHTML = tr("Allow location access and retry, or enter coordinates manually.|Permita el acceso a la ubicación e intente de nuevo o escriba las coordenadas.");
+          };
+          if (!navigator.geolocation) return fail();
+          navigator.geolocation.getCurrentPosition(({ coords }) => {
+            locate.disabled = false;
+            status.textContent = "";
+            if (!form.isConnected || gps.value !== before || !valid(scope)) return;
+            gps.value = coords.latitude.toFixed(6) + ", " + coords.longitude.toFixed(6);
+            gps.dispatchEvent(new Event("input", { bubbles: true }));
+            status.innerHTML = tr("Check location · ±|Verifique la ubicación · ±") + Math.ceil(coords.accuracy) + " m";
+          }, fail, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+        };
         const add = () => {
           const id = "crew" + ++count;
           $("attendance").insertAdjacentHTML(

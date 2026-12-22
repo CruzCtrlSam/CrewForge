@@ -67,6 +67,13 @@ const fs = require("fs"),
     await select("kind", "Daily JHA");
     await p.click("#ifScope button");
     await p.waitForSelector("#ifReport");
+    await p.evaluate(() => Object.defineProperty(navigator, "geolocation", {configurable: true, value: {getCurrentPosition: (_, fail) => fail()}}));
+    await p.click("#ifGps");
+    assert.match(await p.innerText("#ifGpsStatus"), /coordenadas/);
+    await p.evaluate(() => Object.defineProperty(navigator, "geolocation", {value: {getCurrentPosition: done => done({coords:{latitude:32,longitude:-97,accuracy:7}})}}));
+    await p.click("#ifGps");
+    assert.equal(await p.inputValue("[name=gps]"), "32.000000, -97.000000");
+    await select("Q4", "N/A");
     await fill("description", "Amarre de varilla");
     await fill("descriptionEN", "Tie rebar");
     await p.screenshot({ path: "/tmp/field-full.png" });

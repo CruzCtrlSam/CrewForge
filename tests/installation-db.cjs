@@ -48,6 +48,7 @@ module.exports = async function database() {
     ]);
   }
   await db.exec(fs.readFileSync("supabase/migrations/20261223120000_installation_history.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/migrations/20261224120000_installation_screen_na.sql", "utf8"));
   const run = (i, req, role = "authenticated") =>
     db.transaction(async (tx) => {
       await tx.exec("set local role " + role + "; set local fixture.uid='" + ids[i] + "'");
