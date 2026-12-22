@@ -26,7 +26,7 @@ test("Attachment consent is scoped to the selected files", async()=>{
   assert.equal(supporting(files,["sample"]).length,1);
 });
 
-test("Owner mail requires a trusted Valor owner claim and active matching membership",async()=>{
+test("Valor owner mail accepts directory-free owners but respects disabled memberships",async()=>{
   const {requireSafety}=await rules;
   const user={id:"owner",app_metadata:{role:"Admin",company_code:"VALOR",is_owner:true}};
   const member={user_id:user.id,company_code:"VALOR",active:true,role:"Admin"};
@@ -34,7 +34,11 @@ test("Owner mail requires a trusted Valor owner claim and active matching member
   for(const patch of [{active:false},{user_id:"other"},{company_code:"OTHER"}]){
     assert.throws(()=>requireSafety(user,{...member,...patch},"VALOR"),/Forbidden/);
   }
-  assert.throws(()=>requireSafety(user,null,"VALOR"),/Forbidden/);
+  requireSafety(user,null,"VALOR");
+  assert.throws(()=>requireSafety({...user,id:null},null,"VALOR"),/Forbidden/);
+  assert.throws(()=>requireSafety({...user,app_metadata:{role:"Admin",company_code:"VALOR"}},null,"VALOR"),/Forbidden/);
+  assert.throws(()=>requireSafety({...user,app_metadata:{...user.app_metadata,company_code:"OTHER"}},null,"VALOR"),/Forbidden/);
+  assert.throws(()=>requireSafety(user,null,"OTHER"),/Forbidden/);
   for(const is_owner of [false,undefined,"true"]){
     assert.throws(()=>requireSafety({...user,user_metadata:{is_owner:true},
       app_metadata:{...user.app_metadata,is_owner}},member,"VALOR"),/Forbidden/);

@@ -1,6 +1,9 @@
 export function requireSafety(user, member, company) {
   const meta = user?.app_metadata;
   const owner = meta?.is_owner === true && company === "VALOR";
+  // Platform owners can be provisioned outside the company member directory.
+  // An explicit membership, if present, must still be active and match.
+  if (owner && user?.id && meta.company_code === company && member === null) return;
   const safety = !meta?.is_owner && meta?.role === "Safety" && member?.role === "Safety";
   if (!user?.id || (!owner && !safety) || !company || meta?.company_code !== company ||
       member?.user_id !== user.id || member.active !== true || member.company_code !== company) {
