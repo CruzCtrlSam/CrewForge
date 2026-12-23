@@ -1,0 +1,98 @@
+import EmbeddedPostgres from "embedded-postgres";
+import pg from "pg";
+import assert from "node:assert/strict";
+import {readFileSync, mkdtempSync} from "node:fs";
+import {tmpdir} from "node:os";
+const port = 54779;
+const databaseDir = mkdtempSync(tmpdir()+"/cf-en-");
+const db = new EmbeddedPostgres({databaseDir,port,user:"postgres",password:"synthetic",persistent:false,postgresFlags:["-c","unix_socket_directories="],onLog:()=>{}});
+const client = new pg.Client({host:"127.0.0.1",port,user:"postgres",password:"synthetic",database:"postgres"});
+const q = async (sql, params) => (await client.query(sql,params)).rows;
+const migration = file => q(readFileSync("supabase/migrations/"+file+".sql","utf8"));
+await db.initialise();
+await db.start();
+try {
+ await client.connect();
+ await q(`create role anon; create role authenticated; create role service_role;
+ create table public.companies(code text,workspace_id text,active boolean);
+ insert into public.companies values('VALOR','ws',true),('OTHER','ws2',true);
+ create table public.app_state(id text,data jsonb);
+ create schema crewforge_audit_private; create schema auth; create schema clearance_private;
+ create table auth.users(id uuid,deleted_at timestamptz,raw_app_meta_data jsonb);
+ create function auth.uid() returns uuid language sql as $$select current_setting('test.id')::uuid$$;
+ create function auth.jwt() returns jsonb language sql as $$select jsonb_build_object('app_metadata',current_setting('test.meta')::jsonb)$$;
+ create function clearance_private.standard_session() returns boolean language sql as $$select true$$;`);
+ await migration("20261211233000_worker_safety_intake");
+ if (process.env.LEGACY) await migration("20261210120000_valor_near_miss");
+ await migration("20261228120000_report_english");
+ const id=crypto.randomUUID(), user=crypto.randomUUID();
+ const report={reporter:"Synthetic Worker",location:"Site A",description:"Synthetic Worker — No hubo lesión.",followUp:"No hubo lesión.",priority:"Medium",machine:"fake"};
+ await q("set role anon");
+ const submit = () => q("select public.submit_worker_safety_report($1,'VALOR','skids','accident',$2)",[id,report]);
+ await submit(); await submit();
+ const read = async () => (await q("select public.report_english('worker',$1) as jobs",[[id]]))[0].jobs;
+ const claim = async () => (await q("select public.claim_report_english('VALOR','2020-01-01') as job"))[0].job;
+ await assert.rejects(read,/permission denied/);
+ await assert.rejects(claim,/permission denied/);
+ await q("reset role");
+ assert.equal((await q("select count(*) n from report_en.jobs"))[0].n,"1");
+ await q("set role service_role");
+ assert.equal((await q("select public.claim_report_english('VALOR',now()+interval '1 hour') job"))[0].job,null);
+ const job=await claim();
+ assert.deepEqual(Object.keys(job).sort(),["lease","text"]);
+ assert.equal(job.text,report.followUp);
+ assert.equal(await claim(),null);
+ const finish=async()=> (await q("select public.finish_report_english($1,'es','There was no injury.') ok",[job.lease]))[0].ok;
+ assert.equal(await finish(),true);
+ assert.equal(await finish(),false);
+ async function login(company_code,role){
+   await q("reset role;delete from auth.users");
+   const metadata={company_code,role};
+   await q("insert into auth.users values($1,null,$2)",[user,metadata]);
+   await q("select set_config('test.id',$1,false),set_config('test.meta',$2,false)",[user,metadata]);
+   await q("set role authenticated");
+ }
+ const review = text=>q("select public.report_english('worker',$1,'followUp',$2)",[[id],text]);
+ await login("OTHER","Safety");
+ assert.deepEqual(await read(),[]);
+ await assert.rejects(()=>review("bad"),/Unavailable/);
+ await login("VALOR","Foreman");
+ await assert.rejects(read,/Forbidden/);
+ await login("VALOR","Admin");
+ await assert.rejects(()=>review("bad"),/Invalid review/);
+ await assert.rejects(claim,/permission denied/);
+ await login("VALOR","Safety");
+ await review("No injury occurred.");await review("There was no injury.");
+ const [result]=await read();
+ assert.equal(result.machine,"There was no injury.");
+ assert.equal(result.history.length,2);
+ assert.equal(result.history[0].by,user);
+ await q("reset role");
+ assert.deepEqual((await q("select report from worker_safety_inbox"))[0].report,report);
+ const office={id:"shop-inspection-1",templateId:"forklift",operator:"Example",finding:"No funciona",correctiveAction:"Se retiró",notes:"No usar"};
+ await q("insert into app_state values('ws',$1)",[{shopInspections:[office,{...office,id:"walk",templateId:"skids-walkthrough"}]}]);
+ await q("update app_state set data=data");
+ assert.equal((await q("select count(*) n from report_en.jobs where source='office'"))[0].n,"3");
+ await q("delete from app_state");
+ assert.equal((await q("select count(*) n from report_en.jobs where source='office'"))[0].n,"0");
+ for(const kind of ["shop-inspection","field-audit"]) await q("insert into worker_safety_inbox(id,company_code,area,kind,report) values(gen_random_uuid(),'VALOR','skids',$1,$2)",[kind,{template:"forklift",followUp:"Fuga",outcome:"Ignore"}]);
+ assert.equal((await q("select count(*) n from report_en.jobs where original='Fuga'"))[0].n,"1");
+ assert.equal((await q("select count(*) n from report_en.jobs where original='Ignore'"))[0].n,"0");
+ await q("delete from worker_safety_inbox where kind in ('shop-inspection','field-audit')");
+ if(process.env.LEGACY) {
+   await q("insert into crewforge_intake.reports(id,employee_name,shop,shift,incident_date,location,narrative,potential_outcome,hazard,injury) values(gen_random_uuid(),'Example','skids','day',current_date,'Site','Casi cayó','Una caída','no','no')");
+   assert.equal((await q("select count(*) n from report_en.jobs where source='legacy'"))[0].n,"2");
+ }
+ await q("delete from report_en.jobs where source='legacy'");
+ await q("insert into worker_safety_inbox(id,company_code,area,kind,report) values(gen_random_uuid(),'VALOR','skids','near-miss',$1)",[report]);
+ await q("update report_en.budget set used=50000");
+ assert.equal(await claim(),null);
+ await q("update report_en.budget set used=0");
+ for(let i=0;i<3;i++){
+   await q("update report_en.jobs set available=now() where state='pending'");
+   const attempt=await claim();
+   await q("select public.finish_report_english($1,null,null)",[attempt.lease]);
+ }
+ assert.equal((await q("select count(*) n from report_en.jobs where state='failed'"))[0].n,"1");
+ console.log("Queue, access, history, quotas, retries OK");
+} finally {await client.end();await db.stop();}

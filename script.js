@@ -10387,6 +10387,7 @@ function bindValorNearMissReview() {
         <p><strong>${escapeHtml(report.location)}</strong></p>
         <p class="safety-case-narrative">${escapeHtml(report.narrative)}</p>
         <p>${t("Potential outcome", "Posible consecuencia")}: ${escapeHtml(report.potential_outcome)}</p>
+        ${reportEnglish.slot(report.id)}
         <p>${t("Hazard still present", "Peligro presente")}: ${labels[report.hazard] || ""} &middot; ${t("Anyone hurt", "Persona lesionada")}: ${labels[report.injury] || ""}</p>
         <p>${labels[report.status] || ""} &middot; ${escapeHtml(report.id)}</p>
         ${report.review_note ? `<p>${escapeHtml(report.review_note)}</p>` : ""}
@@ -10402,6 +10403,7 @@ function bindValorNearMissReview() {
             <button class="secondary-action" type="submit" value="injury">${t("Flag for injury follow-up", "Marcar para seguimiento de lesion")}</button>
           </div></form>` : ""}
         </div></article>`).join("") || `<p>${t("No submissions this month.", "No hay reportes para este mes.")}</p>`}</div>`;
+    reportEnglish.attach(results, reports, "legacy", () => stillOpen() && request === loading);
     results.querySelectorAll("[data-valor-near-miss-review]").forEach((form) => form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const action = event.submitter?.value;
@@ -10904,6 +10906,7 @@ function renderShopInspectionHistory(records) {
             <td><strong>${metrics.score}%</strong><small>${metrics.unsafe} unsafe · ${metrics.deficient} deficient</small></td>
             <td><select class="table-select" data-shop-action-status="${record.id}">${setOptions(shopInspectionActionStatuses, record.actionStatus || "Not required")}</select></td>
             <td class="row-actions">${shopInspectionAttachmentButtons(record)}
+              ${reportEnglish.machine(record) ? reportEnglish.slot(record.id) : ""}
               <button class="secondary-action table-action" data-shop-inspection-csv="${escapeHtml(record.id)}" type="button">${t("Download CSV", "Descargar CSV")}</button>
               <button class="secondary-action table-action" data-print-shop-inspection="${escapeHtml(record.id)}" type="button">${t("Save as PDF", "Guardar como PDF")}</button>
               <button class="danger-action table-action" data-delete-shop-inspection="${record.id}" type="button">Delete<span class="es">Borrar</span></button>
@@ -14739,6 +14742,12 @@ function handleShopInspectionFileSelection(event) {
 }
 
 function bindShopInspectionEvents() {
+  const historyTable = document.querySelector(".shop-inspection-history");
+  if (historyTable) {
+    const company = state.companyCode, user = state.auth?.uid, area = state.selectedArea;
+    reportEnglish.attach(historyTable,shopInspectionFilteredRecords().filter(reportEnglish.machine),"office",
+      () => historyTable.isConnected && company === state.companyCode && user === state.auth?.uid && area === state.selectedArea);
+  }
   if ($("shopInspectionEquipment")) window.ShopInspections.bindMachinePicker($("shopInspectionEquipment"), state.companyCode, () => state.selectedArea);
   if ($("shopInspectionFrom")) $("shopInspectionFrom").addEventListener("change", (event) => { state.shopInspectionFrom = event.target.value; saveState(); render(); });
   if ($("shopInspectionTo")) $("shopInspectionTo").addEventListener("change", (event) => { state.shopInspectionTo = event.target.value; saveState(); render(); });
@@ -14844,12 +14853,12 @@ function shopInspectionFilteredRecords() {
 function exportShopInspectionCsv() {
   const records = shopInspectionFilteredRecords();
   if (!records.length) return showToast("No inspections in the selected range");
-  const rows = [["Department", "Date", "Time", "Shift", "Inspection", "Equipment ID", "Operator", "Item #", "Inspection item", "Rating", "Finding", "Corrective action", "Action status", "Supervisor", "Verified by"]];
+  const rows = [["Department", "Date", "Time", "Shift", "Inspection", "Equipment ID", "Operator", "Item #", "Inspection item", "Rating", "Finding", "Corrective action", "Action status", "Supervisor", "Verified by", "Original notes", "English translation and review"]];
   records.forEach((record) => {
     const template = window.ShopInspections.templateById(record.templateId);
-    (template?.items || []).forEach((entry, index) => rows.push([areas[record.area]?.label || record.area, record.date, record.time, record.shift, template.en, record.equipmentId, record.operator, index + 1, entry.en, record.ratings?.[index] ?? "N/A", record.finding, record.correctiveAction, record.actionStatus, record.supervisor, record.createdBy]));
+    (template?.items || []).forEach((entry, index) => rows.push([areas[record.area]?.label || record.area, record.date, record.time, record.shift, template.en, record.equipmentId, record.operator, index + 1, entry.en, record.ratings?.[index] ?? "N/A", record.finding, record.correctiveAction, record.actionStatus, record.supervisor, record.createdBy, record.notes, reportEnglish.rows(record).map(([k,v]) => k+" · "+v).join("\n")]));
   });
-  downloadFile(`CrewForge-${state.selectedArea}-shop-inspections-${localDateInputValue()}.csv`, rows.map((row) => row.map(csvCell).join(",")).join("\n"));
+  downloadSafetyCsv(state.selectedArea+"-shop-inspections","",localDateInputValue(),rows[0],rows.slice(1));
 }
 
 function shopInspectionResultRows(record, template) {
@@ -14864,14 +14873,15 @@ function exportShopInspectionRecordCsv(id) {
   if (!record) return;
   const template = window.ShopInspections.templateById(record.templateId);
   const results = shopInspectionResultRows(record, template);
+  const english = reportEnglish.rows(record);
   const meta = [record.id, areas[record.area]?.label || record.area, record.date, record.time, record.shift,
     template?.en || record.templateName || "Shop Inspection", record.equipmentId, record.operator,
     record.phone, record.createdBy, record.finding, record.correctiveAction, record.actionStatus,
-    record.supervisor, record.supervisorDate, record.notes, record.files?.map((file) => file.name).join("; ")];
+    record.supervisor, record.supervisorDate, record.notes, record.files?.map((file) => file.name).join("; "), ...english.map(([,v])=>v)];
   downloadSafetyCsv("shop-inspection", record.id, record.date,
     ["Record ID", "Department", "Date", "Time", "Shift", "Inspection", "Equipment ID", "Operator", "Phone",
       "Verified by", "Finding", "Corrective action", "Action status", "Supervisor", "Supervisor date", "Notes",
-      "Attachments", "Item #", "Inspection item", "Inspection item (Spanish)", "Rating"],
+      "Attachments", ...english.map(([k])=>k), "Item #", "Inspection item", "Inspection item (Spanish)", "Rating"],
     (results.length ? results : [[null, null, null, null]]).map((row) => [...meta, ...row]));
 }
 
@@ -14885,7 +14895,7 @@ function printShopInspectionRecord(recordId) {
   const template = window.ShopInspections.templateById(record.templateId);
   if (!template) return printSafetyExport(record.templateName || "Shop Inspection",
     [["Date", record.date], ["Equipment", record.equipmentId], ["Operator", record.operator],
-      ["Finding", record.finding], ["Corrective action", record.correctiveAction], ["Notes", record.notes]],
+      ["Finding", record.finding], ["Corrective action", record.correctiveAction], ["Notes", record.notes], ...reportEnglish.rows(record)],
     ["Item #", "Item", "Item (Spanish)", "Rating"], shopInspectionResultRows(record, template));
   const metrics = window.ShopInspections.recordMetrics(record);
   const win = window.open("", "_blank");
@@ -14896,7 +14906,7 @@ function printShopInspectionRecord(recordId) {
     const cls = rating === "0" ? "unsafe" : rating === "1" ? "deficient" : "";
     return `<tr><td>${number}</td><td>${escapeHtml(en)}<small style="display:block">${escapeHtml(es)}</small></td><td class="${cls}">${escapeHtml(rating)}</td></tr>`;
   }).join("");
-  win.document.write(`<!doctype html><html><head><title>${escapeHtml(template.en)} - ${escapeHtml(record.equipmentId)}</title><style>${shopInspectionPrintStyles()}</style></head><body><header><div><h1>${escapeHtml(template.en)}</h1><p>${escapeHtml(template.es)} · ${escapeHtml(areas[record.area]?.label || "")}</p></div><img src="${escapeHtml(logo)}" alt="${escapeHtml(brand.name)} logo"></header><div class="meta"><div class="box"><span>Date / Fecha</span><strong>${escapeHtml(record.date)}</strong><br>${escapeHtml(record.time || "")}</div><div class="box"><span>Equipment / Equipo</span><strong>${escapeHtml(record.equipmentId)}</strong></div><div class="box"><span>Operator / Operador</span><strong>${escapeHtml(record.operator)}</strong></div><div class="box"><span>Shift / Turno</span><strong>${escapeHtml(record.shift)}</strong></div></div><div class="metrics"><div class="box"><span>Score / Puntuacion</span><strong>${metrics.score}%</strong></div><div class="box"><span>Unsafe / Inseguro</span><strong>${metrics.unsafe}</strong></div><div class="box"><span>Deficient / Deficiente</span><strong>${metrics.deficient}</strong></div><div class="box"><span>Action / Accion</span><strong>${escapeHtml(record.actionStatus)}</strong></div></div><table><thead><tr><th>#</th><th>Inspection item / Elemento</th><th>Rating / Calificacion</th></tr></thead><tbody>${rows}</tbody></table><h2>Finding / Hallazgo</h2><p>${escapeHtml(record.finding || "None / Ninguno")}</p><h2>Corrective action / Accion correctiva</h2><p>${escapeHtml(record.correctiveAction || "None / Ninguna")}</p><h2>Notes / Notas</h2><p>${escapeHtml(record.notes || "")}</p><div class="sign">Supervisor review / Revision: ${escapeHtml(record.supervisor || "")} · ${escapeHtml(record.supervisorDate || "")}</div><script>window.addEventListener("load",()=>setTimeout(()=>window.print(),250));<\/script></body></html>`);
+  win.document.write(`<!doctype html><html><head><title>${escapeHtml(template.en)} - ${escapeHtml(record.equipmentId)}</title><style>${shopInspectionPrintStyles()}</style></head><body><header><div><h1>${escapeHtml(template.en)}</h1><p>${escapeHtml(template.es)} · ${escapeHtml(areas[record.area]?.label || "")}</p></div><img src="${escapeHtml(logo)}" alt="${escapeHtml(brand.name)} logo"></header><div class="meta"><div class="box"><span>Date / Fecha</span><strong>${escapeHtml(record.date)}</strong><br>${escapeHtml(record.time || "")}</div><div class="box"><span>Equipment / Equipo</span><strong>${escapeHtml(record.equipmentId)}</strong></div><div class="box"><span>Operator / Operador</span><strong>${escapeHtml(record.operator)}</strong></div><div class="box"><span>Shift / Turno</span><strong>${escapeHtml(record.shift)}</strong></div></div><div class="metrics"><div class="box"><span>Score / Puntuacion</span><strong>${metrics.score}%</strong></div><div class="box"><span>Unsafe / Inseguro</span><strong>${metrics.unsafe}</strong></div><div class="box"><span>Deficient / Deficiente</span><strong>${metrics.deficient}</strong></div><div class="box"><span>Action / Accion</span><strong>${escapeHtml(record.actionStatus)}</strong></div></div><table><thead><tr><th>#</th><th>Inspection item / Elemento</th><th>Rating / Calificacion</th></tr></thead><tbody>${rows}</tbody></table><h2>Finding / Hallazgo</h2><p>${escapeHtml(record.finding || "None / Ninguno")}</p><h2>Corrective action / Accion correctiva</h2><p>${escapeHtml(record.correctiveAction || "None / Ninguna")}</p><h2>Notes / Notas</h2><p>${escapeHtml(record.notes || "")}</p>${reportEnglish.rows(record).map(([k,v])=>`<h2>${escapeHtml(k)}</h2><p>${escapeHtml(v)}</p>`).join("")}<div class="sign">Supervisor review / Revision: ${escapeHtml(record.supervisor || "")} · ${escapeHtml(record.supervisorDate || "")}</div><script>window.addEventListener("load",()=>setTimeout(()=>window.print(),250));<\/script></body></html>`);
   win.document.close();
 }
 

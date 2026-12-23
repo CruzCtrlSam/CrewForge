@@ -4,7 +4,7 @@ const workerInboxKinds = {
 const workerInboxLabels = {
   priority: "Priority", potential: "Potential harm / Daño posible", department: "Department", reporter: "Submitted by", location: "Location", date: "Date", time: "Time", equipment: "Equipment",
   shift: "Shift", template: "Inspection template", involved: "Person involved", incidentType: "Type of incident",
-  impact: "Injury or potential impact", followUp: "Findings or follow-up"
+  impact: "Injury or potential impact", followUp: "Original findings / Hallazgos originales", outcome: "Original potential outcome", hazard: "Hazard present", injury: "Injury"
 };
 
 function workerPriorityBadge(priority) {
@@ -39,6 +39,7 @@ function workerSafetyReportCard(entry) {
       ${escapeHtml(report.location)} · ${entry.reviewed_at ? "Reviewed" : "New"}</summary>
     <p>Received ${escapeHtml(new Date(entry.received_at).toLocaleString())} · Reference ${escapeHtml(entry.id)}</p>
     <dl>${fields}</dl>
+    ${(!isWorkerInspection(entry) || reportEnglish.machine(entry)) && (report.followUp || report.outcome) ? reportEnglish.slot(entry.id) : ""}
     ${reportPhotoControl("worker", entry.id)}
     ${checks ? `<h3>Checklist</h3><ul>${checks}</ul>` : ""}
     <div class="action-row">
@@ -59,7 +60,7 @@ function exportWorkerInspection(entry, pdf) {
   const report = entry.report || {};
   const details = [["Record ID", entry.id], ["Department", areas[entry.area]?.label || entry.area],
     ["Received", entry.received_at], ["Reviewed", entry.reviewed_at || "Awaiting review"],
-    ...Object.entries(workerInboxLabels).map(([key, label]) => [label, report[key]])];
+    ...Object.entries(workerInboxLabels).map(([key, label]) => [label, report[key]]), ...reportEnglish.rows(entry)];
   const headers = ["Checklist item", "Response"];
   const rows = Array.isArray(report.checklist) ? report.checklist.map((item) => [item?.item, item?.answer]) : [];
   const title = workerInspectionTitle(entry);
@@ -136,6 +137,7 @@ function renderInspectionLogEntries(entries) {
       · ${escapeHtml(String(date || "").slice(0, 10))} · ${escapeHtml(location || "No equipment or location listed")}</summary>
       <p class="sub">${escapeHtml(inspector || "")} · ${escapeHtml(status)} · ${source === "worker" ? "Worker submission" : "Saved record"}</p>
       ${source === "worker" ? reportPhotoControl("worker", record.id) : ""}
+      ${["worker","shop"].includes(source) && reportEnglish.machine(record) ? reportEnglish.slot(record.id) : ""}
       ${notes.filter(Boolean).map((note) => `<p>${escapeHtml(note)}</p>`).join("")}
       ${rows.length ? `<dl>${rows.map(([item, answer]) => `<dt>${escapeHtml(item)}</dt><dd>${escapeHtml(answer)}</dd>`).join("")}</dl>` : ""}
       <div class="action-row">
@@ -179,6 +181,12 @@ function bindWorkerSafetyInbox() {
       [entry.title, entry.location, entry.inspector, entry.status].some((value) => String(value || "").toLowerCase().includes(keyword)));
     output.innerHTML = [loading ? '<p class="sub">Loading worker inspections…</p>' : "",
       loadError ? `<p class="notice">${escapeHtml(loadError)}</p>` : "", renderInspectionLogEntries(visible)].join("");
+    const current = () => isCurrent() && logEntries === snapshot && canReadWorkerReports();
+    const snapshot = logEntries;
+    for (const kind of ["worker","shop"]) {
+      const machines = visible.filter(x => x.source === kind && reportEnglish.machine(x.record)).map(x => x.record);
+      reportEnglish.attach(output, machines, kind === "shop" ? "office" : "worker", current);
+    }
     more.hidden = !hasMore;
     more.disabled = loading;
   };
@@ -217,6 +225,8 @@ function bindWorkerSafetyInbox() {
       return drawLog();
     }
     output.innerHTML = data.length ? data.map(workerSafetyReportCard).join("") : '<p class="empty-state">No worker submissions yet.</p>';
+    reportEnglish.attach(output, data.filter(x => (!isWorkerInspection(x) || reportEnglish.machine(x)) && (x.report.followUp || x.report.outcome)), "worker",
+      () => isCurrent() && entries === data && canReadWorkerReports());
   };
   $("refreshWorkerInbox")?.addEventListener("click", () => reload());
   more?.addEventListener("click", () => reload(true));

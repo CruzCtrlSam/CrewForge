@@ -1,4 +1,4 @@
-const CACHE_NAME = "crewforge-v303";
+const CACHE_NAME = "crewforge-v304";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -15,7 +15,8 @@ const APP_SHELL = [
   "./safety-audits.js?v=284",
   "./priority-guide.js?v=303",
   "./priority-guide.css?v=303",
-  "./worker-inbox.js?v=303",
+  "./report-english.js?v=304",
+  "./worker-inbox.js?v=304",
   "./training-rubrics.js?v=220",
   "./vendor/lz-string.min.js?v=1.5.0",
   "./vendor/training-qr.min.js?v=1.5.4",
@@ -25,7 +26,7 @@ const APP_SHELL = [
   "./installation-source.js?v=293",
   "./installation.js?v=300",
   "./custom-access.js?v=301",
-  "./script.js?v=303",
+  "./script.js?v=304",
   "./report/",
   "./manifest-report.webmanifest?v=271",
   "./assets/worker-report-bg.jpg",
@@ -36,7 +37,7 @@ const APP_SHELL = [
   "./worker-report/report.js?v=303",
   "./near-miss/",
   "./near-miss/report.css",
-  "./near-miss/report.js?v=303",
+  "./near-miss/report.js?v=304",
   "./assets/valor-near-miss-qr.png",
   "./manifest.webmanifest?v=68",
   "./assets/crewforge-app-icon.png?v=68",

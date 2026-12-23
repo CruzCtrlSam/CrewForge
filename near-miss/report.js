@@ -43,6 +43,7 @@ companyCheck.addEventListener("submit", async event => {
       statusLine.textContent = "Check the company name or code. / Verifique el nombre o código de la compañía.";
       return;
     }
+    verifiedCompany = company.code;
     companyCheck.hidden = true;
     statusLine.textContent = "";
     restoreDraft();
@@ -55,6 +56,7 @@ companyCheck.addEventListener("submit", async event => {
   }
 });
 
+let verifiedCompany;
 let pending;
 function restoreDraft() {
   try {
@@ -80,12 +82,25 @@ form.addEventListener("submit", async (event) => {
   } catch { /* The filled form still stays open. */ }
   submitButton.disabled = true;
   try {
-    const response = await fetch(apiUrl, {
+    let response = await fetch(apiUrl, {
       method: "POST",
       headers: { apikey: apiKey, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(15000)
     });
+    // Only a missing RPC proves the legacy request could not have committed.
+    if (response.status === 404 && (await response.clone().json()).code === "PGRST202") {
+      response = await fetch(new URL("submit_worker_safety_report", apiUrl), {
+        method: "POST", headers: { apikey: apiKey, "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          p_id: payload.p_id, p_company: verifiedCompany, p_area: payload.p_shop, p_kind: "near-miss",
+          p_report: {reporter:payload.p_name, location:payload.p_location, shift:payload.p_shift,
+            date:payload.p_date, time:payload.p_time, description:payload.p_narrative, followUp:payload.p_narrative,
+            outcome:payload.p_outcome, hazard:payload.p_hazard, injury:payload.p_injury}
+        })
+      });
+    }
     if (!response.ok || await response.json() !== payload.p_id) throw new Error("Submission unconfirmed");
     try { sessionStorage.removeItem(storageKey); } catch { /* No further action needed. */ }
     pending = null;
