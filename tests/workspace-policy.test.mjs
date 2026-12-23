@@ -8,7 +8,7 @@ const k=(area,foreman)=>[area,week,foreman].join(':');
 const sheet=(area,foreman,employee)=>({area,foreman,week,status:'Draft',group:'Day',rows:[{employee,mon:2,perDiem:100,reimbursement:50}]});
 const workspace=()=>({people:[p('Shop F',a,'Day','Foreman'),p('Shop W',a,'Day'),p('Solar W',b,'Day'),p('Field F',c,'Field F Crew','Foreman'),p('Field W',c,'Field F Crew'),p('Other F',c,'Other F Crew','Foreman'),p('Other W',c,'Other F Crew')],sheets:{[k(a,'Shop F')]:sheet(a,'Shop F','Shop W'),[k(b,'Solar F')]:sheet(b,'Solar F','Solar W'),[k(c,'Field F')]:sheet(c,'Field F','Field W'),[k(c,'Other F')]:sheet(c,'Other F','Other W')},safetyForms:[{area:a,type:'Equipment Inspection'},{area:a,type:'Injury'}],trainingCourses:[{id:'course'}],production:[{area:a,id:'p'}],jobs:[{id:'j1',area:c},{id:'j2',area:c}],foundationMaps:[{id:'m1',jobId:'j1',published:true,hotspots:[{id:'h1',foundationId:'1',status:'Not Started',history:[],x:.1}]},{id:'m2',jobId:'j2',published:true}],shopInspections:[{area:a,id:1},{area:b,id:2}]});
 const ctx=(role,area='',employee_name='',job_ids=[])=>identity({company_code:'VALOR',role,area,employee_name,job_ids},'user');
-test("management case updates preserve reviewed classifications and imported case references", () => {
+test("only Safety and the verified platform owner can edit recordability", () => {
   const record = { id: "incident", type: "Accident Report", recordability: "recordable", historicalSource: "example.docx" };
   const data = { safetyForms: [record] };
   const incoming = { safetyForms: [{ ...record, recordability: "nonrecordable", notes: "Investigation update" }] };
@@ -16,7 +16,10 @@ test("management case updates preserve reviewed classifications and imported cas
   assert.equal(management[0].recordability, "recordable");
   assert.equal(management[0].notes, "Investigation update");
   assert.deepEqual(mergeWorkspace(data, { safetyForms: [] }, ctx("Management")).safetyForms, [record]);
+  assert.equal(mergeWorkspace(data, incoming, ctx("Admin")).safetyForms[0].recordability, "recordable");
   assert.equal(mergeWorkspace(data, incoming, ctx("Safety")).safetyForms[0].recordability, "nonrecordable");
+  const owner = identity({ company_code: "VALOR", role: "Admin", is_owner: true }, "owner");
+  assert.equal(mergeWorkspace(data, incoming, owner).safetyForms[0].recordability, "nonrecordable");
 });
 test('Safety reads safety only, and forged labor/production updates ignored',()=>{const d=workspace(),s=ctx('Safety'),v=project(d,s);assert.equal(Object.keys(v.sheets).length,0);assert.equal(v.people[0].hourlyRate,undefined);assert.equal(v.production.length,0);assert.equal(v.trainingCourses.length,1);const n=mergeWorkspace(d,{sheets:{},production:[],people:[{...d.people[0],hourlyRate:999}],safetyForms:[]},s);assert.deepEqual(n.sheets,d.sheets);assert.deepEqual(n.production,d.production);assert.equal(n.people[0].hourlyRate,20);assert.equal(n.safetyForms.length,0);});
 test('shop foreman department scope and money write protection',()=>{const d=workspace(),f=ctx('Foreman',a,'Shop F'),v=project(d,f);assert.deepEqual(Object.keys(v.sheets),[k(a,'Shop F')]);assert.ok(v.people.every(x=>x.area===a));assert.equal(v.people[0].hourlyRate,undefined);assert.equal(v.safetyForms.length,1);const s=structuredClone(d.sheets);s[k(a,'Shop F')].rows[0].mon=7;s[k(a,'Shop F')].rows[0].perDiem=999;s[k(b,'Solar F')].rows[0].mon=99;const n=mergeWorkspace(d,{sheets:s},f);assert.equal(n.sheets[k(a,'Shop F')].rows[0].mon,7);assert.equal(n.sheets[k(a,'Shop F')].rows[0].perDiem,100);assert.equal(n.sheets[k(b,'Solar F')].rows[0].mon,2);});

@@ -10151,7 +10151,7 @@ function safetyRecordability(record) {
 }
 
 function canEditSafetyRecordability() {
-  return ["Admin", "Safety"].includes(state.selectedRole);
+  return state.auth?.role === "Safety" || Boolean(state.auth?.platformOwner && state.companyCode === "VALOR");
 }
 
 function importHistoricalIncidents(rows) {

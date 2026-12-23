@@ -17,9 +17,10 @@ const moneyFields = ["perDiem","reimbursement","reimbursementNote","hourlyRate",
 const statuses = ["Not Started","Started","Bottom","Top","Pedestal","Completed"];
 export function identity(meta, uid) {
   const company = String(meta.company_code || "").toUpperCase();
-  const role = meta.is_owner === true && company === "VALOR" ? "Admin" : meta.role;
+  const platformOwner = meta.is_owner === true && company === "VALOR";
+  const role = platformOwner ? "Admin" : meta.role;
   if (!uid || !company || !["Admin","Management","Safety","Quality","Payroll","Foreman"].includes(role)) throw Error("Invalid workspace role");
-  return {uid,company,role,area: String(meta.area || ""),employeeName: String(meta.employee_name || meta.display_name || ""),jobIds: arr(meta.job_ids).map(String)};
+  return {uid,company,role,platformOwner,area: String(meta.area || ""),employeeName: String(meta.employee_name || meta.display_name || ""),jobIds: arr(meta.job_ids).map(String)};
 }
 export function moneyAllowed(ctx, area) {
   return ctx.role === "Payroll" || (ctx.role === "Management" && Boolean(area) && area !== "rebarInstall") || (ctx.role === "Foreman" && ctx.area === "rebarInstall" && area === ctx.area);
@@ -166,7 +167,8 @@ export function mergeWorkspace(data,incoming,ctx){
   if(ctx.role==="Management")replace(keys.filter(k=>!["people","sheets","reimbursementRequests","foundationMaps","customDepartments","workerPositions","foremanAliases","hiddenForemen"].includes(k)));
   if(ctx.role==="Safety")replace(safetyKeys);
   if(ctx.role==="Quality")replace(["qualityChecks","fieldAudits","shopInspections","production","bundlePlanner","jobLists"]);
-  if(ctx.role==="Management" && Array.isArray(incoming.safetyForms)){
+  // Narrow existing write access; this does not grant access to any additional roles.
+  if(["Admin","Management"].includes(ctx.role) && !ctx.platformOwner && Array.isArray(incoming.safetyForms)){
     const savedCases = new Map(arr(data.safetyForms).filter(record => record?.id).map(record => [record.id, record]));
     const protectedFields = ["recordability","recordabilityNotes","historicalSource"];
     result.safetyForms = result.safetyForms.map(record => {
@@ -176,6 +178,7 @@ export function mergeWorkspace(data,incoming,ctx){
         delete record[field];
         if(saved && Object.hasOwn(saved,field)) record[field]=copy(saved[field]);
       }
+      if(saved && protectedFields.some(field => Object.hasOwn(saved,field))) record.type = saved.type;
       return record;
     });
     const included = new Set(result.safetyForms.map(record => record?.id));

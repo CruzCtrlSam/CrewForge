@@ -7,7 +7,7 @@ const source = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const feature = source.slice(source.indexOf("const safetyRecordabilityOptions"), source.indexOf("function isSafetyCase"));
 
 test("historical import validates the entire batch and skips matching cases", () => {
-  const state = { selectedRole: "Safety", companyCode: "VALOR", safetyForms: [] };
+  const state = { auth: { role: "Safety" }, companyCode: "VALOR", safetyForms: [] };
   let saves = 0;
   const context = vm.createContext({
     state, crypto: { randomUUID: () => "test" }, areas: { rebarFab: { label: "Rebar Fabrication" } },
@@ -22,7 +22,9 @@ test("historical import validates the entire batch and skips matching cases", ()
   state.safetyForms[0].recordability = "recordable";
   assert.equal(context.importHistoricalIncidents([{ ...row, employee: " EXAMPLE  WORKER ", source: "copy.pdf" }]).skipped, 1);
   assert.equal(state.safetyForms[0].recordability, "recordable");
-  state.selectedRole = "Management";
+  state.auth = { role: "Admin" };
   assert.throws(() => context.importHistoricalIncidents([row]), /Invalid incident import/);
+  state.auth.platformOwner = true;
+  assert.equal(context.importHistoricalIncidents([row]).skipped, 1);
   assert.equal(saves, 1);
 });
