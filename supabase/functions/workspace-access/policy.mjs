@@ -166,6 +166,23 @@ export function mergeWorkspace(data,incoming,ctx){
   if(ctx.role==="Management")replace(keys.filter(k=>!["people","sheets","reimbursementRequests","foundationMaps","customDepartments","workerPositions","foremanAliases","hiddenForemen"].includes(k)));
   if(ctx.role==="Safety")replace(safetyKeys);
   if(ctx.role==="Quality")replace(["qualityChecks","fieldAudits","shopInspections","production","bundlePlanner","jobLists"]);
+  if(ctx.role==="Management" && Array.isArray(incoming.safetyForms)){
+    const savedCases = new Map(arr(data.safetyForms).filter(record => record?.id).map(record => [record.id, record]));
+    const protectedFields = ["recordability","recordabilityNotes","historicalSource"];
+    result.safetyForms = result.safetyForms.map(record => {
+      if(!record || typeof record!=="object") return record;
+      const saved = savedCases.get(record.id);
+      for(const field of protectedFields){
+        delete record[field];
+        if(saved && Object.hasOwn(saved,field)) record[field]=copy(saved[field]);
+      }
+      return record;
+    });
+    const included = new Set(result.safetyForms.map(record => record?.id));
+    for(const [id, saved] of savedCases){
+      if(!included.has(id) && protectedFields.some(field => Object.hasOwn(saved,field))) result.safetyForms.push(copy(saved));
+    }
+  }
   if(["Admin","Management","Safety","Quality","Payroll","Foreman"].includes(ctx.role)&&Array.isArray(incoming.people)) result.people=mergePeople(data,incoming,ctx);
   if(["Admin","Management","Payroll","Foreman"].includes(ctx.role)&&Object.hasOwn(incoming,"sheets"))result.sheets=mergeSheets(data,incoming,ctx);
   if(["Admin","Management","Quality","Foreman"].includes(ctx.role)&&Array.isArray(incoming.foundationMaps))result.foundationMaps=mergeMaps(data,incoming,ctx);

@@ -1,0 +1,28 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(require.resolve("../script.js"), "utf8");
+const feature = source.slice(source.indexOf("const safetyRecordabilityOptions"), source.indexOf("function isSafetyCase"));
+
+test("historical import validates the entire batch and skips matching cases", () => {
+  const state = { selectedRole: "Safety", companyCode: "VALOR", safetyForms: [] };
+  let saves = 0;
+  const context = vm.createContext({
+    state, crypto: { randomUUID: () => "test" }, areas: { rebarFab: { label: "Rebar Fabrication" } },
+    actorName: () => "Reviewer", timestamp: () => "Now", logActivity() {}, saveState() { saves++; }, render() {}
+  });
+  vm.runInContext(feature, context);
+  const row = { area: "rebarFab", date: "2026-03-23", employee: "Example Worker", location: "Shop", whatHappened: "Example incident.", source: "example.docx" };
+  assert.throws(() => context.importHistoricalIncidents([row, { ...row, date: "2026-02-31" }]), /Each incident/);
+  assert.equal(state.safetyForms.length, 0);
+  assert.equal(context.importHistoricalIncidents([row]).added, 1);
+  assert.equal(context.safetyRecordability(state.safetyForms[0]), "review");
+  state.safetyForms[0].recordability = "recordable";
+  assert.equal(context.importHistoricalIncidents([{ ...row, employee: " EXAMPLE  WORKER ", source: "copy.pdf" }]).skipped, 1);
+  assert.equal(state.safetyForms[0].recordability, "recordable");
+  state.selectedRole = "Management";
+  assert.throws(() => context.importHistoricalIncidents([row]), /Invalid incident import/);
+  assert.equal(saves, 1);
+});
