@@ -10182,6 +10182,7 @@ function createIncidentFromWorkerReport(entry) {
   const notes = [
     report.incidentType ? `Type of incident: ${report.incidentType}` : "",
     report.priority ? `Priority: ${report.priority}` : "",
+    report.potential ? `Potential harm: ${report.potential}` : "",
     report.involved ? `Person involved: ${report.involved}` : "",
     report.impact ? `Injury or impact: ${report.impact}` : "",
     report.followUp ? `Findings / notes: ${report.followUp}` : "",

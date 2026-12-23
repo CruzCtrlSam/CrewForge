@@ -55,12 +55,7 @@ const injuryTypes = [
   ["Hospitalization", "Hospitalization · Hospitalización"],
   ["Property or equipment damage", "Property / equipment · Daño a propiedad o equipo"]
 ];
-const priorityLevels = [["Low", "Low", "Baja"], ["Medium", "Medium", "Media"], ["High", "High", "Alta"]];
-const priorityButtons = (selected) => `<div class="worker-priority">
-  <span class="priority-heading">${bilingual(["Priority", "Prioridad"])}</span>
-  <div class="priority-group" role="radiogroup" aria-label="Priority">${priorityLevels.map(([value, en, es]) =>
-    `<label class="priority-option priority-${value.toLowerCase()}"><input type="radio" name="priority" value="${escaped(value)}"${value === selected ? " checked" : ""} required><span>${escaped(en)}<span class="es">${escaped(es)}</span></span></label>`).join("")}</div>
-</div>`;
+reportForm.addEventListener("change", () => reportPriority.update(reportForm));
 
 async function workerRpc(method, body) {
   const response = await fetch(companiesEndpoint + method, {
@@ -169,14 +164,18 @@ function showReport(kind) {
       `<select name="template">${selectOptions(Object.values(fieldAuditTypes).map((type) =>
         [type.id, type.label + " / " + type.labelEs]))}</select>`) : ""}
     ${inspection ? '<div id="worker-checklist"></div>' : `
-      ${priorityButtons(kind === "accident" ? "High" : "")}
       ${foremen.length ? field(["Your foreman / supervisor", "Su capataz / supervisor"], `<select name="foreman" required><option value="">Choose / Seleccione</option>${selectOptions(foremen.map((entry) => [entry.name, entry.name]))}</select>`) : ""}
       ${kind === "accident" ? field(["Person involved", "Persona involucrada"], '<input name="involved" maxlength="140">') : ""}
       ${field(["Type of incident", "Tipo de incidente"], `<select name="incidentType" required><option value="">Choose / Seleccione</option>${selectOptions(incidentTypes)}</select>`)}
-      ${kind === "accident" ? field(["Injury or impact", "Lesión o impacto"], `<select name="impact" required><option value="">Choose / Seleccione</option>${selectOptions(injuryTypes)}</select>`) : ""}`}
+      ${kind === "accident" ? field(["Injury or impact", "Lesión o impacto"], `<select name="impact" required><option value="">Choose / Seleccione</option>${selectOptions(injuryTypes)}</select>`) : ""}
+      ${reportPriority.render()}`}
     ${field(["Findings, immediate actions, or people notified", "Hallazgos, acciones inmediatas o personas notificadas"],
       '<textarea name="followUp" rows="3" maxlength="2500"></textarea>')}
     <button class="primary-action" type="submit">Send to Safety <span class="es">Enviar a Seguridad</span></button>`;
+  if (kind === "accident") {
+    reportForm.elements.priority.value = "High";
+    reportPriority.update(reportForm);
+  }
   if (kind === "field-audit") {
     const template = reportForm.elements.template;
     const draw = () => {
@@ -225,6 +224,7 @@ reportForm.addEventListener("submit", async (event) => {
   if (!selectedKind || !company || !button || button.disabled) return;
   const values = Object.fromEntries(new FormData(reportForm));
   const { area, ...report } = Object.fromEntries(Object.entries(values).filter(([key]) => !key.startsWith("check-")));
+  if (!report.potential) delete report.potential;
   report.department = departments[area] ? departments[area][0] : area;
   const equipment = selectedKind === "machine-inspection";
   if (equipment) report.inspectionType = "machine-equipment";

@@ -101,3 +101,6 @@ form.addEventListener("submit", async (event) => {
     statusLine.focus();
   }
 });
+
+submitButton.insertAdjacentHTML("beforebegin", reportPriority.render(true));
+form.addEventListener("change", () => reportPriority.update(form));
