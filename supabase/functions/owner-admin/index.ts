@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
+  "Cache-Control": "no-store",
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS"
@@ -44,11 +45,42 @@ Deno.serve(async (req) => {
 
     const ownerAddress = (Deno.env.get("CREWFORGE_OWNER_EMAIL") || "sam@raicesadvisors.com").toLowerCase();
     const callerEmail = String(authData.user.email || "").toLowerCase();
-    const isOwner = callerEmail === ownerAddress || authData.user.app_metadata?.is_owner === true;
-    if (!isOwner) return response({ ok: false, error: "Owner access required" }, 403);
-
+    const isOwner = (callerEmail === ownerAddress && !!authData.user.email_confirmed_at) ||
+      authData.user.app_metadata?.is_owner === true;
     const body = await req.json();
     const action = String(body?.action || "");
+    const work = ["custom_read","check_create","check_edit","check_approve"].includes(action);
+    if (!work && !isOwner) return response({ok:false,error:"Owner access required"},403);
+    let verifiedAt = null;
+    if (["create_user","update_role","role_save","role_delete","role_assign","role_remove"].includes(action)) {
+      // Never accept a timestamp, token or user ID as proof of a fresh password.
+      const password = body.ownerPassword;
+      delete body.ownerPassword;
+      if (typeof password !== "string" || !password || !callerEmail)
+        return response({ok:false,error:"Enter your password / Ingrese su contraseña"},403);
+      const start = Date.now();
+      try {
+        const isolated = createClient(supabaseUrl, serviceRoleKey, {
+          auth: {persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
+        });
+        const proof = await isolated.auth.signInWithPassword({email:callerEmail,password});
+        if (proof.error || !proof.data.session || proof.data.user?.id !== authData.user.id ||
+            proof.data.session.user?.id !== authData.user.id) throw Error();
+        const closed = await isolated.auth.signOut({scope:"local"});
+        if (closed.error || Date.now()-start>60000) throw Error();
+        verifiedAt = new Date(start).toISOString();
+      } catch {
+        return response({ok:false,error:"Password verification failed / No se pudo verificar la contraseña"},403);
+      }
+    }
+    if (work || ["roles_list","role_save","role_delete","role_assign","role_remove"].includes(action)) {
+      const {data,error} = await admin.rpc("crew_access_v1",{
+        actor_id:authData.user.id, owner_address:ownerAddress, verified_at:verifiedAt, request:body
+      });
+      if (error) return response({ok:false,error:"Access denied or data changed. Check assignments and refresh. / Acceso denegado o datos modificados. Revise las asignaciones y actualice."},403);
+      return response({ok:true,result:data});
+    }
+
 
     if (action === "update_role" || action === "role_scope") {
       const id = String(body?.userId || "");
@@ -129,7 +161,7 @@ Deno.serve(async (req) => {
           email: user.email || "",
           display_name: user.app_metadata?.display_name || user.email || "",
           company_code: cleanCode(user.app_metadata?.company_code),
-          role: allowedRoles.has(user.app_metadata?.role) ? user.app_metadata.role : "Safety",
+          role: user.app_metadata?.role === "Custom" ? "Custom" : allowedRoles.has(user.app_metadata?.role) ? user.app_metadata.role : "Safety",
           employee_name: user.app_metadata?.employee_name || user.app_metadata?.display_name || "",
           area: String(user.app_metadata?.area || ""),
           job_ids: cleanJobIds(user.app_metadata?.job_ids),
@@ -166,7 +198,7 @@ Deno.serve(async (req) => {
       const role = String(body?.user?.role || "Safety");
       const area = role === "Foreman" ? String(body?.user?.area || "") : "";
       const jobIds = role === "Foreman" ? cleanJobIds(body?.user?.jobIds) : [];
-      if (!companyCode || !displayName || !email.includes("@") || password.length < 10 || !allowedRoles.has(role)) {
+      if (email === ownerAddress || !companyCode || !displayName || !email.includes("@") || password.length < 10 || (!allowedRoles.has(role) && role !== "Custom")) {
         return response({ ok: false, error: "Complete the company, name, valid email, role, and a 10-character initial password" }, 400);
       }
       if (role === "Foreman" && (!area || (area === "rebarInstall" && !jobIds.length))) {
@@ -220,7 +252,7 @@ Deno.serve(async (req) => {
 
     return response({ ok: false, error: "Unknown owner action" }, 400);
   } catch (error) {
-    console.error("owner-admin failed", error);
-    return response({ ok: false, error: error instanceof Error ? error.message : "Owner request failed" }, 500);
+
+    return response({ ok: false, error: "Owner request failed" }, 500);
   }
 });

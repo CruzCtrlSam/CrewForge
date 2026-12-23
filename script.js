@@ -1879,6 +1879,7 @@ async function initCloud() {
   const uid = state.auth.uid, generation = ++cloudSessionGeneration;
   clearInterval(workspacePolling);
   workspaceReady = false; workspaceDirty = false; workspaceConflict = false; workspaceSaving = false;
+  if (state.auth.role === "Custom") { purgeWorkspaceCaches(); return; }
   const current = () => generation === cloudSessionGeneration && state.auth?.uid === uid;
   const load = async (initial = false) => {
     if (!current() || !navigator.onLine || (!initial && (workspaceSaving || workspaceDirty || workspaceConflict))) return;
@@ -3538,7 +3539,7 @@ function authFromSupabaseUser(user) {
   const email = String(user?.email || "").toLowerCase();
   const companyCode = String(appMetadata.company_code || (email === ownerEmail ? "VALOR" : "")).toUpperCase();
   const platformOwner = appMetadata.is_owner === true && companyCode === "VALOR";
-  const role = platformOwner ? "Admin" : ["Admin", "Safety", "Quality", "Foreman", "Management", "Payroll"].includes(appMetadata.role)
+  const role = platformOwner ? "Admin" : ["Admin", "Safety", "Quality", "Foreman", "Management", "Payroll", "Custom"].includes(appMetadata.role)
     ? appMetadata.role
     : email === ownerEmail ? "Admin" : "Safety";
   const area = role === "Foreman" && areas[appMetadata.area] ? appMetadata.area : "";
@@ -4025,10 +4026,15 @@ function renderShell() {
   bindTabEvents();
 }
 
-async function ownerAdminRequest(action, payload = {}) {
+async function ownerAdminRequest(action, payload = {}, message = "") {
   if (!isOwnerAccount()) throw new Error("Owner access required");
   if (!cloud || !navigator.onLine) throw new Error("Connect to the internet to manage companies and accounts");
-  const { data, error } = await cloud.functions.invoke("owner-admin", { body: { action, ...payload } });
+  const body = {action,...payload};
+  if (["create_user","update_role","role_save","role_delete","role_assign","role_remove"].includes(action)) {
+    body.ownerPassword = await CustomAccess.password(message || [payload.user?.email,payload.user?.role,payload.companyCode,payload.role].filter(Boolean).join(" · "));
+    if (!body.ownerPassword) throw Error("Cancelled / Cancelado");
+  }
+  const { data, error } = await cloud.functions.invoke("owner-admin", { body });
   if (error) {
     const response = error.context;
     if (typeof response?.status !== "number") throw error;
@@ -4127,7 +4133,7 @@ function clearanceEditor(user) {
   if (user.protected || user.id === state.auth.uid || user.email?.toLowerCase() === ownerEmail)
     return t("Protected owner", "Propietario protegido");
   return `<label>${t("Clearance", "Nivel de acceso")}
-    <select data-clearance>${setOptions(clearanceRoles, user.role, role => ({
+    <select data-clearance>${user.role === "Custom" ? '<option selected disabled value="Custom">Custom / Personalizado</option>' : ""}${setOptions(clearanceRoles, user.role, role => ({
       Admin:"Admin / Administrador", Safety:"Safety / Seguridad", Quality:"Quality / Calidad",
       Management:"Production Manager / Gerente de producción", Payroll:"Payroll / Nómina", Foreman:"Foreman / Capataz"
     })[role])}</select></label>
@@ -4179,7 +4185,7 @@ async function editOwnerAccountAccess(button) {
 ${name} · ${account.email} · ${account.company_code}
 ${account.role} → ${role}
 ${detail}`)) return;
-    await ownerAdminRequest("update_role", payload);
+    await ownerAdminRequest("update_role", payload, [account.company_code,account.email,account.role+" → "+role,detail].join(" · "));
     await loadOwnerAdmin(true);
     showToast("Access updated. Sign in again to refresh. / Acceso actualizado. Vuelva a iniciar sesión.");
   } finally {
@@ -4220,7 +4226,7 @@ function renderOwnerAdmin() {
           <label>Company<span class="es">Compania</span><select id="ownerAccountCompany">${companies.map((company) => `<option value="${escapeHtml(company.code)}">${escapeHtml(company.name)} (${escapeHtml(company.code)})</option>`).join("")}</select></label>
           <label>Person's name (exact employee name for foremen)<span class="es">Nombre de la persona</span><input id="ownerAccountName" autocomplete="name" /></label>
           <label>Email<span class="es">Correo</span><input id="ownerAccountEmail" type="email" autocomplete="off" /></label>
-          <label>Role<span class="es">Puesto</span><select id="ownerAccountRole" onchange="toggleOwnerForemanScope(this.value)"><option>Admin</option><option value="Management">Production Manager</option><option>Payroll</option><option selected>Safety</option><option>Quality</option><option>Foreman</option></select></label>
+          <label>Role<span class="es">Puesto</span><select id="ownerAccountRole" onchange="toggleOwnerForemanScope(this.value)"><option>Admin</option><option value="Management">Production Manager</option><option>Payroll</option><option selected>Safety</option><option>Quality</option><option>Foreman</option><option value="Custom">Custom · no access until assigned / Personalizado · sin acceso hasta asignar</option></select></label>
           <div id="ownerForemanScope" hidden>
             <label>Foreman department<span class="es">Departamento del capataz</span><select id="ownerAccountArea" onchange="toggleOwnerForemanScope('Foreman')"><option value="">Select department / Seleccione</option>${accountAreas.map(([id, details]) => `<option value="${escapeHtml(id)}">${escapeHtml(details.label)} / ${escapeHtml(details.es)}</option>`).join("")}</select></label>
             <fieldset id="ownerForemanJobs" hidden><legend>Foreman job access<span class="es">Trabajos permitidos</span></legend><div class="profile-check-grid">${accountJobs.map((job) => `<label class="checkbox-tile"><input type="checkbox" name="ownerAccountJob" value="${escapeHtml(job.id)}" /><span>${escapeHtml(job.name)}<small>${escapeHtml(areas[job.area]?.label || "")}</small></span></label>`).join("") || `<span class="sub">No active Wind Farm jobs are available.</span>`}</div></fieldset>
@@ -4292,10 +4298,11 @@ function renderOwnerConsole() {
             <button class="text-button" id="ownerConsoleLogout" type="button">Sign out<span class="es">Salir</span></button>
           </div>
         </header>
-        <div class="owner-console-content">${renderOwnerAdmin()}</div>
+        <div class="owner-console-content"><details class="panel" id="roleManager"></details>${renderOwnerAdmin()}</div>
       </div>
     </main>
   `;
+  CustomAccess.owner();
   $("ownerOpenWorkspace")?.addEventListener("click", openOwnerCompanyWorkspace);
   $("ownerConsoleLogout")?.addEventListener("click", changeCompany);
   document.querySelectorAll("[data-owner-edit-access]").forEach((button) => {
@@ -15822,6 +15829,7 @@ function render() {
   document.body.classList.remove("pillar-hub-bg");
   if (publicTrainingId) renderPublicTraining();
   else if (!state.companyVerified || !state.auth) renderLogin();
+  else if (state.auth.role === "Custom") CustomAccess.work();
   else if (!workspaceReady) { $("app").innerHTML = `<main class="login-screen"><section class="login-card"><h1>Verifying workspace access / Verificando acceso</h1><p>Connect to the internet to load authorized records.</p><button class="primary-action" id="retryWorkspace">Retry / Reintentar</button><button class="text-button" id="cancelWorkspace">Log out / Salir</button></section></main>`; $("retryWorkspace").onclick=()=>initCloud(); $("cancelWorkspace").onclick=logoutUser; }
   else if (state.auth.role === "Foreman") renderForemanWorkspace();
   else if (isOwnerAccount() && state.activeTab === "ownerAdmin") renderOwnerConsole();

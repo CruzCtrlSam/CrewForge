@@ -63,7 +63,7 @@ const fs = require("fs"),
     assert.equal(await p.locator("#ifScope [name=job] option").count(), 2);
     await p.selectOption("#ifLang", "es");
     await select("job", "jobA");
-    await select("shift", "Day");
+    assert.equal(await p.locator("#ifScope [name=shift]").count(), 0);
     await select("kind", "Daily JHA");
     await p.click("#ifScope button");
     await p.waitForSelector("#ifReport");
@@ -179,14 +179,14 @@ const fs = require("fs"),
     assert.match(await printReport(1), /Listed controls cover/);
     await p.click("#ifBack");
     await select("job", "jobA");
-    await select("shift", "Night");
+    await fill("day", "2027-04-03");
     await select("kind", "Daily JHA");
     await p.click("#ifScope button");
     await p.waitForSelector("#ifReport");
     assert.equal(await history.count(), 0);
     await p.click("#ifBack");
     await select("job", "jobA");
-    await select("shift", "Day");
+    assert.equal(await p.locator("#ifScope [name=shift]").count(), 0);
     await select("kind", "General Safety Inspection");
     await p.click("#ifScope button");
     await p.waitForSelector("#ifReport");
@@ -303,7 +303,7 @@ const fs = require("fs"),
     );
     await safety.selectOption("[name=job]", scope.job);
     await safety.fill("[name=day]", scope.day);
-    await safety.selectOption("[name=shift]", scope.shift);
+    assert.equal(scope.shift, "Day");
     await safety.selectOption("[name=kind]", scope.kind);
     await safety.click("#ifScope button");
     await safety.click("#ifBody details summary");

@@ -33,11 +33,12 @@ test("trusted Valor ownership combines Admin access and Safety training permissi
 function setup(signInWithPassword, persistLocalState = () => {}) {
   const events = [];
   const button = { disabled: false, isConnected: true };
-  const state = { companyCode: "TEST" };
+  const state = { companyCode: "TEST", companyVerified: true };
   const fields = { loginButton: button, loginEmail: { value: "test@example.com" }, loginPassword: { value: "test-password" } };
   const context = vm.createContext({
     $: (id) => fields[id], navigator: { onLine: true }, cloud: { auth: { signInWithPassword } },
     state, authFromSupabaseUser: (user) => user, persistLocalState, console: { warn() {} },
+    resolveCompanyCode: async (code) => code === "TEST" ? { code } : null,
     markExplicitSignOut() {},
     t: (label) => label, showToast: (message) => events.push(message),
     render: () => events.push("render"), syncHistory: () => events.push("history"),
