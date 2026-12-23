@@ -2867,6 +2867,7 @@ function availableTabs() {
     ];
   }
   return [
+    ...(typeof isValorPlatformOwner === "function" && isValorPlatformOwner() && typeof InstallationField !== "undefined" && InstallationField.allowed(state) ? [["installationField", "Installation Safety Review", "Revisión de seguridad de instalación"]] : []),
     ["training", "Training & Competency", "Capacitacion"],
     ...((canManageSafetyCases() || isFullWorkspaceRole()) ? [
       ["safetyCases", "Incident Management", "Gestion de incidentes"],

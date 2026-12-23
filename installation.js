@@ -6,10 +6,11 @@ const InstallationField = (() => {
     s.companyCode &&
     s.auth.companyCode === s.companyCode &&
     s.selectedArea === area &&
-    s.selectedRole === s.auth.role &&
-    (s.auth.role === "Safety" ||
-      (s.auth.role === "Foreman" && s.auth.area === area && Array.isArray(s.auth.jobIds)));
-  const safety = () => state.auth.role === "Safety";
+    (isValorPlatformOwner(s.auth) ||
+      (s.selectedRole === s.auth.role &&
+        (s.auth.role === "Safety" ||
+          (s.auth.role === "Foreman" && s.auth.area === area && Array.isArray(s.auth.jobIds)))));
+  const safety = () => state.auth.role === "Safety" || isValorPlatformOwner();
   const jobs = () =>
     allowed(state)
       ? selectedJobs().filter((j) => j.id && (safety() || state.auth.jobIds.includes(j.id)))
