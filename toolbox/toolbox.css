@@ -1,0 +1,25 @@
+.toolbox-sign {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 16px;
+}
+.toolbox-sign-label {
+  font-weight: 700;
+}
+#toolbox-pad {
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+  aspect-ratio: 3 / 1;
+  border: 2px solid #91a7bd;
+  border-radius: 10px;
+  background: #fff;
+  touch-action: none;
+  cursor: crosshair;
+}
+#toolbox-form hr {
+  border: none;
+  border-top: 1px solid #cdd8e4;
+  margin: 16px 0;
+}

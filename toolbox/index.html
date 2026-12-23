@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1b2e">
+  <title>Toolbox Talk sign-in | CrewForge</title>
+  <link rel="icon" href="../assets/crewforge-favicon.png?v=68">
+  <link rel="apple-touch-icon" href="../assets/crewforge-app-icon.png?v=68">
+  <link rel="manifest" href="../manifest-report.webmanifest?v=271">
+  <link rel="stylesheet" href="../styles.css?v=200">
+  <link rel="stylesheet" href="../worker-report/report.css?v=281">
+  <link rel="stylesheet" href="./toolbox.css?v=1">
+</head>
+<body>
+  <main class="worker-report">
+    <nav>
+      <b>Crew<span>Forge</span></b>
+      <a href="../">Sign in<span lang="es">Iniciar sesión</span></a>
+      <a href="../worker-report/">Worker reporting<span lang="es">Reportes</span></a>
+    </nav>
+    <h1>Toolbox Talk sign-in <span class="es">Registro de charla de seguridad</span></h1>
+    <p class="sub">Scan, sign in, and hand the device to the next person. <span class="es">Regístrese y pase el dispositivo a la siguiente persona.</span></p>
+    <form id="toolbox-company">
+      <label>Company name or code <span class="es">Nombre o código de la compañía</span>
+        <input name="company" autocomplete="off" maxlength="120" required>
+      </label>
+      <button class="primary-action" type="submit">Continue <span class="es">Continuar</span></button>
+    </form>
+    <section id="toolbox-meeting" hidden aria-labelledby="toolbox-company-name">
+      <div class="company-row">
+        <h2 id="toolbox-company-name"></h2>
+        <button class="text-button" id="toolbox-change-company" type="button">Change company <span class="es">Cambiar compañía</span></button>
+      </div>
+    </section>
+    <form id="toolbox-form" hidden></form>
+    <p id="toolbox-status" tabindex="-1" role="status" aria-live="polite"></p>
+  </main>
+  <script src="./toolbox.js?v=1"></script>
+</body>
+</html>

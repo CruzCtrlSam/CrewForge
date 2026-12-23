@@ -2849,6 +2849,7 @@ function availableTabs() {
       ["safetyCases", "Incident Management", "Gestion de incidentes"],
       ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"],
       ["inspectionLog", "Inspection Log", "Registro de inspecciones"],
+      ["toolboxTalks", "Toolbox Talks", "Charlas de seguridad"],
       ["training", "Training & Competency", "Capacitacion"],
       ...(state.selectedArea === "rebarInstall" ? [["iraCompliance", "IRA Compliance", "Cumplimiento IRA"]] : []),
       ...auditTabs,
@@ -2860,9 +2861,10 @@ function availableTabs() {
   if (state.selectedRole === "Payroll") return [["timesheet", "Timesheets", "Registro de horas"], ["setup", "People", "Personas"]];
   if (state.selectedRole === "Foreman") {
     if (!state.auth?.area || state.selectedArea !== state.auth.area) return [];
-    if (!isShopForeman()) return [...(typeof InstallationField !== "undefined" && InstallationField.allowed(state) ? [["installationField", "Daily JHA & Safety Audit", "Análisis diario y auditoría"]] : []), ["foundationProgress", "Foundation Progress", "Avance de cimentaciones"], ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"], ["inspectionLog", "Inspection Log", "Registro de inspecciones"], ["timesheet", "Timesheets", "Registro de horas"], ["setup", "People", "Personas"]];
+    if (!isShopForeman()) return [...(typeof InstallationField !== "undefined" && InstallationField.allowed(state) ? [["installationField", "Daily JHA & Safety Audit", "Análisis diario y auditoría"]] : []), ["foundationProgress", "Foundation Progress", "Avance de cimentaciones"], ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"], ["toolboxTalks", "Toolbox Talks", "Charlas de seguridad"], ["inspectionLog", "Inspection Log", "Registro de inspecciones"], ["timesheet", "Timesheets", "Registro de horas"], ["setup", "People", "Personas"]];
     return [
       ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"],
+      ["toolboxTalks", "Toolbox Talks", "Charlas de seguridad"],
       ["inspectionLog", "Inspection Log", "Registro de inspecciones"],
       ["timesheet", "Timesheets", "Registro de horas"],
       ["setup", "People", "Personas"]
@@ -2876,6 +2878,7 @@ function availableTabs() {
       ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"],
       ["inspectionLog", "Inspection Log", "Registro de inspecciones"]
     ] : []),
+    ...((canManageSafetyCases() || isFullWorkspaceRole()) ? [["toolboxTalks", "Toolbox Talks", "Charlas de seguridad"]] : []),
     ...((canUseTimesheets() || isFullWorkspaceRole()) ? [["timesheet", "Timesheets", "Registro de horas"]] : []),
     ...(isFullWorkspaceRole() && state.selectedArea === "rebarInstall" ? [["iraCompliance", "IRA Compliance", "Cumplimiento IRA"]] : []),
     ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
@@ -3506,6 +3509,12 @@ function incidentDisplayLabel(value) {
     case "Accident report saved": return "Incident report saved";
     default: return value;
   }
+}
+
+function safetyIncidentLabel(record) {
+  return record.historicalSource
+    ? "Historical Incident"
+    : incidentDisplayLabel(record.type);
 }
 
 function renderLogin() {
@@ -4379,6 +4388,7 @@ function renderActiveTab() {
   if (state.activeTab === "safety") return renderSafetyForms();
   if (state.activeTab === "safetyCases") return renderSafetyCases();
   if (state.activeTab === "workerSafetyInbox") return renderWorkerSafetyInbox();
+  if (state.activeTab === "toolboxTalks" && typeof renderToolboxTalks === "function") return renderToolboxTalks();
   if (state.activeTab === "inspectionLog" && (canManageSafetyCases() || isFullWorkspaceRole() || state.selectedRole === "Foreman")) return renderInspectionLog();
   if (state.activeTab === "employeeIncidents") return renderEmployeeIncidents();
   if (state.activeTab === "drugTesting") return renderDrugTesting();
@@ -10129,7 +10139,7 @@ const safetyCaseTypes = [
   ["Near Miss", "Near miss", "Casi accidente"],
   ["Property / Vehicle Damage", "Property or vehicle damage", "Dano material o vehicular"]
 ];
-const safetyCaseStatuses = ["Open", "Investigating", "Closed"];
+const safetyCaseStatuses = ["Open", "Investigating", "Reviewed", "Closed"];
 const safetyCasePages = [
   ["dashboard", "Dashboard", "Panel"],
   ["cases", "Cases", "Casos"],
@@ -10141,7 +10151,7 @@ let selectedSafetyCaseId = "";
 let safetyDashboardYear = "";
 let safetyRecordabilityFilter = "all";
 const safetyRecordabilityOptions = [
-  ["review", "Needs review", "Requiere revision"],
+  ["review", "Not classified", "Sin clasificar"],
   ["recordable", "Recordable", "Registrable"],
   ["nonrecordable", "Non-recordable", "No registrable"]
 ];
@@ -10201,7 +10211,7 @@ function safetyCasesForArea() {
 }
 
 function safetyCaseStatus(record) {
-  return record.caseReview?.status || "Open";
+  return record.caseReview?.status || (record.historicalSource ? "Reviewed" : "Open");
 }
 
 function safetyCaseActionOverdue(action, today) {
@@ -10238,7 +10248,7 @@ function renderValorSafetyDashboard(today) {
     </div>
     <div class="metric-grid section-gap">
       <article class="metric"><span>${t("Reported incidents", "Incidentes reportados")}</span><strong>${cases.length}</strong></article>
-      <article class="metric"><span>${t("Open cases", "Casos abiertos")}</span><strong>${cases.filter((record) => safetyCaseStatus(record) !== "Closed").length}</strong></article>
+      <article class="metric"><span>${t("Open cases", "Casos abiertos")}</span><strong>${cases.filter((record) => ["Open", "Investigating"].includes(safetyCaseStatus(record))).length}</strong></article>
       <article class="metric"><span>${t("Overdue actions", "Acciones vencidas")}</span><strong>${actions.filter((action) => safetyCaseActionOverdue(action, today)).length}</strong></article>
       ${safetyRecordabilityOptions.map(([id, en, es]) => `<article class="metric"><span>${t(en, es)}</span><strong>${injuries.filter((record) => safetyRecordability(record) === id).length}</strong></article>`).join("")}
     </div>
@@ -10352,7 +10362,7 @@ function renderSafetyCases() {
               <div><span class="tag">${escapeHtml(safetyCaseStatus(record))}</span>
               ${record.type === "Accident Report" ? `<span class="tag">${t(...safetyRecordabilityOptions.find(([id]) => id === safetyRecordability(record)).slice(1))}</span>` : ""}
               <h3>${escapeHtml(record.accident?.employee || record.location)}</h3>
-              <p class="sub">${escapeHtml(incidentDisplayLabel(record.type))} &middot; ${escapeHtml(record.date)} &middot; ${escapeHtml(record.location)}</p></div>
+              <p class="sub">${escapeHtml(safetyIncidentLabel(record))} &middot; ${escapeHtml(record.date)} &middot; ${escapeHtml(record.location)}</p></div>
               <div class="document-actions">
                 <button class="primary-action table-action" data-open-safety-case="${escapeHtml(record.id)}" type="button">${t("Open case", "Abrir caso")}</button>
               </div>
@@ -10865,7 +10875,7 @@ function safetyFormCard(form) {
   return `
     <article class="document-card">
       <div>
-        <span class="tag">${escapeHtml(incidentDisplayLabel(form.type))}</span>
+        <span class="tag">${escapeHtml(safetyIncidentLabel(form))}</span>
         <h3>${escapeHtml(location)}</h3>
         <p class="sub">${escapeHtml(form.date)} · ${escapeHtml(form.createdBy || "")}${form.notes ? ` · ${escapeHtml(form.notes)}` : ""}</p>
         ${accident ? `<p class="sub"><strong>${escapeHtml(accident.employee || "No employee")}</strong> · ${escapeHtml(accident.status || "Draft")} · ${escapeHtml(accident.location || "No location")}</p>` : ""}
@@ -12543,6 +12553,7 @@ function bindFoundationProgressEvents() {
 
 function bindTabEvents() {
   if (state.activeTab === "installationField" && InstallationField.allowed(state)) InstallationField.bind();
+  if (state.activeTab === "toolboxTalks" && typeof bindToolboxTalks === "function") bindToolboxTalks();
   bindFoundationProgressEvents();
   bindSafetyCaseEvents();
   document.querySelectorAll("[data-print]").forEach((button) => button.addEventListener("click", () => window.print()));
@@ -14784,7 +14795,7 @@ async function addSafetyFormRecord() {
     logActivity(editing ? "Incident report edited" : record.type === "Accident Report" ? "Incident report saved" : "Safety record saved", {
       area: state.selectedArea,
       location,
-      field: incidentDisplayLabel(record.type),
+      field: safetyIncidentLabel(record),
       recordId: editing?.id || record.id,
       employee: accident?.employee || ""
     });
@@ -15455,7 +15466,7 @@ function printAccidentReport(record, { summaryOnly = false } = {}) {
       </div>
     </figure>`;
   });
-  const title = summaryOnly ? "Incident Management Summary" : "Incident Report";
+  const title = summaryOnly ? "Incident Management Summary" : safetyIncidentLabel(record);
   const summaryFields = accidentSummaryFields(record);
   const [narrativeLabel, narrativeValue] = summaryFields.pop();
   win.document.write(`

@@ -32,8 +32,8 @@ test("shops and installation share incident navigation, while foremen retain pro
     state.selectedRole = "Foreman";
     state.auth = { area: department };
     assert.equal(JSON.stringify(context.availableTabs().map(([id]) => id)), department === "rebarInstall"
-      ? '["foundationProgress","workerSafetyInbox","inspectionLog","timesheet","setup"]'
-      : '["workerSafetyInbox","inspectionLog","timesheet","setup"]');
+      ? '["foundationProgress","workerSafetyInbox","toolboxTalks","inspectionLog","timesheet","setup"]'
+      : '["workerSafetyInbox","toolboxTalks","inspectionLog","timesheet","setup"]');
     state.auth = undefined;
     state.selectedRole = "Quality";
     assert.ok(!context.availableTabs().some(([id]) => id === "inspectionLog"));
