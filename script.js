@@ -10139,6 +10139,57 @@ const safetyCasePages = [
 let safetyCasePage = "cases";
 let selectedSafetyCaseId = "";
 let safetyDashboardYear = "";
+let safetyRecordabilityFilter = "all";
+const safetyRecordabilityOptions = [
+  ["review", "Needs review", "Requiere revision"],
+  ["recordable", "Recordable", "Registrable"],
+  ["nonrecordable", "Non-recordable", "No registrable"]
+];
+
+function safetyRecordability(record) {
+  return safetyRecordabilityOptions.some(([id]) => id === record.recordability) ? record.recordability : "review";
+}
+
+function canEditSafetyRecordability() {
+  return state.auth?.role === "Safety" || Boolean(state.auth?.platformOwner && state.companyCode === "VALOR");
+}
+
+function importHistoricalIncidents(rows) {
+  if (!canEditSafetyRecordability() || state.companyCode !== "VALOR" || !Array.isArray(rows) || !rows.length || rows.length > 250) {
+    throw new Error("Invalid incident import.");
+  }
+  const field = (row, key) => typeof row?.[key] === "string" ? row[key].trim() : "";
+  const normalized = (text) => String(text || "").normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase().replace(/\s+/g, " ");
+  const identity = (employee, date) => JSON.stringify([normalized(employee), date]);
+  const known = new Set(state.safetyForms.filter((r) => r.type === "Accident Report" && r.accident?.employee).map((r) => identity(r.accident.employee, r.date)));
+  const knownSources = new Set(state.safetyForms.map((r) => r.historicalSource).filter(Boolean));
+  const added = [];
+  for (const row of rows) {
+    const area = field(row, "area"), date = field(row, "date"), employee = field(row, "employee");
+    const location = field(row, "location"), whatHappened = field(row, "whatHappened"), source = field(row, "source");
+    const parsed = new Date(date + "T00:00:00Z");
+    if (!["rebarFab", "solarPiles"].includes(area) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date ||
+        !employee || !location || !whatHappened || !source) throw new Error("Each incident needs a department, date, employee, location, narrative, and source.");
+    const key = identity(employee, date);
+    if (known.has(key) || knownSources.has(source)) continue;
+    known.add(key);
+    knownSources.add(source);
+    added.push({
+      id: `safety-${crypto.randomUUID()}`, area, date, location, type: "Accident Report", status: "Saved",
+      recordability: "review", historicalSource: source, notes: field(row, "shift"), files: [],
+      createdBy: actorName(), createdAt: timestamp(),
+      accident: { employee, department: areas[area].label, location, whatHappened,
+        cause: field(row, "cause"), treatment: field(row, "treatment"), correctiveAction: field(row, "correctiveAction"), status: "Saved", yesNo: {} }
+    });
+  }
+  if (added.length) {
+    state.safetyForms = [...added, ...state.safetyForms];
+    logActivity("Historical incidents imported", { field: added.length });
+    saveState();
+    render();
+  }
+  return { added: added.length, skipped: rows.length - added.length };
+}
 
 function isSafetyCase(record) {
   return safetyCaseTypes.some(([type]) => record.type === type);
@@ -10170,6 +10221,7 @@ function renderValorSafetyDashboard(today) {
     .map((record) => String(record.date || "").slice(0, 4)).filter((year) => /^\d{4}$/.test(year))])].sort().reverse();
   const year = years.includes(safetyDashboardYear) ? safetyDashboardYear : currentYear;
   const cases = valorSafetyDashboardCases(state.safetyForms, areas, year);
+  const injuries = cases.filter((record) => record.type === "Accident Report");
   const actions = cases.flatMap((record) => record.caseActions || []);
   const departments = Object.entries(areas).filter(([id, department]) =>
     id !== "rebarInstall" && ["crew", "shift"].includes(department.mode) &&
@@ -10188,12 +10240,15 @@ function renderValorSafetyDashboard(today) {
       <article class="metric"><span>${t("Reported incidents", "Incidentes reportados")}</span><strong>${cases.length}</strong></article>
       <article class="metric"><span>${t("Open cases", "Casos abiertos")}</span><strong>${cases.filter((record) => safetyCaseStatus(record) !== "Closed").length}</strong></article>
       <article class="metric"><span>${t("Overdue actions", "Acciones vencidas")}</span><strong>${actions.filter((action) => safetyCaseActionOverdue(action, today)).length}</strong></article>
+      ${safetyRecordabilityOptions.map(([id, en, es]) => `<article class="metric"><span>${t(en, es)}</span><strong>${injuries.filter((record) => safetyRecordability(record) === id).length}</strong></article>`).join("")}
     </div>
     <div class="safety-dashboard-charts section-gap">
       ${chart(t("Incidents by department", "Incidentes por departamento"), departments.map(([id, department]) =>
         [escapeHtml(department.label), cases.filter((record) => record.area === id).length]))}
       ${chart(t("Incidents by type", "Incidentes por tipo"), safetyCaseTypes.map(([type, en]) =>
         [en, cases.filter((record) => record.type === type).length]))}
+      ${chart(t("Recordable injuries by department", "Lesiones registrables por departamento"), departments.map(([id, department]) =>
+        [escapeHtml(department.label), injuries.filter((record) => record.area === id && safetyRecordability(record) === "recordable").length]))}
     </div>
     <section class="section-gap" id="valorQrDashboard" data-year="${year}">
       <h3>${t("Approved QR near misses", "Casi accidentes QR aprobados")}</h3>
@@ -10265,6 +10320,8 @@ function createIncidentFromWorkerReport(entry) {
 function renderSafetyCases() {
   if (!canManageSafetyCases()) return "";
   const cases = safetyCasesForArea();
+  const filtered = safetyRecordabilityFilter === "all" ? cases : cases.filter((record) =>
+    record.type === "Accident Report" && safetyRecordability(record) === safetyRecordabilityFilter);
   const today = localDateInputValue();
   const actions = cases.flatMap((record) => (record.caseActions || []).map((action) => ({ record, action })));
   const selected = cases.find((record) => record.id === selectedSafetyCaseId);
@@ -10285,10 +10342,15 @@ function renderSafetyCases() {
         ${pages.map(([id, en, es]) => `<button type="button" class="training-tab ${page === id ? "active" : ""}" aria-pressed="${page === id}" data-safety-case-page="${id}">${t(en, es)}</button>`).join("")}
       </div>
       ${page === "nearMiss" ? renderValorNearMissReview() : page === "dashboard" ? renderValorSafetyDashboard(today) : page === "actions" ? renderSafetyCaseActions(actions, today) : `
+        <div class="form-grid section-gap">
+          <label>${t("Recordability", "Clasificacion")}<select id="safetyRecordabilityFilter">${setOptions([["all", "All incidents", "Todos los incidentes"], ...safetyRecordabilityOptions], safetyRecordabilityFilter, ([, en, es]) => `${en} / ${es}`, ([id]) => id)}</select></label>
+          ${canEditSafetyRecordability() && state.companyCode === "VALOR" ? `<label>${t("Import historical incidents (.json)", "Importar incidentes historicos (.json)")}<input id="safetyHistoricalImport" type="file" accept=".json,application/json" /></label>` : ""}
+        </div>
         <div class="document-grid section-gap">
-          ${cases.map((record) => `
+          ${filtered.map((record) => `
             <article class="document-card">
               <div><span class="tag">${escapeHtml(safetyCaseStatus(record))}</span>
+              ${record.type === "Accident Report" ? `<span class="tag">${t(...safetyRecordabilityOptions.find(([id]) => id === safetyRecordability(record)).slice(1))}</span>` : ""}
               <h3>${escapeHtml(record.accident?.employee || record.location)}</h3>
               <p class="sub">${escapeHtml(incidentDisplayLabel(record.type))} &middot; ${escapeHtml(record.date)} &middot; ${escapeHtml(record.location)}</p></div>
               <div class="document-actions">
@@ -10339,6 +10401,13 @@ function renderSafetyCaseDetail(record, today) {
       <button class="secondary-action" id="closeSafetyCaseDetail" type="button">${t("Close details", "Cerrar detalles")}</button></div>
     <p class="safety-case-narrative">${escapeHtml(record.accident?.whatHappened || record.notes || "")}</p>
     ${record.type === "Accident Report" ? safetyFormCard(record) : `<div class="attachment-list">${(record.files || []).map((file) => attachmentRow("safety", record.id, file)).join("")}</div>`}
+    ${record.historicalSource ? `<p class="sub">${t("Original report", "Reporte original")}: ${escapeHtml(record.historicalSource)}</p>` : ""}
+    ${record.type === "Accident Report" && canEditSafetyRecordability() ? `
+      <form id="safetyRecordabilityForm" data-case-id="${escapeHtml(record.id)}" class="form-grid section-gap">
+        <label>${t("Recordability", "Clasificacion")}<select id="safetyRecordability">${setOptions(safetyRecordabilityOptions, safetyRecordability(record), ([, en, es]) => `${en} / ${es}`, ([id]) => id)}</select></label>
+        <label>${t("Decision notes", "Notas de la decision")}<input id="safetyRecordabilityNotes" maxlength="500" value="${escapeHtml(record.recordabilityNotes || "")}" /></label>
+        <button class="primary-action form-button" type="submit">${t("Save classification", "Guardar clasificacion")}</button>
+      </form>` : ""}
     <form id="safetyCaseReviewForm" data-case-id="${escapeHtml(record.id)}" class="section-gap">
       <div class="form-grid">
         <label>${t("Case status", "Estado del caso")}<select id="safetyCaseStatus">${setOptions(safetyCaseStatuses, safetyCaseStatus(record))}</select></label>
@@ -10496,6 +10565,39 @@ function bindSafetyCaseEvents() {
     $("safetyDashboardYear")?.focus();
   });
   const findCase = (id) => safetyCasesForArea().find((entry) => entry.id === id);
+  $("safetyRecordabilityFilter")?.addEventListener("change", (event) => {
+    safetyRecordabilityFilter = event.target.value;
+    selectedSafetyCaseId = "";
+    render();
+    $("safetyRecordabilityFilter")?.focus();
+  });
+  $("safetyRecordabilityForm")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const record = findCase(event.currentTarget.dataset.caseId);
+    const classification = $("safetyRecordability").value;
+    if (!canEditSafetyRecordability() || record?.type !== "Accident Report" || !safetyRecordabilityOptions.some(([id]) => id === classification)) return;
+    const previous = safetyRecordability(record);
+    record.recordability = classification;
+    record.recordabilityNotes = $("safetyRecordabilityNotes").value.trim();
+    recordSafetyCaseEvent(record, `Recordability reviewed: ${previous} to ${classification}`);
+  });
+  $("safetyHistoricalImport")?.addEventListener("change", async (event) => {
+    const input = event.currentTarget;
+    const file = input.files[0];
+    if (!file || file.size > 2_000_000) return showToast("Select an incident import file under 2 MB.");
+    const user = state.auth?.uid;
+    try {
+      const rows = JSON.parse(await file.text());
+      if (!input.isConnected || state.auth?.uid !== user) return;
+      if (!confirm(`Import ${Array.isArray(rows) ? rows.length : 0} historical incident(s) into Valor? Duplicate cases will be skipped.`)) return;
+      const { added, skipped } = importHistoricalIncidents(rows);
+      showToast(`${added} imported; ${skipped} duplicates skipped. Check the sync banner before leaving.`);
+    } catch (error) {
+      showToast(error instanceof SyntaxError ? "Invalid incident JSON file." : error.message);
+    } finally {
+      input.value = "";
+    }
+  });
   $("reportSafetyCase").addEventListener("click", () => intake.showModal());
   $("cancelSafetyCaseIntake").addEventListener("click", () => intake.close());
   $("safetyCaseType").addEventListener("change", () => {
