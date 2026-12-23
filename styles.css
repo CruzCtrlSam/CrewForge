@@ -5956,3 +5956,52 @@ body.pillar-hub-bg {
   color: #514591;
   font-weight: 700;
 }
+
+.owner-account-group {
+  min-width: 0;
+  margin-top: .55rem;
+  border: 1px solid #b5cbd8;
+  border-radius: .7rem;
+  background: #fff;
+}
+.owner-account-group > summary {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .85rem 1rem;
+  cursor: pointer;
+  list-style: none;
+  color: #102f49;
+  background: #eff6fb;
+  border-radius: inherit;
+}
+.owner-account-group > summary::-webkit-details-marker { display: none; }
+.owner-account-group > summary::before {
+  content: "";
+  width: .5rem;
+  height: .5rem;
+  flex: none;
+  border: solid #056c61;
+  border-width: 0 3px 3px 0;
+  transform: rotate(-45deg);
+}
+.owner-account-group[open] > summary::before { transform: rotate(45deg); }
+.owner-account-group[open] > summary, .owner-account-group > summary:hover { background: #daf6ee; }
+.owner-account-group > summary:focus-visible { outline: 3px solid #116ca2; }
+.owner-account-group > summary strong { flex: 1; overflow-wrap: anywhere; }
+.owner-account-group > summary .tag { white-space: normal; }
+.owner-account-group .table-wrap { border: 0; overflow-x: auto; }
+.owner-account-group td { overflow-wrap: anywhere; }
+.owner-account-groups [hidden] { display: none; }
+@media (max-width: 760px) {
+  .owner-account-group > summary { flex-wrap: wrap; }
+  .owner-account-group > summary strong { flex-basis: 60%; }
+  .owner-account-group > summary .tag { margin-left: 1.25rem; }
+  .owner-account-group thead { position:absolute; clip-path:inset(100%); width:1px; height:1px; overflow:hidden; }
+  .owner-account-group :is(table,tbody,tr,td) { display:block; min-width:0; width:100%; }
+  .owner-account-group tr { padding:.7rem; border-bottom:1px solid #b5cbd8; }
+  .owner-account-group td { padding:.2rem; border:0; white-space:normal; }
+  .owner-account-group td:nth-child(4)::before { content:"Role / Puesto · "; font-weight:700; }
+  .owner-account-group select { min-width:0; max-width:100%; }
+}
+.owner-console-shell, .owner-console-content { grid-template-columns: minmax(0, 1fr); }

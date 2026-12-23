@@ -27,7 +27,9 @@ const fs = require("fs"),
     await p.evaluate(()=>{
       state.auth={uid:"owner",isOwner:true};
       ownerAdminLoaded=true;
-      ownerAdminData={companies:[],users:[{id:"owner",email:"owner@example.com",company_code:"TEST",role:"Admin"},{id:"staff",email:"staff@example.com",company_code:"TEST",role:"Safety"}]};
+      ownerAdminData={companies:[{name:"Example Works",code:"TEST"},{name:"Other Works",code:"OTHER"}],users:[
+        {id:"custom",display_name:"Sample User",email:"custom@example.com",company_code:"OTHER",role:"Custom"},
+        {id:"protected",email:"protected@example.com",protected:true,role:"Admin"},{id:"owner",email:"owner@example.com",company_code:"TEST",role:"Admin"},{id:"staff",email:"staff@example.com",company_code:"TEST",role:"Safety"}]};
       window.calls=[];
       ownerAdminRequest=async(action,payload)=>{
         window.calls.push({action,payload});
@@ -36,16 +38,39 @@ const fs = require("fs"),
       loadOwnerAdmin=async()=>{};
       renderOwnerConsole();
     });
-    assert.equal(await p.locator("[data-clearance]").count(),1);
+    const groups=p.locator(".owner-account-group");
+    const open=p.locator(".owner-account-group[open]");
+    const other=groups.filter({hasText:"Other Works"});
+    const staff=groups.filter({hasText:"Example Works"});
+    assert.equal(await groups.count(),3);
+    assert.equal(await open.count(),0);
+    assert.equal(await staff.locator("[data-count]").innerText(),"2");
+    assert.equal(await p.locator("[data-clearance]").count(),2);
+    await other.locator("summary").press("Enter");
+    assert.equal(await other.locator("[data-clearance]").inputValue(),"Custom");
+    await p.fill("#ownerSearch","example works");
+    assert.equal(await open.count(),1);
+    assert.ok(await staff.locator("[data-clearance]").isVisible());
+    await p.fill("#ownerSearch","no-match");
+    assert.ok(await p.locator("#ownerNoMatches").isVisible());
+    await p.fill("#ownerSearch","sample user");
+    assert.ok(await other.locator("[data-clearance]").isVisible());
+    await p.fill("#ownerSearch","@example.com");
+    assert.equal(await open.count(),3);
+    await p.fill("#ownerSearch","");
+    assert.equal(await open.count(),1);
+    assert.ok(await other.locator("[data-clearance]").isVisible());
+    await p.setViewportSize({width:390,height:844});
+    assert.ok(await other.evaluate(el=>el.getBoundingClientRect().right<=innerWidth && el.scrollWidth<=el.clientWidth+1));
     await p.fill("#ownerSearch","staff");
     assert.equal(await p.locator("#ownerSearch").evaluate(el=>el.closest("section").querySelectorAll("tbody tr:not([hidden])").length),1);
-    await p.selectOption("[data-clearance]","Foreman");
-    await p.click("[data-owner-edit-access]");
+    await staff.locator("[data-clearance]").selectOption("Foreman");
+    await staff.locator("[data-owner-edit-access]").click();
     await p.selectOption("[data-scope] select","rebarInstall");
-    await p.click("[data-owner-edit-access]");
+    await staff.locator("[data-owner-edit-access]").click();
     assert.equal(await p.evaluate(()=>calls.length),1);
     await p.check("[data-scope] input");
-    await p.click("[data-owner-edit-access]");
+    await staff.locator("[data-owner-edit-access]").click();
     assert.deepEqual(await p.evaluate(()=>calls[1].payload.jobIds),["A"]);
     assert.deepEqual(errors,[]);
   }finally{await b.close()}
