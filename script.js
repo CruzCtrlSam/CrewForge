@@ -2716,7 +2716,7 @@ function canManagePayrollAdjustments() {
 }
 
 function canManageJobDocuments() {
-  return ["Admin", "Quality", "Management"].includes(state.selectedRole);
+  return state.selectedArea === "rebarInstall" && ["Admin", "Quality", "Management"].includes(state.selectedRole);
 }
 
 function canViewFoundationProgress() {
@@ -2828,6 +2828,7 @@ function availableTabs() {
       ["bundlePlanner", "Fab Tracking", "Rastreo fab."]
     ];
   }
+  const documentTabs = state.selectedArea === "rebarInstall" ? [["documents", "Documents", "Documentos"]] : [];
   const auditTabs = state.selectedArea === "rebarInstall"
     ? [["audits", "Field Audits", "Auditorias de campo"]]
     : shopInspectionAreas.includes(state.selectedArea)
@@ -2838,7 +2839,7 @@ function availableTabs() {
       ["qualityControl", "Quality Control", "Control de calidad"],
       ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
       ...auditTabs,
-      ["documents", "Documents", "Documentos"],
+      ...documentTabs,
       ["setup", "Employees / Departments", "Empleados / Departamentos"]
     ];
   }
@@ -2882,7 +2883,7 @@ function availableTabs() {
     ["safety", "Safety Forms", "Documentos de seguridad"],
     ...(isFullWorkspaceRole() ? [["employeeIncidents", "Employee Incidents", "Incidentes de empleados"]] : []),
     ...(isFullWorkspaceRole() ? [["drugTesting", "Drug Testing", "Pruebas antidopaje"]] : []),
-    ["documents", "Documents", "Documentos"],
+    ...documentTabs,
     ...(canUseQualityControl() ? [["qualityControl", "Quality Control", "Control de calidad"]] : []),
     ["jobs", "Jobs / Sites", "Trabajos / sitios"],
     ["setup", "Employees / Departments", "Empleados / Departamentos"]
@@ -4193,6 +4194,28 @@ ${detail}`)) return;
   }
 }
 
+function ownerAccountGroups(companies, users) {
+  const names = new Map(companies.map(company => [company.code, company.name]));
+  const groups = new Map();
+  for (const user of users) {
+    const code = user.company_code || "";
+    if (!groups.has(code)) groups.set(code, []);
+    groups.get(code).push(user);
+  }
+  if (!groups.size) return `<p class="empty-state">${t("No accounts loaded.", "No hay cuentas cargadas.")}</p>`;
+  return [...groups].map(([code, members]) => {
+    const name = names.get(code) || code || "Unassigned / Sin asignar";
+    return `<details class="owner-account-group" data-company="${escapeHtml(name)}">
+      <summary><strong>${escapeHtml(name)}${code && code !== name ? ` · ${escapeHtml(code)}` : ""}</strong>
+        <span class="tag"><span data-count>${members.length}</span> · Accounts / Cuentas</span>
+      </summary>
+      <div class="table-wrap"><table aria-label="${escapeHtml(name)}"><thead><tr><th>Name<span class="es">Nombre</span></th><th>Email<span class="es">Correo</span></th><th>Company<span class="es">Compania</span></th><th>Role<span class="es">Puesto</span></th><th>Status<span class="es">Estado</span></th><th>${t("Edit access", "Editar acceso")}</th></tr></thead><tbody>
+        ${members.map((user) => `<tr><td><strong>${escapeHtml(user.display_name || user.email)}</strong>${user.area ? `<small>${escapeHtml(areas[user.area]?.label || user.area)} · ${(user.job_ids || []).map((jobId) => escapeHtml(user.company_code === state.companyCode ? jobName(jobId) || jobId : jobId)).join(", ")}</small>` : ""}</td><td>${escapeHtml(user.email)}</td><td>${escapeHtml(user.company_code || "Unassigned")}</td><td>${escapeHtml(user.role || "Safety")}</td><td><span class="tag">${user.banned_until ? "Disabled / Desactivada" : "Active / Activa"}</span></td><td>${clearanceEditor(user)}</td></tr>`).join("")}
+        </tbody></table></div>
+    </details>`;
+  }).join("");
+}
+
 function renderOwnerAdmin() {
   if (!isOwnerAccount()) return renderDashboard();
   if (!ownerAdminLoaded && !ownerAdminLoading && !ownerAdminAttempted) setTimeout(() => loadOwnerAdmin(), 0);
@@ -4254,11 +4277,12 @@ function renderOwnerAdmin() {
       </tbody></table></div>
     </section>
     <section class="panel">
-      <div><h2>${t("Company accounts", "Cuentas de compania")}</h2><p class="sub">${t("Clearance applies to sign-in accounts. Create an account above for employees without one.", "El acceso se asigna a cuentas. Cree una cuenta arriba para empleados que no tengan una.")}</p>
+      <div><h2>${t("Company accounts", "Cuentas por empresa")}</h2><p class="sub">${t("Clearance applies to sign-in accounts. Create an account above for employees without one.", "El acceso se asigna a cuentas. Cree una cuenta arriba para empleados que no tengan una.")}</p>
       <label>${t("Find by name, email or company", "Buscar por nombre, correo o empresa")}<input type="search" id="ownerSearch"></label></div>
-      <div class="table-wrap section-gap"><table><thead><tr><th>Name<span class="es">Nombre</span></th><th>Email<span class="es">Correo</span></th><th>Company<span class="es">Compania</span></th><th>Role<span class="es">Puesto</span></th><th>Status<span class="es">Estado</span></th><th>${t("Edit access", "Editar acceso")}</th></tr></thead><tbody>
-        ${users.map((user) => `<tr><td><strong>${escapeHtml(user.display_name || user.email)}</strong>${user.area ? `<small>${escapeHtml(areas[user.area]?.label || user.area)} · ${(user.job_ids || []).map((jobId) => escapeHtml(user.company_code === state.companyCode ? jobName(jobId) || jobId : jobId)).join(", ")}</small>` : ""}</td><td>${escapeHtml(user.email)}</td><td>${escapeHtml(user.company_code || "Unassigned")}</td><td>${escapeHtml(user.role || "Safety")}</td><td><span class="tag">${user.banned_until ? "Disabled / Desactivada" : "Active / Activa"}</span></td><td>${clearanceEditor(user)}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty-state">No accounts loaded.<span class="es">No hay cuentas cargadas.</span></div></td></tr>`}
-      </tbody></table></div>
+      <div class="owner-account-groups section-gap">
+        ${ownerAccountGroups(companies, users)}
+        <p role="status" class="empty-state" hidden id="ownerNoMatches">No matching accounts. / No se encontraron cuentas.</p>
+      </div>
     </section>
   `;
 }
@@ -4315,9 +4339,28 @@ function renderOwnerConsole() {
   });
   $("ownerSearch")?.addEventListener("input", event => {
     const query = event.target.value.trim().toLowerCase();
-    event.target.closest("section").querySelectorAll("tbody tr").forEach(row => {
-      row.hidden = ![...row.cells].slice(0,3).some(cell => cell.textContent.toLowerCase().includes(query));
-    });
+    const groups = event.target.closest("section").querySelectorAll(".owner-account-group");
+    let total = 0;
+    for (const group of groups) {
+      const companyMatch = group.dataset.company.toLowerCase().includes(query);
+      const rows = group.querySelectorAll("tbody tr");
+      let count = 0;
+      for (const row of rows) {
+        row.hidden = !companyMatch && ![...row.cells].slice(0,3).some(cell => cell.textContent.toLowerCase().includes(query));
+        if (!row.hidden) count++;
+      }
+      total += count;
+      group.hidden = !count;
+      group.querySelector("[data-count]").textContent = query ? count + " / " + rows.length : rows.length;
+      if (query) {
+        group.dataset.wasOpen ??= String(group.open);
+        group.open = count > 0;
+      } else if (group.dataset.wasOpen !== undefined) {
+        group.open = group.dataset.wasOpen === "true";
+        delete group.dataset.wasOpen;
+      }
+    }
+    $("ownerNoMatches").hidden = !groups.length || total > 0;
   });
 }
 
@@ -9929,9 +9972,15 @@ function renderReimbursements() {
   `;
 }
 
+function jobPacketJobs() {
+  if (state.selectedArea !== "rebarInstall" || !availableTabs().some(([id]) => id === "documents")) return [];
+  return allJobsForArea().filter(job => job.status !== "Complete" || job.documents?.length);
+}
+
 function renderDocuments() {
+  if (state.selectedArea !== "rebarInstall") return "";
   const canManage = canManageJobDocuments();
-  const jobs = allJobsForArea().filter((job) => (job.status || "Active") !== "Complete" || job.documents?.length);
+  const jobs = jobPacketJobs();
   const selectedJob = jobs.find((job) => job.id === state.selectedDocumentJob) || jobs[0];
   const docs = selectedJob?.documents || [];
   return `
@@ -14343,7 +14392,7 @@ function updateOtherDocumentTypeVisibility() {
 async function uploadJobDocuments(event) {
   if (!canManageJobDocuments()) return;
   const jobId = $("documentJobSelect")?.value || state.selectedDocumentJob;
-  const job = state.jobs.find((entry) => entry.id === jobId);
+  const job = jobPacketJobs().find((entry) => entry.id === jobId);
   const files = Array.from(event.target.files || []);
   if (!job || !files.length) return;
 
@@ -14354,10 +14403,18 @@ async function uploadJobDocuments(event) {
     return;
   }
 
+  const company = state.companyCode;
+  const user = state.auth?.uid;
   const selectedType = $("documentTypeSelect")?.value || "Other";
   const type = selectedType === "Other" ? $("otherDocumentType")?.value.trim() || "Other" : selectedType;
+  const uploads = [];
   for (const file of files) {
     const dataUrl = await readFileAsDataUrl(file);
+    if (company !== state.companyCode || user !== state.auth?.uid || !canManageJobDocuments() ||
+        !jobPacketJobs().includes(job) || $("documentJobSelect")?.value !== jobId) return;
+    uploads.push({file, dataUrl});
+  }
+  for (const {file, dataUrl} of uploads) {
     job.documents = job.documents || [];
     job.documents.push({
       id: `doc-${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -15481,7 +15538,7 @@ function printAccidentReport(record, { summaryOnly = false } = {}) {
 }
 
 function findJobDocument(jobId, docId) {
-  const job = state.jobs.find((entry) => entry.id === jobId);
+  const job = jobPacketJobs().find((entry) => entry.id === jobId);
   const doc = job?.documents?.find((entry) => entry.id === docId);
   return { job, doc };
 }
@@ -15551,7 +15608,7 @@ function printJobDocument(job, doc) {
 }
 
 function deleteJobDocument(job, doc) {
-  if (!canManageJobDocuments()) return;
+  if (!canManageJobDocuments() || !jobPacketJobs().includes(job)) return;
   if (!confirm(`Delete ${doc.name} from ${job.name}?`)) return;
   job.documents = (job.documents || []).filter((entry) => entry.id !== doc.id);
   logActivity("Document deleted", { area: job.area, job: job.name, field: doc.type, from: doc.name });
