@@ -31,3 +31,12 @@ test("shared header week controls appear only in Production for authorized roles
   state.selectedRole = "Foreman";
   assert.equal(render(), "");
 });
+test("Job Documents only appears for existing Installation packet roles", () => {
+  for (const role of ["Admin","Management","Quality"]) {
+    assert.ok(tabs(role,"rebarInstall").includes("documents"));
+    for (const area of ["rebarFab","skids","solarPiles"]) {
+      assert.ok(!tabs(role,area).includes("documents"));
+    }
+  }
+  assert.ok(tabs("Safety","rebarFab").includes("safety"));
+});

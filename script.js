@@ -2716,7 +2716,7 @@ function canManagePayrollAdjustments() {
 }
 
 function canManageJobDocuments() {
-  return ["Admin", "Quality", "Management"].includes(state.selectedRole);
+  return state.selectedArea === "rebarInstall" && ["Admin", "Quality", "Management"].includes(state.selectedRole);
 }
 
 function canViewFoundationProgress() {
@@ -2828,6 +2828,7 @@ function availableTabs() {
       ["bundlePlanner", "Fab Tracking", "Rastreo fab."]
     ];
   }
+  const documentTabs = state.selectedArea === "rebarInstall" ? [["documents", "Documents", "Documentos"]] : [];
   const auditTabs = state.selectedArea === "rebarInstall"
     ? [["audits", "Field Audits", "Auditorias de campo"]]
     : shopInspectionAreas.includes(state.selectedArea)
@@ -2838,7 +2839,7 @@ function availableTabs() {
       ["qualityControl", "Quality Control", "Control de calidad"],
       ...(hasWindFarmJobsForArea() ? [["foundationProgress", "Foundation Progress", "Avance de cimentaciones"]] : []),
       ...auditTabs,
-      ["documents", "Documents", "Documentos"],
+      ...documentTabs,
       ["setup", "Employees / Departments", "Empleados / Departamentos"]
     ];
   }
@@ -2882,7 +2883,7 @@ function availableTabs() {
     ["safety", "Safety Forms", "Documentos de seguridad"],
     ...(isFullWorkspaceRole() ? [["employeeIncidents", "Employee Incidents", "Incidentes de empleados"]] : []),
     ...(isFullWorkspaceRole() ? [["drugTesting", "Drug Testing", "Pruebas antidopaje"]] : []),
-    ["documents", "Documents", "Documentos"],
+    ...documentTabs,
     ...(canUseQualityControl() ? [["qualityControl", "Quality Control", "Control de calidad"]] : []),
     ["jobs", "Jobs / Sites", "Trabajos / sitios"],
     ["setup", "Employees / Departments", "Empleados / Departamentos"]
@@ -9971,9 +9972,15 @@ function renderReimbursements() {
   `;
 }
 
+function jobPacketJobs() {
+  if (state.selectedArea !== "rebarInstall" || !availableTabs().some(([id]) => id === "documents")) return [];
+  return allJobsForArea().filter(job => job.status !== "Complete" || job.documents?.length);
+}
+
 function renderDocuments() {
+  if (state.selectedArea !== "rebarInstall") return "";
   const canManage = canManageJobDocuments();
-  const jobs = allJobsForArea().filter((job) => (job.status || "Active") !== "Complete" || job.documents?.length);
+  const jobs = jobPacketJobs();
   const selectedJob = jobs.find((job) => job.id === state.selectedDocumentJob) || jobs[0];
   const docs = selectedJob?.documents || [];
   return `
@@ -14283,7 +14290,7 @@ function updateOtherDocumentTypeVisibility() {
 async function uploadJobDocuments(event) {
   if (!canManageJobDocuments()) return;
   const jobId = $("documentJobSelect")?.value || state.selectedDocumentJob;
-  const job = state.jobs.find((entry) => entry.id === jobId);
+  const job = jobPacketJobs().find((entry) => entry.id === jobId);
   const files = Array.from(event.target.files || []);
   if (!job || !files.length) return;
 
@@ -14294,10 +14301,18 @@ async function uploadJobDocuments(event) {
     return;
   }
 
+  const company = state.companyCode;
+  const user = state.auth?.uid;
   const selectedType = $("documentTypeSelect")?.value || "Other";
   const type = selectedType === "Other" ? $("otherDocumentType")?.value.trim() || "Other" : selectedType;
+  const uploads = [];
   for (const file of files) {
     const dataUrl = await readFileAsDataUrl(file);
+    if (company !== state.companyCode || user !== state.auth?.uid || !canManageJobDocuments() ||
+        !jobPacketJobs().includes(job) || $("documentJobSelect")?.value !== jobId) return;
+    uploads.push({file, dataUrl});
+  }
+  for (const {file, dataUrl} of uploads) {
     job.documents = job.documents || [];
     job.documents.push({
       id: `doc-${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -15421,7 +15436,7 @@ function printAccidentReport(record, { summaryOnly = false } = {}) {
 }
 
 function findJobDocument(jobId, docId) {
-  const job = state.jobs.find((entry) => entry.id === jobId);
+  const job = jobPacketJobs().find((entry) => entry.id === jobId);
   const doc = job?.documents?.find((entry) => entry.id === docId);
   return { job, doc };
 }
@@ -15491,7 +15506,7 @@ function printJobDocument(job, doc) {
 }
 
 function deleteJobDocument(job, doc) {
-  if (!canManageJobDocuments()) return;
+  if (!canManageJobDocuments() || !jobPacketJobs().includes(job)) return;
   if (!confirm(`Delete ${doc.name} from ${job.name}?`)) return;
   job.documents = (job.documents || []).filter((entry) => entry.id !== doc.id);
   logActivity("Document deleted", { area: job.area, job: job.name, field: doc.type, from: doc.name });
