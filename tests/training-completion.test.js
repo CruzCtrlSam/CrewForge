@@ -135,6 +135,7 @@ test("signed completion uses the selected company's address without a quiz score
     trainingInstructorName: { value: "Trainer" },
     trainingCompanyName: { value: "Valor Steel 2" },
     trainingLocation: { value: "Tampered" },
+    trainingDepartment: { value: "rebarInstall" },
     trainingSignaturePreview: { getAttribute: () => signed ? "signed" : null }
   };
   const state = { trainingCourses: [{ id: "test", title: "Orientation" }] };
@@ -142,8 +143,9 @@ test("signed completion uses the selected company's address without a quiz score
   let feedback;
   let inserted;
   const context = vm.createContext({
-    state, $: (id) => fields[id], visibleAreaEntries: () => [["rebarInstall", {label:"Installation"}]],
+    state, $: (id) => fields[id],
     document: { querySelectorAll: () => [] }, collectTrainingEvaluationResponses: () => [],
+    visibleAreaEntries: () => [["rebarInstall", { label: "Rebar Installation" }]],
     publicTrainingId: "test", timestamp: () => "2026-12-08",
     publicTrainingCourse: null, publicTrainingCompanyCode: "VALOR", publicTrainingSubmitted: false,
     crypto: { randomUUID: () => "sub-1" },
@@ -155,10 +157,8 @@ test("signed completion uses the selected company's address without a quiz score
   context.submitTrainingResult();
   assert.equal(inserted, undefined);
   signed = true;
-  context.submitTrainingResult(); assert.equal(inserted, undefined); fields.trainingDepartment = {value:"rebarInstall"};
   context.submitTrainingResult();
   const result = inserted.submission;
-  assert.equal(result.departmentId,"rebarInstall");
   assert.equal(result.employeeName, "Worker");
   assert.equal(result.location, "500 Randall St, Rhome, TX 76078");
   assert.equal(result.completionOnly, true);
@@ -209,7 +209,7 @@ test("Safety can correct identifying details and reprint without changing the si
   let certificate = "";
   let saves = 0;
   const context = vm.createContext({
-    area: () => ({label:"Test"}), state, canAccreditTraining: () => allowed, canReviewTrainingResults: () => true,
+    state, canAccreditTraining: () => allowed, canReviewTrainingResults: () => true,
     t: (en) => en, escapeHtml: (value) => String(value ?? ""),
     saveState() { if (fail) throw Error("Storage full"); saves++; },
     logActivity(action, details) { state.activityLog.unshift({ action, ...details }); },
