@@ -41,7 +41,9 @@ function workerSafetyReportCard(entry) {
     <dl>${fields}</dl>
     ${reportPhotoControl("worker", entry.id)}
     ${checks ? `<h3>Checklist</h3><ul>${checks}</ul>` : ""}
+    ${(report.followUp || report.description) ? `<div data-translation-for="${escapeHtml(entry.id)}" class="sub section-gap"></div>` : ""}
     <div class="action-row">
+      ${(report.followUp || report.description) ? `<button class="secondary-action" type="button" data-translate-report="${escapeHtml(entry.id)}">${t("Translate to English", "Traducir al inglés")}</button>` : ""}
       <button class="secondary-action" type="button" data-worker-report-csv="${escapeHtml(entry.id)}">${t("Download CSV", "Descargar CSV")}</button>
       <button class="secondary-action" type="button" data-worker-report-pdf="${escapeHtml(entry.id)}">${t("Save as PDF", "Guardar como PDF")}</button>
       ${isWorkerInspection(entry) || state.auth?.role === "Foreman" ? "" : `<button class="primary-action" type="button" data-create-incident="${escapeHtml(entry.id)}">${t("Create incident", "Crear incidente")}</button>`}
@@ -223,6 +225,28 @@ function bindWorkerSafetyInbox() {
   search?.addEventListener("input", drawLog);
   source?.addEventListener("change", drawLog);
   output.addEventListener("click", async (event) => {
+    const translateButton = event.target.closest("[data-translate-report]");
+    if (translateButton) {
+      if (!isCurrent() || translateButton.disabled || !canReadWorkerReports()) return;
+      const entry = entries.find((item) => item.id === translateButton.dataset.translateReport);
+      const report = entry?.report || {};
+      const text = (report.followUp || report.description || "").trim();
+      const box = output.querySelector(`[data-translation-for="${(window.CSS && CSS.escape) ? CSS.escape(translateButton.dataset.translateReport) : translateButton.dataset.translateReport}"]`);
+      if (!text || !box) return;
+      translateButton.disabled = true;
+      box.textContent = t("Translating…", "Traduciendo…");
+      try {
+        const { data, error } = await cloud.functions.invoke("translate-report", { body: { text, to: "en" } });
+        if (!isCurrent()) return;
+        if (error || !data?.translation) throw new Error();
+        box.innerHTML = `<strong>${t("English translation", "Traducción al inglés")}:</strong> ${escapeHtml(data.translation)}${data.detectedLanguage ? ` <span class="sub">(${escapeHtml(data.detectedLanguage)})</span>` : ""}`;
+      } catch {
+        box.textContent = t("Could not translate. Try again.", "No se pudo traducir. Reintente.");
+      } finally {
+        translateButton.disabled = false;
+      }
+      return;
+    }
     const logExport = event.target.closest("[data-inspection-log-export]");
     if (logExport && isCurrent() && canReadWorkerReports()) {
       const entry = logEntries.find(({ key }) => key === logExport.dataset.inspectionKey);
