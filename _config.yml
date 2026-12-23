@@ -1,0 +1,12 @@
+# Keep development fixtures, backend sources and runbooks out of GitHub Pages.
+exclude:
+  - tests
+  - supabase
+  - node_modules
+  - README.md
+  - CUSTOM-ACCESS.md
+  - SUPABASE_SETUP.md
+  - SUPABASE_WORKER_EMAIL.md
+  - SUPABASE_OWNER_ADMIN.sql
+  - SUPABASE_PRODUCTION_SECURITY.sql
+  - SUPABASE_TRAINING_STORAGE.sql

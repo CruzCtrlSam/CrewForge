@@ -32,7 +32,7 @@ test("bulk worker entry preserves existing records and links new workers to drug
   assert.equal(existing.area, "skids");
   assert.equal(state.people[1].role, "Unassigned");
   assert.equal(state.people[1].hourlyRate, 0);
-  assert.equal(state.people[1].skipTrialPayRate, true);
+  assert.equal(Object.hasOwn(state.people[1], "skipTrialPayRate"), false);
   assert.equal(state.drugTestingRoster[0].shift, "Night");
   assert.equal(state.drugTestingRoster[0].department, "Rebar Fabrication");
   state.selectedRole = "Safety";

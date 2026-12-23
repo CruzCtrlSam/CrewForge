@@ -21,7 +21,7 @@ function setup({ allowed = true, confirmed = true, saveFails = false } = {}) {
     saveState: () => { if (saveFails) throw new Error("Storage quota"); },
     render() {}, showToast() {}
   });
-  vm.runInContext(section("function applyTrainingResultDeletions", "function remoteNeedsIraRosterMigration") +
+  vm.runInContext(section("function applyTrainingResultDeletions", "function applyRemoteState") +
     section("function deleteTrainingResult", "function accreditTrainingResult"), context);
   return { context, state, events };
 }

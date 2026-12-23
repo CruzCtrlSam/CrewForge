@@ -1,12 +1,8 @@
 # CrewForge Production Authentication Setup
 
-CrewForge now uses this entry order:
+Staff sign in with an assigned email and password. Supabase verifies the user and CrewForge resolves the company from protected app metadata. The workspace service checks access before returning records. Foremen go to their assigned workflow. Other users choose among permitted sections and departments. Public reporting uses a separate company lookup.
 
-1. Company code
-2. Email and password
-3. Department filter
-
-The browser never stores a configured password in the application source. Supabase Auth verifies the email and password and stores the authenticated session securely in the browser.
+Use an isolated project for setup and testing. Review the schema and applied migrations first. The following bootstrap steps are for initial provisioning only. Never run them to reset a working tenant.
 
 ## Create the Owner Account
 
@@ -18,17 +14,17 @@ In the Supabase dashboard:
 4. Enter the password directly in Supabase. Do not add it to this repository.
 5. Mark the email confirmed if the dashboard asks whether to send a confirmation email.
 
-Then open the SQL Editor and assign the protected company and role metadata:
+Verify the confirmed account and its UUID. Replace the placeholders below before running this one-time statement in SQL Editor.
 
 ```sql
 update auth.users
 set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || jsonb_build_object(
   'company_code', 'VALOR',
   'role', 'Admin',
-  'display_name', 'Sam Cruz',
+  'display_name', '<owner display name>',
   'is_owner', true
 )
-where lower(email) = lower('sam@raicesadvisors.com');
+where id = '<verified owner UUID>'::uuid and email_confirmed_at is not null;
 ```
 
 Authorization metadata belongs in `raw_app_meta_data`, not `raw_user_meta_data`, because users cannot edit app metadata themselves.
@@ -45,13 +41,11 @@ Run [SUPABASE_PRODUCTION_SECURITY.sql](./SUPABASE_PRODUCTION_SECURITY.sql) in th
 
 ## Add Another Company
 
-After the owner tools are deployed, sign in with the owner account and open **Companies & Accounts / Companias y cuentas**. Create the company first, then create its Admin, Safety, Quality, or Foreman accounts. Company codes are resolved from Supabase and no longer need to be added to `script.js`.
+Use Platform Owner Console → Companies & Accounts to register the company, then provision its staff. Built-in roles include Admin, Safety, Quality, Management, Payroll and Foreman. Set the foreman's department, employee mapping and applicable job assignments. Use Roles & Permissions for scoped custom roles. Review [Custom access](CUSTOM-ACCESS.md) before enabling them.
 
-Allowed application roles are `Admin`, `Safety`, `Quality`, and `Foreman`. Foreman accounts also require a department and at least one assigned job in protected Auth app metadata.
+## Offline behavior
 
-## Offline Behavior
-
-The first secure sign-in requires internet. Once a valid Supabase session and the app shell have been saved on the device, CrewForge continues to open during spotty service and keeps changes locally until synchronization is available.
+The browser caches the app shell. Opening a protected workspace requires a verified online session. Keep the tab open until pending edits sync. The workspace pointer in local storage carries no permissions.
 
 Public employee training links remain intentionally accessible without an account. They expose only the selected training workflow, not the authenticated company workspace.
 

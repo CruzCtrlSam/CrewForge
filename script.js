@@ -1,3 +1,4 @@
+// Retain the existing device pointer and tenant identifiers for compatibility.
 const STORAGE_KEY = "valor-ops-demo-v7";
 const COMPANY_DIRECTORY_KEY = "crewforge-company-directory-v1";
 const COMPANY_STATE_PREFIX = `${STORAGE_KEY}:company:`;
@@ -701,21 +702,6 @@ const fabricationJobTypes = [...installationJobTypes, "Commercial"];
 const windFoundationComponents = ["Bottom Mat", "Top", "Pedestal"];
 const shifts = ["Day Shift", "Night Shift"];
 const appRoles = ["Safety", "Quality", "Admin"];
-const foremanNames = ["Lidio Barron", "Gregorio Izaguirre", "Huguer Vazquez", "Hugo Martinez", "Paco", "Wilfredo Vargas", "Erik", "Paul Featherhat"];
-const trialWindFarmJobs = [
-  { id: "wind-buffalo-gap-ira", name: "Buffalo Gap - IRA", number: "BG-IRA", customer: "Blattner", start: "2025-01-08", finish: "2026-05-01", wtgs: 117, tons: 5950, state: "TX", town: "Merkel", foreman: "Wilfredo Vargas", rrFolder: "Wilfredo Vargas", supply: "Rhome" },
-  { id: "wind-throckmorton-ira", name: "Throckmorton - IRA", number: "THR-IRA", customer: "Blattner", start: "2026-03-23", finish: "2026-06-07", wtgs: 80, tons: 2600, state: "TX", town: "Throckmorton", foreman: "Paco", rrFolder: "Huguer Vazquez", supply: "Rhome" },
-  { id: "wind-four-horizons-ira", name: "Four Horizons - IRA", number: "FH-IRA", customer: "Mortenson", start: "2026-04-15", finish: "2026-09-15", wtgs: 210, tons: 10500, state: "TX", town: "Seymour", foreman: "Lidio Barron", rrFolder: "Huguer Vazquez", supply: "Rhome" },
-  { id: "wind-goat-mountain", name: "Goat Mountain", number: "GOAT-MTN", customer: "Blattner", start: "2026-05-18", finish: "2026-07-24", wtgs: 68, tons: 3350, state: "TX", town: "Sterling City", foreman: "Hugo Martinez", rrFolder: "Hugo Martinez", supply: "Rhome" },
-  { id: "wind-laurel", name: "Laurel", number: "LAU-WIND", customer: "Blattner", start: "2026-06-15", finish: "2026-08-28", wtgs: 82, tons: 3030, state: "TX", town: "San Angelo", foreman: "Gregorio Izaguirre", rrFolder: "Huguer Vazquez", supply: "Rhome" },
-  { id: "wind-monarch-creek-ira", name: "Monarch Creek - IRA", number: "MON-IRA", customer: "Blattner", start: "2026-06-15", finish: "2026-09-11", wtgs: 102, tons: 3350, state: "TX", town: "Throckmorton", foreman: "Paco", rrFolder: "Huguer Vazquez", supply: "Rhome" },
-  { id: "wind-longspur", name: "Longspur", number: "LONGSPUR", customer: "Mortenson", start: "2026-08-01", finish: "2026-09-25", wtgs: 45, tons: 2600, state: "ND", town: "Glen Ullin", foreman: "Gregorio Izaguirre", rrFolder: "Huguer Vazquez", supply: "Rhome" },
-  { id: "wind-phillip-wind", name: "Phillip Wind", number: "PHILIP-WIND", customer: "Blattner", start: "2026-08-17", finish: "2026-09-25", wtgs: 55, tons: 3260, state: "SD", town: "Philip", foreman: "Hugo Martinez", rrFolder: "Hugo Martinez", supply: "Rhome" },
-  { id: "wind-crossroads", name: "Crossroads", number: "CROSSROADS", customer: "Blattner", start: "2026-11-23", finish: "2027-03-25", wtgs: 74, tons: 4700, state: "TX", town: "Port Lavaca", foreman: "Lidio Barron", rrFolder: "Hugo Martinez", supply: "Rhome" },
-  { id: "wind-prairie-phoenix", name: "Prairie Phoenix", number: "PRAIRIE-PHOENIX", customer: "", start: "", finish: "", wtgs: 0, tons: 0, state: "", town: "", foreman: "", rrFolder: "", supply: "" },
-  { id: "wind-pioneer-creek", name: "Pioneer Creek (Takkion)", number: "PIONEER-CREEK", customer: "", start: "", finish: "", wtgs: 0, tons: 0, state: "", town: "", foreman: "", rrFolder: "", supply: "" },
-  { id: "wind-big-bend", name: "Big Bend", number: "BIG-BEND", customer: "", start: "", finish: "", wtgs: 0, tons: 0, state: "", town: "", foreman: "", rrFolder: "", supply: "" }
-];
 const foundationStatusMeta = {
   "Not Started": { short: "", label: "Not Started", es: "No iniciado" },
   Started: { short: "S", label: "Started", es: "Iniciado" },
@@ -741,54 +727,6 @@ const laurelFoundationCoordinates = [
   ["17", 0.5854, 0.7232], ["18", 0.6179, 0.7119], ["19", 0.6151, 0.6830], ["20", 0.6606, 0.6821]
 ];
 
-function defaultLaurelFoundationMap() {
-  return {
-    id: "foundation-map-laurel-1126",
-    jobId: "wind-laurel",
-    name: "1126 Laurel Wind",
-    imageSrc: "./assets/laurel-wind-foundation-map.jpg",
-    imageName: "Laurel Wind.jpg.jpeg",
-    imageWidth: 1382,
-    imageHeight: 2117,
-    coordinateRevision: 2,
-    published: true,
-    expectedFoundationIds: laurelFoundationCoordinates.map(([foundationId]) => foundationId),
-    createdAt: "2026-10-02T00:00:00.000Z",
-    createdBy: "CrewForge prototype",
-    hotspots: laurelFoundationCoordinates.map(([foundationId, x, y]) => ({
-      id: `laurel-foundation-${foundationId}`,
-      foundationId,
-      x,
-      y,
-      status: "Not Started",
-      updatedAt: "",
-      updatedBy: "",
-      updatedByUserId: "",
-      history: []
-    }))
-  };
-}
-function trialWindFarmJobRecord(job) {
-  const iraRequired = ["wind-longspur", "wind-four-horizons-ira"].includes(job.id);
-  return {
-    ...job,
-    area: "rebarInstall",
-    jobType: "Wind Farm",
-    status: "Active",
-    foundationIds: [],
-    customTracking: [],
-    documents: [],
-    iraRequired,
-    iraMinimumPercent: 15,
-    iraMaximumPercent: 20,
-    iraRosterSeedVersion: iraRequired ? 1 : 0,
-    iraRosterSourceDate: iraRequired ? defaultIraRostersByJob[job.id]?.sourceDate || "" : "",
-    iraRoster: iraRequired
-      ? (defaultIraRostersByJob[job.id]?.workers || []).map((name, index) => ({ id: `ira-worker-${job.id}-${index + 1}`, name, addedAt: "Imported roster", addedBy: "CrewForge" }))
-      : [],
-    trialSchedule: true
-  };
-}
 function cachedCompanyDirectory() {
   try {
     return JSON.parse(localStorage.getItem(COMPANY_DIRECTORY_KEY) || "{}") || {};
@@ -811,8 +749,6 @@ function rememberCompany(company) {
   cached[code] = companyDirectory[code];
   localStorage.setItem(COMPANY_DIRECTORY_KEY, JSON.stringify(cached));
 }
-const rebarFabForemen = ["Daniel Medrano", "Hipolito Pereda"];
-const solarPilesForemen = ["Daniel Medrano", "Hipolito Pereda"];
 const appName = "CrewForge";
 const appTagline = "Crew time and job progress, forged into one.";
 const assetVersion = "68";
@@ -841,607 +777,16 @@ function visibleAreaEntries() {
     return true;
   });
 }
-const mockTrialCrews = [
-  {
-    foreman: "Lidio Barron",
-    perDiem: 500,
-    workers: [
-      ["Cruz Orozco", "Rodbuster", 29],
-      ["Otilio Juarez", "Rodbuster", 30],
-      ["Yahir Juarez", "Rodbuster", 31],
-      ["Simon Garcia", "Rodbuster", 31],
-      ["Mauricio Frias", "Rodbuster", 32],
-      ["Filiberto Frias", "Rodbuster", 33],
-      ["Abelardo Esperanza", "Rodbuster", 35],
-      ["Israel Macias", "Rodbuster", 34],
-      ["Leobardo Reina", "Rodbuster", 35],
-      ["Eduardo Romero", "Rodbuster", 30],
-      ["Miguel A. Segura", "Rodbuster", 33],
-      ["Adelfo Vargas", "Rodbuster", 34],
-      ["Daniel Marquez", "Rodbuster", 35],
-      ["Luis Perez Leon", "Rodbuster", 30],
-      ["Felipe Jimenez", "Rodbuster", 31],
-      ["Juan A. Sanchez", "Rodbuster", 32],
-      ["Isaias Vargas", "Rodbuster", 33]
-    ]
-  },
-  {
-    foreman: "Hugo Martinez",
-    perDiem: 250,
-    workers: [
-      ["Victor Najera", "Rodbuster", 28],
-      ["Samuel Najera", "Rodbuster", 29],
-      ["Jonathan Vasquez", "Rodbuster", 30],
-      ["Delmar Rivera", "Rodbuster", 31],
-      ["David Contreras", "Rodbuster", 32],
-      ["Luis A. Hernandez", "Rodbuster", 33],
-      ["Carlos F. Tapia", "Rodbuster", 34],
-      ["Selvin Funes", "Rodbuster", 35],
-      ["Geovany Vanegas", "Rodbuster", 30],
-      ["Manuel Chavez", "Rodbuster", 31],
-      ["Servando Rivera", "Rodbuster", 32],
-      ["Juan M. Cano", "Rodbuster", 33]
-    ]
-  },
-  {
-    foreman: "Paco",
-    perDiem: 350,
-    workers: [
-      ["Hugo Rodriguez", "Rodbuster", 28],
-      ["Jose Manuel Perez", "Rodbuster", 29],
-      ["Jesus Martinez", "Rodbuster", 30],
-      ["Ismael Martinez", "Rodbuster", 31],
-      ["Jason Lopez", "Rodbuster", 32],
-      ["Fortino Martinez", "Rodbuster", 33],
-      ["Francisco Vargas", "Rodbuster", 34],
-      ["Arturo Perez", "Rodbuster", 35],
-      ["Pedro Martinez", "Rodbuster", 30],
-      ["Alex Sosa", "Rodbuster", 31],
-      ["Luis Soria", "Rodbuster", 32]
-    ]
-  },
-  {
-    foreman: "Huguer Vazquez",
-    perDiem: 450,
-    workers: [
-      ["Adelfo Vargas", "Rodbuster", 28],
-      ["Maribel Gutierrez", "Rodbuster", 29],
-      ["Eduardo Gomez", "Rodbuster", 30],
-      ["Dario Estrada", "Rodbuster", 31],
-      ["Johan Quintero", "Rodbuster", 32],
-      ["Julian Pedraza", "Rodbuster", 33],
-      ["Daniel Marquez", "Rodbuster", 34],
-      ["Leobardo Reina", "Rodbuster", 35],
-      ["Luis Perez Leon", "Rodbuster", 30],
-      ["Felipe Jimenez", "Rodbuster", 31],
-      ["Eliseo Castro", "Rodbuster", 32],
-      ["Gustavo Martinez", "Rodbuster", 33],
-      ["Adolfo Rios", "Rodbuster", 34],
-      ["Jorge Azua", "Rodbuster", 35],
-      ["Eduardo Hernandez", "Rodbuster", 30],
-      ["Randall Black", "Rodbuster", 31]
-    ]
-  },
-  {
-    foreman: "Wilfredo Vargas",
-    perDiem: 450,
-    workers: [
-      ["Jose Vargas", "Rodbuster", 29],
-      ["Melquiel Gardozo", "Rodbuster", 30],
-      ["Martin Andrade", "Rodbuster", 31],
-      ["Calixto Ramos", "Rodbuster", 32],
-      ["Alberto Ortiz", "Rodbuster", 33],
-      ["Francisco Ibarra", "Rodbuster", 34],
-      ["Juan Cano", "Rodbuster", 35],
-      ["Julio Lugo", "Rodbuster", 30]
-    ]
-  }
-];
-const fictitiousEmployeeNames = new Set([
-  "Miguel Sandoval",
-  "Rafael Campos",
-  "Oscar Medina",
-  "Julian Ortega",
-  "Hector Salinas",
-  "Noe Paredes",
-  "Marco Villarreal",
-  "Andres Prieto",
-  "Ramiro Lopez",
-  "Esteban Rivas",
-  "Alonso Carrillo",
-  "Javier Nunez",
-  "Emilio Santos",
-  "Tomas Aguilar",
-  "Ruben Montoya",
-  "Cristian Pena",
-  "Manuel Flores",
-  "Diego Ramirez",
-  "Sergio Navarro",
-  "Arturo Vega",
-  "Felix Robles",
-  "Pablo Moreno",
-  "Raul Cardenas",
-  "Gerardo Silva",
-  "Ivan Escobar",
-  "Samuel Torres",
-  "Victor Molina",
-  "Nicolas Duarte",
-  "Adrian Solis",
-  "Mario Cantu",
-  "Joel Figueroa",
-  "Cesar Benitez",
-  "Edgar Ibarra",
-  "Luis Galvan",
-  "Rene Zamora",
-  "Tony Baker",
-  "Chris Wilson",
-  "Aaron Miller",
-  "James Carter",
-  "Ryan Cooper",
-  "Brandon Hayes",
-  "Kevin Price",
-  "Matthew Reed",
-  "Jose Machine Operator",
-  "Carlos Helper",
-  "Rebar QC",
-  "Rebar Cleaning",
-  "Solar Operator",
-  "Solar Helper",
-  "Solar QC",
-  "Solar Cleaning",
-  "Solar Piles Day Foreman",
-  "Solar Piles Night Foreman"
-]);
-const trialWeekHourPatterns = [
-  { mon: 8, tue: 8, wed: 8, thu: 8, fri: 8, sat: 0, sun: 0 },
-  { mon: 10, tue: 9, wed: 8, thu: 8, fri: 7, sat: 0, sun: 0 },
-  { mon: 9, tue: 9, wed: 9, thu: 9, fri: 8, sat: 0, sun: 0 },
-  { mon: 10, tue: 10, wed: 10, thu: 9, fri: 8, sat: 0, sun: 0 },
-  { mon: 8, tue: 8, wed: 10, thu: 10, fri: 9, sat: 0, sun: 0 },
-  { mon: 10, tue: 9, wed: 9, thu: 9, fri: 9, sat: 0, sun: 0 },
-  { mon: 9, tue: 10, wed: 10, thu: 10, fri: 8, sat: 0, sun: 0 },
-  { mon: 10, tue: 10, wed: 10, thu: 10, fri: 8, sat: 0, sun: 0 },
-  { mon: 8, tue: 9, wed: 10, thu: 9, fri: 9, sat: 0, sun: 0 },
-  { mon: 10, tue: 10, wed: 9, thu: 9, fri: 9, sat: 0, sun: 0 }
-];
-const trialPerDiems = [175, 225, 275, 325, 350, 400, 450, 500, 525, 575];
-const trialSeedWeek = "2026-07-03";
-
 const SUPABASE_URL = "https://ehexrdmtqoxjywahqjmh.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_6Nal5T6ZOVJpI-yzzvGOxw_Ypre8otF";
 const SHARED_STATE_KEYS = ["weeks", "people", "customDepartments", "workerPositions", "jobs", "foundationMaps", "sheets", "production", "jobLists", "bundlePlanner", "safetyForms", "employeeIncidents", "fieldAudits", "shopInspections", "qualityChecks", "trainingCourses", "trainingResults", "deletedTrainingResultIds", "trainingCertificateText", "iraApprentices", "drugTestingRoster", "drugTestingDraws", "reimbursementRequests", "foremanAliases", "hiddenForemen", "activityLog", "deletedSeedIds", "employeeRosterClearedV126", "employeeDirectoryLinkedV141"];
-const MAX_DEMO_DOCUMENT_BYTES = 25 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
 const SYNC_STATUS_KEY = "crewforge-sync-status";
 const publicTrainingId = new URLSearchParams(window.location.search).get("training") || "";
 
-const defaultPeople = [];
-
-const defaultIraApprentices = [
-  ["TX2025011389", "Simon Garcia", "Construction Craft Laborer", "2025-07-14", "2025-07-14", "2027-07-14"],
-  ["TX2025012718", "Adelfo Vargas Isidro", "Construction Craft Laborer", "2025-08-01", "2025-08-01", "2027-08-03"],
-  ["TX2025014280", "Luis Cabrera Salinas", "Construction Craft Laborer", "2025-08-18", "2025-08-18", "2026-11-13"],
-  ["TX2025014383", "Samuel Najera", "Construction Craft Laborer", "2025-08-18", "2025-08-18", "2028-02-29"],
-  ["TX2025014384", "Ricardo Castillo", "Construction Craft Laborer", "2025-08-18", "2025-08-18", "2027-02-09"],
-  ["TX2025018402", "Jorge Azua", "Construction Craft Laborer", "2025-09-21", "2025-09-21", "2027-03-15"],
-  ["TX2025018403", "Francisco Vargas", "Construction Craft Laborer", "2025-09-21", "2025-09-21", "2027-03-15"],
-  ["TX2025018507", "Felipe Nunez", "Construction Craft Laborer", "2025-09-23", "2025-09-23", "2027-03-17"],
-  ["TX2026015242", "Jorge Villalobos Bocanegra", "Reinforcing Ironworker Concrete", "2026-08-03", "2026-08-03", "2028-08-03"],
-  ["TX2026015243", "Felipe Jimenez Vazquez", "Reinforcing Ironworker Concrete", "2026-08-03", "2026-08-03", "2028-08-03"],
-  ["TX2026016532", "Martin Andrade", "Reinforcing Ironworker Concrete", "2026-08-13", "2026-08-13", "2028-08-14"],
-  ["TX2026016535", "Juan Cano Lopez", "Reinforcing Ironworker Concrete", "2026-08-13", "2026-08-13", "2028-08-14"],
-  ["TX2026026217", "David Contreras", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026218", "Francisco Ibarra", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026219", "Miguel Segura Zapata", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026220", "Carlos Tapia Morales", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026222", "Isaias Vargas Isidoro", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026223", "Jonathan Vazquez Castro", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026224", "Geovany Venegas Garcia", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026225", "Arturo Perez", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026227", "Israel Macias", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026229", "Jesus Abraham Saldana Calderon", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026230", "Aiden Lee Hurley", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026231", "Terry Joe", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"],
-  ["TX2026026232", "Rapheal Towne", "Reinforcing Ironworker Concrete", "2026-10-27", "2026-10-27", "2028-10-27"]
-].map(([apprenticeNumber, name, occupation, startDate, registrationDate, expectedCompletionDate]) => ({
-  id: `ira-apprentice-${apprenticeNumber.toLowerCase()}`,
-  apprenticeNumber,
-  name,
-  occupation,
-  status: "RE",
-  active: true,
-  employerNumber: "20374030",
-  employerName: "Reliable Rebar LLC",
-  startDate,
-  registrationDate,
-  expectedCompletionDate
-}));
-
-const defaultIraRostersByJob = {
-  "wind-longspur": {
-    sourceDate: "2026-10-25",
-    workers: [
-      "Adelfo Vargas Isidro", "Carlos Tapia Morales", "Francisco Ibarra", "Julio Cesar Lugo Hernandez", "Jorge Azua",
-      "Jesus Abraham Saldana Calderon", "Jorge Villalobos Bocanegra", "Daniel Marquez", "Luis Perez Leon", "Alberto Hernandez",
-      "Alexis Sosa", "Terry Joe", "David Saucedo", "Justin Hendon", "Tyler Henter Hurley", "Aiden Lee Hurley",
-      "Rapheal Towne", "Skyler Elias Lee Burty"
-    ]
-  },
-  "wind-four-horizons-ira": {
-    sourceDate: "2026-09-20",
-    workers: [
-      "Lidio Barron", "Cruz Orosco", "Luis A. Hernandez", "Simon Garcia", "Mauricio Frias", "Gilberto Frias",
-      "Israel Macias", "Leobardo Reina", "Eduardo Romero", "Miguel Segura Zapata", "Francis J. Garcia", "Juan A. Sanchez", "Delmar Rivera"
-    ]
-  },
-  "four-horizons-west": {
-    sourceDate: "2026-10-28",
-    workers: ["Wilfredo Vargas", "Juan Cano", "Jose Vargas", "Melquiel Gardozo", "Isaís Vargas"]
-  }
-};
-defaultIraRostersByJob.longspur = defaultIraRostersByJob["wind-longspur"];
-defaultIraRostersByJob["four-horizons-wind"] = defaultIraRostersByJob["wind-four-horizons-ira"];
-defaultIraRostersByJob["four-horizons-substation"] = defaultIraRostersByJob["four-horizons-west"];
-
-const bakersfieldControlCodes = [
-  ["AFX", "DE6 / 4-78D", 18445],
-  ["AFY", "VW5 / 96-30D", 25363],
-  ["AFZ", "RT5 / 16-30D", 4228],
-  ["AG1", "RY5 / 127-30D", 46031],
-  ["AG2", "RX5 / 5-30D", 1812],
-  ["AG3", "LW5 / 8-36D", 3285],
-  ["AG4", "DY5 / 3-60D", 6385],
-  ["AG5", "MP5 / 1-96D", 8423],
-  ["AG7", "BR5 / 24-30D", 5888]
-].map(([code, description, planned], index) => ({
-  id: `bakersfield-${code.toLowerCase()}`,
-  area: "rebarInstall",
-  foreman: index < 5 ? "Lidio Barron" : "Huguer Vazquez",
-  jobId: "bakersfield",
-  code,
-  description,
-  planned,
-  quantity: quantityFromDescription(description),
-  completedQty: 0,
-  completed: 0,
-  weekly: 0,
-  delay: "No delay",
-  delayNote: "",
-  status: "Not Started"
-}));
-
-const fourHorizonsJob = {
-  id: "four-horizons-west",
-  name: "Four Horizons West Substation",
-  number: "VS26-FO",
-  customer: "Mortenson",
-  area: "rebarInstall",
-  jobType: "T-line Substation",
-  status: "Active",
-  iraRequired: true,
-  iraMinimumPercent: 15,
-  iraMaximumPercent: 20,
-  iraRosterSeedVersion: 1,
-  iraRosterSourceDate: defaultIraRostersByJob["four-horizons-west"].sourceDate,
-  iraRoster: defaultIraRostersByJob["four-horizons-west"].workers.map((name, index) => ({
-    id: `ira-worker-four-horizons-west-${index + 1}`,
-    name,
-    addedAt: "Imported roster",
-    addedBy: "CrewForge"
-  }))
-};
-
-const fourHorizonsIraSubstationJob = {
-  id: "four-horizons-substation",
-  name: "Four Horizons Substation",
-  number: "FH-SUB-IRA",
-  customer: "Mortenson",
-  area: "rebarInstall",
-  jobType: "T-line Substation",
-  status: "Active",
-  foreman: "Wilfredo Vargas",
-  iraRequired: true,
-  iraMinimumPercent: 15,
-  iraMaximumPercent: 20,
-  iraRosterSeedVersion: 1,
-  iraRosterSourceDate: defaultIraRostersByJob["four-horizons-substation"].sourceDate,
-  iraRoster: defaultIraRostersByJob["four-horizons-substation"].workers.map((name, index) => ({
-    id: `ira-worker-four-horizons-substation-${index + 1}`,
-    name,
-    addedAt: "Imported roster",
-    addedBy: "CrewForge"
-  }))
-};
-
-const fourHorizonsControlCodes = [
-  ["AI2", "WEST - S1", 1, 33716],
-  ["AI3", "WEST - P1", 2, 8837],
-  ["AI4", "WEST - P2", 2, 5308],
-  ["AI5", "WEST - P3", 24, 15183],
-  ["AI6", "WEST - P4", 8, 6566],
-  ["AI7", "WEST - S3", 1, 1170],
-  ["AI8", "WEST - S4", 5, 2670],
-  ["AI9", "WEST - ST1", 1, 219],
-  ["AIA", "WEST - ST2", 2, 307],
-  ["AIB1", "EAST S1 - T1", 1, 33716],
-  ["AIC1", "EAST S1 - T2", 1, 33716],
-  ["AID1", "EAST S1 - T3", 1, 33716],
-  ["AIE1", "EAST P3 - 1 of 3", 72, 44958],
-  ["AIF1", "EAST P3 - 2 of 3", 72, 44958],
-  ["AIG1", "EAST P3 - 3 of 3", 29, 18107],
-  ["AIH1", "EAST P4", 18, 14772],
-  ["AII1", "EAST P5", 10, 5991],
-  ["AIJ1", "EAST S3", 5, 5849],
-  ["AIK1", "EAST S4", 18, 9843],
-  ["AIL1", "EAST ST1", 3, 659],
-  ["AIM1", "EAST ST2", 2, 307],
-  ["FHA", "FOUNDATION", 1, 31878],
-  ["FHA1", "FOUNDATION", 1, 31878],
-  ["FHA2", "FOUNDATION", 1, 31878],
-  ["FHA3", "FOUNDATION", 1, 15999],
-  ["FHA4", "FOUNDATION", 1, 15884]
-].map(([code, description, quantity, planned]) => ({
-  id: `fourhorizons-${code.toLowerCase()}`,
-  area: "rebarInstall",
-  foreman: "Wilfredo Vargas",
-  jobId: "four-horizons-west",
-  code,
-  description,
-  planned,
-  quantity,
-  completedQty: 0,
-  completed: 0,
-  weekly: 0,
-  delay: "No delay",
-  delayNote: "",
-  status: "Not Started"
-}));
-
-const drilledPierBundleRows = [
-  ["UTA", "UTA PIER TYPE DP.CA.K138.301-303", 1092, "Trailer 5"],
-  ["UTB", "UTB PIER TYPE PC.CA.C101.301-306", 4377, "Trailer 4"],
-  ["UTC", "UTC PIER TYPE DP.CA.K101.301-303", 2213, "Trailer 4"],
-  ["UTD", "UTD PIER TYPE DP.CA.K107A.301-307", 6444, "Trailer 4"],
-  ["UTE", "UTE PIER TYPE DP.CA.K107B.301-307", 6444, "Trailer 4"],
-  ["UTF", "UTF PIER TYPE PC.CA.F101.301-303", 6690, "Trailer 3"],
-  ["UTG", "UTG PIER TYPE DP.CA.D101.301-306", 4921, "Trailer 1"],
-  ["UTH", "UTH PIER TYPE DP.CA.TBI.101 & 102", 10382, "Trailer 3"],
-  ["UTJ", "UTJ PIER TYPE DP.CA.LM140.2 & 4", 12347, "Trailer 1"],
-  ["UTK", "UTK PIER TYPE DP.CA.TCI.301-304", 29945, "Trailer 1"],
-  ["UTL", "UTL PIER TYPE DP.CA.K138.401-403", 1092, "Trailer 5"],
-  ["UTM", "UTM PIER TYPE PC.CA.C101.401-406", 4377, "Trailer 4"],
-  ["UTN", "UTN PIER TYPE DP.CA.LP.01-04", 2265, "Trailer 4"],
-  ["UTP", "UTP PIER TYPE DP.CA.K101.401-403", 2213, "Trailer 4"],
-  ["UTQ", "UTQ PIER TYPE DP.CA.K107A.401-407", 6444, "Trailer 4"],
-  ["UTR", "UTR PIER TYPE DP.CA.K107B.401-407", 6444, "Trailer 4"],
-  ["UTS", "UTS PIER TYPE PC.CA.F101.401-403", 6690, "Trailer 4"],
-  ["UTT", "UTT PIER TYPE DP.CA.D101.401-406", 4921, "Trailer 2"],
-  ["UTU", "UTU PIER TYPE DP.CA.LM90.11-12", 9300, "Trailer 3"],
-  ["UTV", "UTV PIER TYPE DP.CA.TBI.103-106", 20764, "Trailer 3"],
-  ["UTW", "UTW PIER TYPE DP.CA.LM140.1 & 3", 12347, "Trailer 2"],
-  ["UTY", "UTY PIER TYPE DP.CA.TCI.401-404", 29945, "Trailer 2"]
-];
-
-const philipWindTrialRows = [
-  {
-    controlCode: "AGZ",
-    release: "1",
-    description: "NON-BOUYANT - BOTTOM",
-    pieces: 429,
-    weight: 45053,
-    scanCode: "VS26-PHILP-AGZ",
-    source: "PHILIP WIND PROJECT - CC List.pdf"
-  },
-  {
-    controlCode: "AH1",
-    release: "2",
-    description: "NON-BOUYANT - TOP",
-    pieces: 578,
-    weight: 43109,
-    scanCode: "VS26-PHILP-AH1",
-    source: "PHILIP WIND PROJECT - CC List.pdf"
-  },
-  {
-    controlCode: "AH2",
-    release: "3",
-    description: "NON-BOUYANT - PEDESTAL",
-    pieces: 904,
-    weight: 29317,
-    scanCode: "VS26-PHILP-AH2",
-    source: "PHILIP WIND PROJECT - CC List.pdf"
-  },
-  {
-    controlCode: "AH3",
-    release: "4",
-    description: "1.5FT BOUYANT - BOTTOM",
-    pieces: 326,
-    weight: 48488,
-    scanCode: "VS26-PHILP-AH3",
-    source: "PHILIP WIND PROJECT - CC List.pdf"
-  },
-  {
-    controlCode: "AH4",
-    release: "5",
-    description: "1.5FT BOUYANT - TOP",
-    pieces: 193,
-    weight: 45972,
-    scanCode: "VS26-PHILP-AH4",
-    source: "PHILIP WIND PROJECT - CC List.pdf"
-  },
-  {
-    controlCode: "AH5",
-    release: "6",
-    description: "1.5FT BOUYANT - PEDESTAL",
-    pieces: 967,
-    weight: 33730,
-    scanCode: "VS26-PHILP-AH5",
-    source: "PHILIP WIND PROJECT - CC List.pdf"
-  }
-];
-
-const rhoneTlinePierTrialRows = [
-  {
-    controlCode: "AAFR",
-    library: "RTX",
-    detailerLocation: "RTX",
-    fabLocation: "RTX",
-    activityDate: "07/20/2026",
-    status: "Invoiced",
-    release: "1",
-    customer: "Saber Power",
-    jobNumber: "VS26-OVE",
-    jobName: "LCRA Overland",
-    description: "150/AT815-S-1",
-    weight: 19897,
-    initials: "UNK",
-    source: "RTX - Rhome Control Code List Summary"
-  },
-  {
-    controlCode: "AAFT",
-    library: "RTX",
-    detailerLocation: "RTX",
-    fabLocation: "RTX",
-    activityDate: "07/20/2026",
-    status: "Invoiced",
-    release: "3",
-    customer: "Saber Power",
-    jobNumber: "VS26-OVE",
-    jobName: "LCRA Overland",
-    description: "149/AT683-S-28",
-    weight: 18619,
-    initials: "UNK",
-    source: "RTX - Rhome Control Code List Summary"
-  },
-  {
-    controlCode: "AAFV",
-    library: "RTX",
-    detailerLocation: "RTX",
-    fabLocation: "RTX",
-    activityDate: "07/20/2026",
-    status: "Invoiced",
-    release: "5",
-    customer: "Saber Power",
-    jobNumber: "VS26-OVE",
-    jobName: "LCRA Overland",
-    description: "POI#1/T852-S-1",
-    weight: 17762,
-    initials: "UNK",
-    source: "RTX - Rhome Control Code List Summary"
-  },
-  {
-    controlCode: "AFS",
-    library: "RTX",
-    detailerLocation: "RTX",
-    fabLocation: "RTX",
-    activityDate: "06/30/2026",
-    status: "Shipped",
-    release: "AFS1",
-    customer: "Saber Power",
-    jobNumber: "VS26-OVE",
-    jobName: "LCRA Overland",
-    description: "150B/T816-S-1",
-    weight: 19897,
-    initials: "UNK",
-    source: "RTX - Rhome Control Code List Summary"
-  },
-  {
-    controlCode: "AFS1",
-    library: "RTX",
-    detailerLocation: "RTX",
-    fabLocation: "RTX",
-    activityDate: "07/20/2026",
-    status: "Invoiced",
-    release: "4",
-    customer: "Saber Power",
-    jobNumber: "VS26-OVE",
-    jobName: "LCRA Overland",
-    description: "150B/T816-S-1",
-    weight: 3600,
-    initials: "UNK",
-    source: "RTX - Rhome Control Code List Summary"
-  },
-  {
-    controlCode: "AFU",
-    library: "RTX",
-    detailerLocation: "RTX",
-    fabLocation: "RTX",
-    activityDate: "07/20/2026",
-    status: "Invoiced",
-    release: "6",
-    customer: "Saber Power",
-    jobNumber: "VS26-OVE",
-    jobName: "LCRA Overland",
-    description: "149B/T18-S-1",
-    weight: 18619,
-    initials: "UNK",
-    source: "RTX - Rhome Control Code List Summary"
-  },
-  {
-    controlCode: "AFW",
-    library: "RTX",
-    detailerLocation: "RTX",
-    fabLocation: "RTX",
-    activityDate: "06/30/2026",
-    status: "Shipped",
-    release: "AFW1",
-    customer: "Saber Power",
-    jobNumber: "VS26-OVE",
-    jobName: "LCRA Overland",
-    description: "POI#2/T853-S-1",
-    weight: 17762,
-    initials: "UNK",
-    source: "RTX - Rhome Control Code List Summary"
-  },
-  {
-    controlCode: "AFW1",
-    library: "RTX",
-    detailerLocation: "RTX",
-    fabLocation: "RTX",
-    activityDate: "06/30/2026",
-    status: "Shipped",
-    release: "AFW1",
-    customer: "Saber Power",
-    jobNumber: "VS26-OVE",
-    jobName: "LCRA Overland",
-    description: "POI#2/T853-S-1",
-    weight: 1588,
-    initials: "UNK",
-    source: "RTX - Rhome Control Code List Summary"
-  }
-];
-
 function defaultBundlePlanner() {
-  const bundles = drilledPierBundleRows.map(([code, description, weight, trailer], index) => ({
-    id: `pier-${code.toLowerCase()}`,
-    tag: code,
-    controlCode: code,
-    scanCode: ["1516900001", "1516970001", "1516990001"][index] || "",
-    description,
-    pieces: "",
-    weight,
-    trailer,
-    status: index < 2 ? "Staged" : "Planned",
-    process: {
-      received: index < 2,
-      cut: index < 2,
-      fabricated: index < 2,
-      qc: false,
-      staged: index < 2,
-      loaded: false,
-      shipped: false
-    },
-    rejectedPieces: 0,
-    rejectReason: "None",
-    qualityNotes: "",
-    notes: "",
-    items: []
-  }));
   return {
-    jobName: "IPA HVDC Delta UT - Drilled Piers",
-    customer: "",
-    jobNumber: "",
-    detailer: "",
-    packageType: "Drilled Piers",
-    source: "Detailer package trial",
+    jobName: "", customer: "", jobNumber: "", detailer: "", packageType: "", source: "",
     maxBundleWeight: 0,
     maxBundleLength: "",
     tagRule: "",
@@ -1450,27 +795,14 @@ function defaultBundlePlanner() {
     imports: [],
     analysis: null,
     scanCodeSearch: "",
-    selectedJobId: "job-drilled-piers",
-    selectedSectionId: bundles[0]?.id || "",
-    jobs: [
-      {
-        id: "job-drilled-piers",
-        jobName: "IPA HVDC Delta UT - Drilled Piers",
-        customer: "",
-        jobNumber: "",
-        detailer: "",
-        packageType: "Drilled Piers",
-        source: "Detailer package trial",
-        imports: [],
-        analysis: null,
-        trailerSignoffs: {},
-        bundles
-      }
-    ],
-    bundles
+    selectedJobId: "",
+    selectedSectionId: "",
+    jobs: [],
+    bundles: []
   };
 }
 
+const initialWeek = currentWeekEnding();
 const defaultState = {
   auth: null,
   companyVerified: false,
@@ -1484,26 +816,26 @@ const defaultState = {
   foremanAliases: {},
   hiddenForemen: [],
   activityLog: [],
-  selectedWeek: "2026-07-03",
+  selectedWeek: initialWeek,
   selectedProductionJob: "",
   selectedProductionForeman: "",
   selectedEmployeeReport: "",
   selectedEmployeeReportArea: "all",
-  selectedEmployeeReportFromWeek: "2026-07-03",
-  selectedEmployeeReportToWeek: "2026-07-03",
-  selectedEmployeeReportFromDate: "2026-06-29",
-  selectedEmployeeReportToDate: "2026-07-03",
+  selectedEmployeeReportFromWeek: initialWeek,
+  selectedEmployeeReportToWeek: initialWeek,
+  selectedEmployeeReportFromDate: addDays(initialWeek, -4),
+  selectedEmployeeReportToDate: initialWeek,
   deliverableForeman: "all",
   deliverablePackage: "timesheets",
-  deliverableFromDate: "2026-06-29",
-  deliverableToDate: "2026-07-03",
+  deliverableFromDate: addDays(initialWeek, -4),
+  deliverableToDate: initialWeek,
   jobDraftType: "",
   selectedSafetyJob: "",
   selectedSafetyFormType: "JHA",
   selectedTrainingCourse: "",
   selectedTrainingTab: "library",
   selectedIraTab: "dashboard",
-  selectedIraJob: "wind-longspur",
+  selectedIraJob: "",
   selectedDrugTestingDepartment: "Rebar Fabrication",
   selectedAuditJob: "",
   selectedFieldAuditType: "",
@@ -1515,7 +847,7 @@ const defaultState = {
   selectedQualityJob: "",
   selectedQualityArea: "rebarFab",
   selectedEmployeeProfile: "",
-  selectedFoundationMapJob: "wind-laurel",
+  selectedFoundationMapJob: "",
   selectedFoundationId: "",
   foundationMapFilter: "All",
   foundationMapSetupMode: false,
@@ -1524,26 +856,16 @@ const defaultState = {
   foundationMapZoom: 1.5,
   foundationReportFrom: "",
   foundationReportTo: "",
-  setupForeman: "Lidio Barron",
+  setupForeman: "",
   selectedRole: "Foreman",
-  currentForeman: "Lidio Barron",
-  weeks: ["2026-07-03", "2026-07-10", "2026-07-17", "2026-07-24"],
-  people: defaultPeople,
+  currentForeman: "",
+  weeks: [initialWeek],
+  people: [],
   customDepartments: [],
   workerPositions: [],
-  jobLists: {
-    solarClients: ["Solar"],
-    solarJobNames: ["Solar Piles Demo Job"]
-  },
-  jobs: [
-    { id: "concho", name: "Concho Field Install", number: "CON-2026", customer: "Concho", area: "rebarInstall", jobType: "Wind Farm", status: "Active" },
-    { id: "bakersfield", name: "VS26-BRSFL - Bakersfield Sub Station", number: "VS26-BRSFL", customer: "Bakersfield", area: "rebarInstall", jobType: "T-line Substation", status: "Active" },
-    ...trialWindFarmJobs.map(trialWindFarmJobRecord),
-    { id: "buffalo-gap", name: "Buffalo Gap - IRA", number: "BG-IRA", customer: "Buffalo Gap", area: "rebarFab", jobType: "Wind Farm", status: "Active" },
-    { id: "laurel", name: "Laurel", number: "LAU-2026", customer: "Laurel", area: "rebarFab", jobType: "Commercial", status: "Active" },
-    { id: "solar-demo", name: "Solar Piles Demo Job", number: "SP-100", customer: "Solar", area: "solarPiles", status: "Active" }
-  ],
-  foundationMaps: [defaultLaurelFoundationMap()],
+  jobLists: { solarClients: [], solarJobNames: [] },
+  jobs: [],
+  foundationMaps: [],
   sheets: {},
   safetyForms: [],
   employeeIncidents: [],
@@ -1553,18 +875,13 @@ const defaultState = {
   trainingResults: [],
   deletedTrainingResultIds: [],
   trainingCertificateText: {},
-  iraApprentices: structuredClone(defaultIraApprentices),
+  iraApprentices: [],
   drugTestingRoster: [],
   drugTestingDraws: [],
   employeeDirectoryLinkedV141: false,
   qualityChecks: [],
   reimbursementRequests: [],
-  production: [
-    ...bakersfieldControlCodes,
-    { id: "p3", area: "rebarFab", foreman: "Daniel Medrano", jobId: "buffalo-gap", code: "ACA", description: "Operator pads bundle", planned: 3595, completed: 1800, weekly: 900, bundle: "B-104", bundleStatus: "In production", delay: "No delay", delayNote: "", status: "In Progress" },
-    { id: "p4", area: "rebarFab", foreman: "Hipolito Pereda", jobId: "laurel", code: "DYK", description: "Pier type bundle", planned: 6406, completed: 6406, weekly: 1200, bundle: "B-216", bundleStatus: "Shipped", delay: "No delay", delayNote: "", status: "Complete" },
-    { id: "p5", area: "solarPiles", foreman: "Daniel Medrano", jobId: "solar-demo", code: "ORCA-1001", description: "Solar pile batch", planned: 400, completed: 265, weekly: 80, delay: "No delay", delayNote: "", status: "In Progress" }
-  ],
+  production: [],
   bundlePlanner: defaultBundlePlanner()
 };
 
@@ -1764,7 +1081,7 @@ function mergeSharedState(remoteData) {
   const next = { ...structuredClone(state), ...shared };
   applyTrainingResultDeletions(next, state.deletedTrainingResultIds);
   const upgraded = upgradeState(next);
-  // Do not allow legacy demo seed migrations to restore data withheld by the server.
+  // Do not allow local defaults to restore data withheld by the server.
   if (state.auth?.role !== "Admin") SHARED_STATE_KEYS.forEach(key => { if (remoteData[key] !== undefined) upgraded[key] = structuredClone(remoteData[key]); });
   return upgraded;
 }
@@ -1775,14 +1092,8 @@ function applyTrainingResultDeletions(workspace, additionalIds = []) {
   workspace.trainingResults = (workspace.trainingResults || []).filter((result) => !deletedIds.has(result.id));
 }
 
-function remoteNeedsIraRosterMigration(remoteData) {
-  const jobs = remoteData?.jobs || [];
-  return jobs.some((job) => defaultIraRostersByJob[job.id] && Number(job.iraRosterSeedVersion || 0) < 1);
-}
-
 function applyRemoteState(remoteData) {
   if (!remoteData) return;
-  const shouldPushIraRosterMigration = state.auth?.role === "Admin" && remoteNeedsIraRosterMigration(remoteData);
   const next = mergeSharedState(remoteData);
   const active = document.activeElement;
   const isEditing = active && ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName);
@@ -1795,7 +1106,6 @@ function applyRemoteState(remoteData) {
   cacheWorkspaceForAccess();
   render();
   restoreFoundationView(foundationView);
-  if (shouldPushIraRosterMigration) pushCloud(true);
 }
 
 async function workspaceRequest(action, payload = {}) {
@@ -1966,7 +1276,7 @@ function upgradeState(next, resetToCurrentWeek = false) {
   next.selectedTrainingCourse = next.selectedTrainingCourse || "";
   next.selectedTrainingTab = next.selectedTrainingTab || "library";
   next.selectedIraTab = ["dashboard", "apprentices", "rosters", "classification"].includes(next.selectedIraTab) ? next.selectedIraTab : "dashboard";
-  next.selectedIraJob = next.selectedIraJob || "wind-longspur";
+  next.selectedIraJob = next.selectedIraJob || "";
   next.selectedIraClassificationArea = next.selectedIraClassificationArea || "rebarInstall";
   if (next.selectedIraClassificationArea !== "all" && (!areas[next.selectedIraClassificationArea] || areas[next.selectedIraClassificationArea].archived)) next.selectedIraClassificationArea = "rebarInstall";
   if (!next.selectedDrugTestingDepartment || next.selectedDrugTestingDepartment === "Rebar") next.selectedDrugTestingDepartment = "Rebar Fabrication";
@@ -1982,7 +1292,7 @@ function upgradeState(next, resetToCurrentWeek = false) {
   next.selectedQualityJob = next.selectedQualityJob || "";
   next.selectedQualityArea = next.selectedQualityArea || "rebarFab";
   next.selectedEmployeeProfile = next.selectedEmployeeProfile || "";
-  next.selectedFoundationMapJob = next.selectedFoundationMapJob || "wind-laurel";
+  next.selectedFoundationMapJob = next.selectedFoundationMapJob || "";
   next.selectedFoundationId = next.selectedFoundationId || "";
   next.foundationMapFilter = ["All", ...(window.FoundationProgress?.STATUSES || [])].includes(next.foundationMapFilter) ? next.foundationMapFilter : "All";
   next.foundationMapSetupMode = Boolean(next.foundationMapSetupMode);
@@ -2039,7 +1349,7 @@ function upgradeState(next, resetToCurrentWeek = false) {
     accreditedBy: result.accreditedBy || "",
     accreditedAt: result.accreditedAt || ""
   }));
-  next.iraApprentices = (next.iraApprentices || structuredClone(defaultIraApprentices)).map((apprentice, index) => ({
+  next.iraApprentices = (next.iraApprentices || []).map((apprentice, index) => ({
     id: apprentice.id || `ira-apprentice-${Date.now()}-${index}`,
     apprenticeNumber: String(apprentice.apprenticeNumber || "").trim(),
     name: String(apprentice.name || "").trim(),
@@ -2122,7 +1432,6 @@ function upgradeState(next, resetToCurrentWeek = false) {
     ...(next.bundlePlanner.openPanels || {})
   };
   next.bundlePlanner.bundles = next.bundlePlanner.bundles.map((bundle, index) => {
-    const sampleScanCode = ["1516900001", "1516970001", "1516990001"][index] || "";
     return {
     pieces: "",
     process: {},
@@ -2130,7 +1439,7 @@ function upgradeState(next, resetToCurrentWeek = false) {
     rejectReason: "None",
     qualityNotes: "",
     ...bundle,
-    scanCode: bundle.scanCode || sampleScanCode,
+    scanCode: bundle.scanCode || "",
     process: {
       received: bundle.process?.received || ["Received", "Cut", "Bent/Fabricated", "QC checked", "Staged", "Loaded", "Shipped"].includes(bundle.status),
       cut: bundle.process?.cut || ["Cut", "Bent/Fabricated", "QC checked", "Staged", "Loaded", "Shipped"].includes(bundle.status),
@@ -2147,9 +1456,12 @@ function upgradeState(next, resetToCurrentWeek = false) {
     items: bundle.items || []
   };
   });
+  // Preserve single-job workspaces without manufacturing an empty fabrication job.
+  const hasLegacyPackage = next.bundlePlanner.jobName || next.bundlePlanner.imports.length ||
+    next.bundlePlanner.bundles.length || next.bundlePlanner.analysis;
   next.bundlePlanner.jobs = next.bundlePlanner.jobs?.length
     ? next.bundlePlanner.jobs
-    : [
+    : hasLegacyPackage ? [
         {
           id: `job-${Date.now()}`,
           jobName: next.bundlePlanner.jobName || "Untitled fabrication job",
@@ -2162,7 +1474,7 @@ function upgradeState(next, resetToCurrentWeek = false) {
           analysis: next.bundlePlanner.analysis || null,
           bundles: next.bundlePlanner.bundles || []
         }
-      ];
+      ] : [];
   next.bundlePlanner.jobs = next.bundlePlanner.jobs.map((job, jobIndex) => {
     const bundles = (job.bundles?.length ? job.bundles : jobIndex === 0 ? next.bundlePlanner.bundles : []).map((bundle) => ({
       ...bundle,
@@ -2201,7 +1513,6 @@ function upgradeState(next, resetToCurrentWeek = false) {
   next.setupForeman = aliasName(next.setupForeman);
   next.jobs = next.jobs || [];
   next.jobs = (next.jobs || []).map((job) => {
-    const defaultRoster = defaultIraRostersByJob[job.id];
     const savedRoster = Array.isArray(job.iraRoster)
       ? job.iraRoster.map((worker, index) => ({
           id: worker.id || `ira-worker-${job.id}-${index}`,
@@ -2210,22 +1521,18 @@ function upgradeState(next, resetToCurrentWeek = false) {
           addedBy: worker.addedBy || ""
         })).filter((worker) => worker.name)
       : [];
-    const needsRosterMigration = defaultRoster && Number(job.iraRosterSeedVersion || 0) < 1;
-    const shouldSeedRoster = needsRosterMigration && !savedRoster.length;
     return {
       ...job,
       jobType: job.jobType || defaultJobTypeForArea(job.area),
       foundationIds: job.foundationIds || [],
       customTracking: job.customTracking || [],
       documents: job.documents || [],
-      iraRequired: needsRosterMigration ? true : (job.iraRequired ?? ["wind-longspur", "longspur", "wind-four-horizons-ira", "four-horizons-wind", "four-horizons-west", "four-horizons-substation"].includes(job.id)),
+      iraRequired: (job.iraRequired ?? ["wind-longspur", "longspur", "wind-four-horizons-ira", "four-horizons-wind", "four-horizons-west", "four-horizons-substation"].includes(job.id)),
       iraMinimumPercent: Number(job.iraMinimumPercent ?? 15),
       iraMaximumPercent: Number(job.iraMaximumPercent ?? 20),
-      iraRosterSeedVersion: defaultRoster ? 1 : Number(job.iraRosterSeedVersion || 0),
-      iraRosterSourceDate: job.iraRosterSourceDate || defaultRoster?.sourceDate || "",
-      iraRoster: shouldSeedRoster
-        ? defaultRoster.workers.map((name, index) => ({ id: `ira-worker-${job.id}-${index + 1}`, name, addedAt: "Imported roster", addedBy: "CrewForge" }))
-        : savedRoster
+      iraRosterSeedVersion: Number(job.iraRosterSeedVersion || 0),
+      iraRosterSourceDate: job.iraRosterSourceDate || "",
+      iraRoster: savedRoster
     };
   });
   if (!next.jobs.some((job) => job.id === next.selectedIraJob && job.iraRequired)) {
@@ -2281,19 +1588,9 @@ function upgradeState(next, resetToCurrentWeek = false) {
     machines: Array.isArray(person.machines) ? person.machines : [],
     manualBadges: Array.isArray(person.manualBadges) ? person.manualBadges : []
   }));
-  next.people = next.people.filter((person) => !isFictitiousEmployeeName(person.name));
-  next.people = next.people.filter((person) => {
-    const isFabricationArea = ["rebarFab", "solarPiles"].includes(person.area);
-    const isInstallationForeman = foremanNames.includes(person.name) && person.role === "Foreman";
-    return !(isFabricationArea && isInstallationForeman);
-  });
-  if (!next.employeeRosterClearedV126) {
-    next.people = [];
-    next.selectedEmployeeProfile = "";
-    next.employeeRosterClearedV126 = true;
-  }
   (next.drugTestingRoster || []).forEach((employee) => syncDrugEmployeeToPeople(employee, next));
   (next.people || []).forEach((person) => syncPersonToDrugTesting(person, next));
+  next.employeeRosterClearedV126 = true;
   next.employeeDirectoryLinkedV141 = true;
   next.sheets = next.sheets || {};
   Object.entries(next.sheets).forEach(([key, sheet]) => {
@@ -2313,17 +1610,11 @@ function upgradeState(next, resetToCurrentWeek = false) {
       reimbursement: Number(row.reimbursement) || 0,
       reimbursementNote: row.reimbursementNote || "",
       lightDuty: row.lightDuty || {}
-    })).filter((row) => !isFictitiousEmployeeName(row.employee));
+    }));
   });
   next.jobs = next.jobs || [];
   next.production.forEach((item) => {
     item.foreman = aliasName(item.foreman);
-    if (item.area === "rebarFab" && foremanNames.includes(item.foreman)) {
-      item.foreman = rebarFabForemen[0];
-    }
-    if (item.area === "solarPiles" && foremanNames.includes(item.foreman)) {
-      item.foreman = solarPilesForemen[0];
-    }
     item.quantity = productionQuantity(item);
     if (item.completedQty === undefined) {
       const perPiece = unitWeight(item);
@@ -2339,83 +1630,6 @@ function upgradeState(next, resetToCurrentWeek = false) {
     next.advancesReconciledV1 = true;
   }
   return next;
-}
-
-function seedTrialWindFarmJobs(next) {
-  next.jobs = next.jobs || [];
-  trialWindFarmJobs.forEach((job) => {
-    if ((next.deletedSeedIds || []).includes(job.id)) return;
-    const exists = next.jobs.some((entry) => entry.area === "rebarInstall" && (entry.id === job.id || entry.name === job.name));
-    if (!exists) next.jobs.push(trialWindFarmJobRecord(job));
-  });
-}
-
-function seedCurrentWeekInstallationTrialData(next) {
-  const week = next.selectedWeek || defaultState.selectedWeek;
-  const weekStart = weekRangeDates(week).start;
-  const shouldSeedHours = week === trialSeedWeek;
-  if (!next.weeks.includes(week)) {
-    next.weeks.push(week);
-    next.weeks.sort();
-  }
-
-  const installationPeople = next.people.filter((person) => person.area === "rebarInstall");
-  installationPeople.forEach((person, index) => {
-    if (!person.skipTrialPayRate && !Number(person.hourlyRate)) person.hourlyRate = trialHourlyRate(person, index);
-  });
-
-  foremanNames.forEach((foreman, foremanIndex) => {
-    const crewName = crewNameForForeman(foreman);
-    const key = `rebarInstall:${week}:${normalizeForemanName(foreman)}`;
-    const expectedPeople = installationPeople.filter((person) => person.group === crewName || person.name === foreman);
-    if (!expectedPeople.length) return;
-    if (!next.sheets[key]) {
-      next.sheets[key] = {
-        area: "rebarInstall",
-        week,
-        weekStart,
-        jobId: "concho",
-        foreman,
-        group: crewName,
-        status: "Draft",
-        rows: expectedPeople.map((person, rowIndex) => trialTimesheetRow(person, foremanIndex, rowIndex, shouldSeedHours))
-      };
-      return;
-    }
-
-    const sheet = next.sheets[key];
-    sheet.area = "rebarInstall";
-    sheet.week = week;
-    sheet.weekStart = sheet.weekStart || weekStart;
-    sheet.foreman = foreman;
-    sheet.group = crewName;
-    sheet.status = sheet.status || "Draft";
-    sheet.rows = sheet.rows || [];
-    const existingNames = new Set(sheet.rows.map((row) => row.employee));
-    expectedPeople.forEach((person, rowIndex) => {
-      if (!existingNames.has(person.name)) {
-        sheet.rows.push(trialTimesheetRow(person, foremanIndex, rowIndex, shouldSeedHours));
-      }
-    });
-    sheet.rows.forEach((row, rowIndex) => {
-      const shouldFillTrial = shouldSeedHours && !rowHasManualTimeData(row);
-      if (shouldFillTrial && !Number(row.perDiem)) row.perDiem = trialPerDiemForRow(foremanIndex, rowIndex);
-      if (shouldFillTrial) applyTrialHours(row, foremanIndex, rowIndex);
-    });
-  });
-}
-
-function trialHourlyRate(person, index) {
-  if (person.role === "Foreman") return 35;
-  return 28 + (index % 8);
-}
-
-function trialPerDiemForRow(foremanIndex, rowIndex) {
-  return trialPerDiems[(foremanIndex + rowIndex) % trialPerDiems.length];
-}
-
-function trialHoursForRow(foremanIndex, rowIndex) {
-  return trialWeekHourPatterns[(foremanIndex + rowIndex) % trialWeekHourPatterns.length];
 }
 
 function rowHasManualTimeData(row) {
@@ -2444,45 +1658,6 @@ function clearTimesheetRowEntries(row) {
   row.lightDuty = {};
   row.clearedTimesheetEntry = true;
   row.manualTimesheetEntry = true;
-}
-
-function applyTrialHours(row, foremanIndex, rowIndex) {
-  const pattern = trialHoursForRow(foremanIndex, rowIndex);
-  days.forEach((day) => {
-    row[day] = pattern[day] || 0;
-  });
-  row.manualTimesheetEntry = false;
-  row.clearedTimesheetEntry = false;
-}
-
-function trialTimesheetRow(person, foremanIndex, rowIndex, seedHours = true) {
-  const row = {
-    employee: person.name,
-    roleOverride: "",
-    mon: 0,
-    tue: 0,
-    wed: 0,
-    thu: 0,
-    fri: 0,
-    sat: 0,
-    sun: 0,
-    pto: 0,
-    sick: 0,
-    perDiem: 0,
-    reimbursement: 0,
-    reimbursementNote: "",
-    lightDuty: {},
-    borrowed: false,
-    notes: ""
-  };
-  if (seedHours) {
-    row.perDiem = trialPerDiemForRow(foremanIndex, rowIndex);
-    applyTrialHours(row, foremanIndex, rowIndex);
-  } else {
-    row.manualTimesheetEntry = true;
-    row.clearedTimesheetEntry = true;
-  }
-  return row;
 }
 
 function saveState() {
@@ -2664,10 +1839,6 @@ function normalizeForemanName(name) {
   if (name === "Solar Piles Night Foreman") return "Hipolito Pereda";
   if (name === "Cruz Orosco") return "Cruz Orozco";
   return name === "Willie Vargas" ? "Wilfredo Vargas" : name;
-}
-
-function isFictitiousEmployeeName(name) {
-  return fictitiousEmployeeNames.has(normalizeForemanName(name));
 }
 
 function normalizeCrewName(group) {
@@ -3547,11 +2718,12 @@ function renderLogin() {
 function authFromSupabaseUser(user) {
   const appMetadata = user?.app_metadata || {};
   const email = String(user?.email || "").toLowerCase();
-  const companyCode = String(appMetadata.company_code || (email === ownerEmail ? "VALOR" : "")).toUpperCase();
+  const companyCode = String(appMetadata.company_code || "").toUpperCase();
   const platformOwner = appMetadata.is_owner === true && companyCode === "VALOR";
   const role = platformOwner ? "Admin" : ["Admin", "Safety", "Quality", "Foreman", "Management", "Payroll", "Custom"].includes(appMetadata.role)
     ? appMetadata.role
-    : email === ownerEmail ? "Admin" : "Safety";
+    : "";
+  if (!user?.id || !companyCode || !role) return null;
   const area = role === "Foreman" && areas[appMetadata.area] ? appMetadata.area : "";
   const jobIds = role === "Foreman" && Array.isArray(appMetadata.job_ids)
     ? [...new Set(appMetadata.job_ids.map((jobId) => String(jobId || "").trim()).filter(Boolean))]
@@ -3566,12 +2738,12 @@ function authFromSupabaseUser(user) {
     jobIds,
     companyCode,
     platformOwner,
-    isOwner: appMetadata.is_owner === true || email === ownerEmail
+    isOwner: platformOwner
   };
 }
 
 function isOwnerAccount() {
-  return Boolean(state.auth?.isOwner || String(state.auth?.email || "").toLowerCase() === ownerEmail);
+  return Boolean(state.auth?.isOwner);
 }
 
 function isValorPlatformOwner(account = state.auth) {
@@ -3613,7 +2785,7 @@ async function loginWithPassword() {
     return;
   }
   const account = authFromSupabaseUser(data.user);
-  const company = account.companyCode ? await resolveCompanyCode(account.companyCode) : null;
+  const company = account?.companyCode ? await resolveCompanyCode(account.companyCode) : null;
   if (!currentAttempt()) return;
   if (!company || company.code !== account.companyCode) {
     try { await cloud.auth.signOut({ scope: "local" }); }
@@ -7396,13 +6568,13 @@ function renderBundlePlanner() {
   const analysisRows = analysis?.rows || [];
   const parserStatus = analysis
     ? `${analysis.status} · ${analysis.rows?.length || 0} rows · ${analysis.analyzedAt || ""}`
-    : "Waiting for Analyze package";
+    : "Manual entry / Captura manual";
   return `
     <section class="panel bundle-planner package-planner rebar-tracker">
       <div class="split">
         <div>
           <h2>${t("Rebar Fabrication Tracking", "Rastreo de fabricacion de varilla")}</h2>
-          <p class="sub">Upload the detailer package, build the bundle/tag library, scan tags through shop steps, track quality rejects, then assign approved bundles to trailers.</p>
+          <p class="sub">Build the bundle/tag library, scan tags through shop steps, track quality rejects, then assign approved bundles to trailers.</p>
         </div>
         <div class="button-pair">
           <button class="secondary-action" id="showBundleJobs" type="button">${t("Jobs", "Trabajos")}</button>
@@ -7442,7 +6614,7 @@ function renderBundlePlanner() {
       <div class="planner-section section-gap">
         <div>
           <h3>${t("2. Job / package setup", "2. Configuracion del trabajo")}</h3>
-          <p class="sub">These fields can stay blank during testing. Later they should come from the uploaded detailer package when possible.</p>
+          <p class="sub">${t("Use the details from the project documents.", "Use los datos de los documentos del proyecto.")}</p>
         </div>
         <div class="form-grid">
           <label>Job / package<span class="es">Trabajo / paquete</span><input id="bundleJobName" value="${job?.jobName || ""}" ${setupDisabled} /></label>
@@ -7456,17 +6628,15 @@ function renderBundlePlanner() {
 
       <div class="planner-section section-gap">
         <div>
-          <h3>${t("3. Upload / import detailer files", "3. Subir / importar archivos")}</h3>
-          <p class="sub">Upload the package, analyze the detailer files, review what CrewForge found, then import the rows into the live bundle library.</p>
+          <h3>${t("3. Detailer file register", "3. Registro de archivos del detallador")}</h3>
+          <p class="sub">${t("Only file names and sizes are recorded. Keep the original files.", "Solo se registran los nombres y tamaños de los archivos. Conserve los originales.")}</p>
         </div>
         <div class="form-grid">
           <label>Detailer package files<span class="es">Archivos del detallador</span><input id="packageUploadInput" type="file" multiple accept=".zip,.xls,.xlsx,.csv,.pdf,.cad" ${setupDisabled} /></label>
-          <label>Upload destination<span class="es">Destino de carga</span><input value="Future: Supabase Storage bucket detailer-packages" disabled /></label>
-          <label>Parser status<span class="es">Estado del analisis</span><input value="${parserStatus}" disabled /></label>
+          <label>Saved analysis<span class="es">Análisis guardado</span><input value="${parserStatus}" disabled /></label>
         </div>
         <div class="analysis-actions">
-          <button class="secondary-action" id="analyzePackage" type="button" ${setupDisabled}>${t("Analyze package", "Analizar paquete")}</button>
-          <button class="primary-action" id="importAnalyzedRows" type="button" ${analysisRows.length && canManage ? "" : "disabled"}>${t("Import reviewed rows", "Importar filas revisadas")}</button>
+          <p class="sub">${t("Enter control codes manually. Files do not generate rows.", "Capture los códigos de control a mano. Los archivos no generan filas.")}</p>
         </div>
         <div class="table-wrap compact-table-wrap section-gap">
           <table>
@@ -7485,7 +6655,7 @@ function renderBundlePlanner() {
                 <h3>${t("Extraction review", "Revision de extraccion")}</h3>
                 <p class="sub">${analysis.message || "Review these rows before importing them into the bundle library."}</p>
               </div>
-              <span class="tag">${analysis.source || "Trial parser"}</span>
+              <span class="tag">${analysis.source || "Saved analysis"}</span>
             </div>
             ${analysisRows.length ? `
               <div class="table-wrap compact-table-wrap">
@@ -7532,10 +6702,10 @@ function renderBundlePlanner() {
       <div class="planner-section section-gap">
         <div>
           <h3>${t("5. Scan / lookup bundle", "5. Escanear / buscar paquete")}</h3>
-          <p class="sub">For the trial, paste or type the DataMatrix/QR content from a scan. Later the phone camera scanner should fill this automatically.</p>
+          <p class="sub">${t("Paste or enter the scanned DataMatrix or QR code.", "Pegue o escriba el código DataMatrix o QR escaneado.")}</p>
         </div>
         <div class="form-grid">
-          <label>Scan code, tag, or control code<span class="es">Codigo escaneado, etiqueta, o codigo</span><input id="bundleScanCodeSearch" value="${planner.scanCodeSearch || ""}" placeholder="Example: 1516990001 or UTA" /></label>
+          <label>Scan code, tag, or control code<span class="es">Codigo escaneado, etiqueta, o codigo</span><input id="bundleScanCodeSearch" value="${planner.scanCodeSearch || ""}" placeholder="Code / Código" /></label>
           <label>Matched bundle<span class="es">Paquete encontrado</span><input id="bundleScanMatchResult" value="${scanMatch ? `${scanMatch.tag || scanMatch.controlCode} - ${bundleCurrentStatus(scanMatch)}` : "No match yet"}" disabled /></label>
           <label>Quality rejects<span class="es">Rechazos de calidad</span><input id="bundleScanRejectResult" value="${scanMatch ? `${number(scanMatch.rejectedPieces || 0)} rejected pieces` : "Scan a bundle first"}" disabled /></label>
         </div>
@@ -11894,7 +11064,7 @@ function editEmployeeProfile() {
     event.preventDefault();
     if(form.inert || state.auth?.uid!==uid || generation!==cloudSessionGeneration || !isFullWorkspaceRole())return;
     const name=fields.employee.value.trim(),role=fields.position.value,group=fields.crew.value;
-    if(!name || isFictitiousEmployeeName(name) || normalizeForemanName(name)!==name || state.people.some(p=>p!==person && sameName(name,p.name) && name!==original)){
+    if(!name || normalizeForemanName(name)!==name || state.people.some(p=>p!==person && sameName(name,p.name) && name!==original)){
       error.textContent="Use a unique employee name / Use un nombre único"; return;
     }
     if(crew && person.role==="Foreman" && role!=="Foreman" &&
@@ -12581,8 +11751,6 @@ function bindTabEvents() {
   if ($("createBundleJob")) $("createBundleJob").addEventListener("click", createBundleJob);
   if ($("addBundleSection")) $("addBundleSection").addEventListener("click", addBundleSection);
   if ($("addBundleItem")) $("addBundleItem").addEventListener("click", addBundleItem);
-  if ($("analyzePackage")) $("analyzePackage").addEventListener("click", analyzeDetailerPackage);
-  if ($("importAnalyzedRows")) $("importAnalyzedRows").addEventListener("click", importAnalyzedPackageRows);
   if ($("addTrailer")) $("addTrailer").addEventListener("click", addTrailerToPlanner);
   if ($("addTrailerFromCode")) $("addTrailerFromCode").addEventListener("click", addTrailerToPlanner);
   if ($("autoAssignTrailers")) $("autoAssignTrailers").addEventListener("click", autoAssignTrailers);
@@ -13142,7 +12310,7 @@ function recordPackageUpload(event) {
       id: `package-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       name: file.name,
       size: file.size,
-      status: "Recorded for parser",
+      status: "Recorded / Registrado",
       addedAt
     }));
   if (!incoming.length) {
@@ -13170,175 +12338,6 @@ function deletePackageImport(fileId) {
   saveState();
   render();
   showToast("Upload removed");
-}
-
-function uploadedPackageNames() {
-  return (currentBundleJob()?.imports || []).map((file) => (file.name || "").toLowerCase());
-}
-
-function hasUploadedFileName(fragment) {
-  const normalized = fragment.toLowerCase();
-  return uploadedPackageNames().some((name) => name.includes(normalized));
-}
-
-function packageLooksLikeTlinePiers(job) {
-  const packageText = [job?.jobName, job?.jobNumber, job?.customer, job?.packageType, job?.source, ...uploadedPackageNames()].join(" ").toLowerCase();
-  return ["t-line", "tline", "substation", "pier", "piers", "rhome", "rhone", "overland", "lcra", "control code list summary", "img_1657"].some((fragment) => packageText.includes(fragment));
-}
-
-function hasKnownTlinePierTrialFile() {
-  return uploadedPackageNames().some((name) => ["img_1657.pdf", "img_1657"].some((fragment) => name.includes(fragment)));
-}
-
-function analyzeDetailerPackage() {
-  if (!canManageBundlePlanner()) {
-    showToast("Admin or Quality can analyze packages");
-    return;
-  }
-  const planner = state.bundlePlanner;
-  const job = currentBundleJob();
-  if (!job?.imports?.length) {
-    showToast("Upload the Bar List and CC List first");
-    return;
-  }
-
-  const hasPhilipPackage = uploadedPackageNames().some((name) => name.includes("philip wind project"));
-  const hasCcList = hasUploadedFileName("cc list");
-  const hasBarList = hasUploadedFileName("bar list");
-  const hasTlinePierPackage = hasKnownTlinePierTrialFile() || (packageLooksLikeTlinePiers(job) && (hasCcList || hasUploadedFileName("control code")));
-
-  if (!hasPhilipPackage && !hasTlinePierPackage) {
-    job.analysis = {
-      status: "Needs parser template",
-      source: "No supported package pattern found",
-      analyzedAt: timestamp(),
-      rows: [],
-      message: "CrewForge recorded the files, but this trial parser only knows the Philip Wind and T-line pier Control Code List Summary formats right now."
-    };
-    syncBundlePlannerFromJob(job);
-    logActivity("Detailer package analysis blocked", { job: job.jobName, field: "unsupported package" });
-    saveState();
-    render();
-    showToast("This package needs a parser template");
-    return;
-  }
-
-  if (hasTlinePierPackage && (!hasPhilipPackage || hasKnownTlinePierTrialFile() || /t-?line|substation|pier|rhome|rhone|overland|lcra/i.test([job.jobName, job.packageType, job.source, uploadedPackageNames().join(" ")].join(" ")))) {
-    const rows = structuredClone(rhoneTlinePierTrialRows);
-    const totalWeight = rows.reduce((sum, row) => sum + (Number(row.weight) || 0), 0);
-    job.analysis = {
-      status: "Ready for review",
-      source: "T-line pier Control Code List Summary",
-      analyzedAt: timestamp(),
-      rows,
-      message: `CrewForge found ${rows.length} T-line pier control-code rows from the summary sheet, including status, release, customer, job, description, and ${number(totalWeight)} lbs total.`
-    };
-    job.jobName = job.jobName || "RTX - Rhome T-line Piers";
-    job.customer = job.customer || "Saber Power";
-    job.jobNumber = job.jobNumber || "VS26-OVE";
-    job.detailer = job.detailer || "RTX";
-    job.packageType = "T-line Substation Piers";
-    job.source = "Parsed Control Code List Summary trial";
-    planner.maxTrailerWeight = Number(planner.maxTrailerWeight) || 48000;
-    syncBundlePlannerFromJob(job);
-    logActivity("Detailer package analyzed", { job: job.jobName, field: `${rows.length} T-line pier rows` });
-    saveState();
-    render();
-    showToast(`${rows.length} T-line pier rows ready to review`);
-    return;
-  }
-
-  const rows = structuredClone(philipWindTrialRows);
-  job.analysis = {
-    status: hasBarList ? "Ready for review" : "Partial review",
-    source: hasBarList ? "Philip Wind CC List + Bar List" : "Philip Wind CC List",
-    analyzedAt: timestamp(),
-    rows,
-    message: hasBarList
-      ? "CrewForge found the six Philip Wind control-code sections from the CC List and matched them to the Bar List summaries."
-      : "CrewForge found the CC List rows. Add the Bar List PDF for a stronger extraction check."
-  };
-  job.jobName = "Philip Wind Project - Rebar Fabrication Trial";
-  job.customer = job.customer || "Unknown Customer";
-  job.jobNumber = "VS26-PHILP";
-  job.detailer = job.detailer || "adm";
-  job.packageType = "Wind Farm Rebar Fabrication";
-  job.source = "Parsed trial package";
-  planner.maxTrailerWeight = Number(planner.maxTrailerWeight) || 48000;
-  syncBundlePlannerFromJob(job);
-  logActivity("Detailer package analyzed", { job: job.jobName, field: `${rows.length} rows` });
-  saveState();
-  render();
-  showToast(`${rows.length} rows ready to review`);
-}
-
-function processFromImportedStatus(status = "") {
-  const normalized = status.toLowerCase();
-  const shipped = normalized.includes("shipped");
-  return {
-    received: shipped,
-    cut: shipped,
-    fabricated: shipped,
-    qc: false,
-    staged: shipped,
-    loaded: shipped,
-    shipped
-  };
-}
-
-function importAnalyzedPackageRows() {
-  if (!canManageBundlePlanner()) {
-    showToast("Admin or Quality can import package rows");
-    return;
-  }
-  const planner = state.bundlePlanner;
-  const job = currentBundleJob();
-  const rows = job?.analysis?.rows || [];
-  if (!rows.length) {
-    showToast("Analyze the package first");
-    return;
-  }
-  const importedAt = Date.now();
-  job.bundles = rows.map((row, index) => ({
-    id: `import-${row.controlCode.toLowerCase()}-${importedAt}-${index}`,
-    tag: row.controlCode,
-    controlCode: row.controlCode,
-    release: row.release || "",
-    scanCode: row.scanCode || `${row.jobNumber || job.jobNumber || "JOB"}-${row.controlCode}-${index + 1}`,
-    description: row.description || "",
-    pieces: Number(row.pieces) || "",
-    completedQty: 0,
-    weight: Number(row.weight) || 0,
-    library: row.library || "",
-    detailerLocation: row.detailerLocation || "",
-    fabLocation: row.fabLocation || "",
-    activityDate: row.activityDate || "",
-    customer: row.customer || job.customer || "",
-    jobNumber: row.jobNumber || job.jobNumber || "",
-    jobName: row.jobName || job.jobName || "",
-    initials: row.initials || "",
-    trailer: "",
-    status: row.status || "Planned",
-    process: processFromImportedStatus(row.status),
-    rejectedPieces: 0,
-    rejectReason: "None",
-    qualityNotes: "",
-    notes: `Imported from ${row.source || "detailer package"}${row.activityDate ? ` · ${row.activityDate}` : ""}`,
-    items: []
-  }));
-  job.importedAt = timestamp();
-  planner.scanCodeSearch = "";
-  planner.selectedSectionId = job.bundles[0]?.id || "";
-  job.analysis = {
-    ...job.analysis,
-    status: "Imported",
-    message: `${rows.length} control-code rows were imported into the live bundle library. Scan codes can be replaced with the real DataMatrix values as tags are verified.`
-  };
-  syncBundlePlannerFromJob(job);
-  logActivity("Analyzed rows imported", { job: job.jobName, field: `${rows.length} bundles` });
-  saveState();
-  render();
-  showToast("Bundle library imported");
 }
 
 function updateBundleRow(event) {
@@ -14194,7 +13193,7 @@ function addPeopleInBulk(event) {
     const key = name.toLowerCase();
     if (knownNames.has(key)) continue;
     knownNames.add(key);
-    added.push({ name, role: "Unassigned", area: state.selectedArea, group, dol: false, hourlyRate: 0, skipTrialPayRate: true, certs: [], machines: [], manualBadges: [] });
+    added.push({ name, role: "Unassigned", area: state.selectedArea, group, dol: false, hourlyRate: 0, certs: [], machines: [], manualBadges: [] });
   }
   const skipped = names.length - added.length;
   if (!added.length) return showToast(`0 added; ${skipped} already listed or repeated. / 0 agregados; ${skipped} ya existen o se repiten.`);
@@ -14407,7 +13406,7 @@ async function uploadJobDocuments(event) {
   const files = Array.from(event.target.files || []);
   if (!job || !files.length) return;
 
-  const oversized = files.find((file) => file.size > MAX_DEMO_DOCUMENT_BYTES);
+  const oversized = files.find((file) => file.size > MAX_DOCUMENT_BYTES);
   if (oversized) {
     showToast(`${oversized.name} is over the 25 MB attachment limit`);
     event.target.value = "";
@@ -14448,7 +13447,7 @@ async function uploadJobDocuments(event) {
 
 async function filesToStoredAttachments(files) {
   const incoming = Array.from(files || []);
-  const oversized = incoming.find((file) => file.size > MAX_DEMO_DOCUMENT_BYTES);
+  const oversized = incoming.find((file) => file.size > MAX_DOCUMENT_BYTES);
   if (oversized) {
     showToast(`${oversized.name} is over the 25 MB attachment limit`);
     return null;
@@ -14897,7 +13896,7 @@ function updateShopInspectionTemplate(templateId) {
 function handleShopInspectionFileSelection(event) {
   const file = event.target.files?.[0];
   if (!file) return;
-  if (file.size > MAX_DEMO_DOCUMENT_BYTES) {
+  if (file.size > MAX_DOCUMENT_BYTES) {
     showToast(`${file.name} is over the 25 MB limit`);
     event.target.value = "";
     return;
@@ -16025,10 +15024,11 @@ async function bootstrapApp() {
   else if (!publicTrainingId && cloud) {
     try {
       const { data } = await cloud.auth.getSession();
-      const user = data?.session?.user;
+      // A locally stored session alone cannot establish a role.
+      const user = data?.session ? (await cloud.auth.getUser()).data?.user : null;
       if (user) {
         const account = authFromSupabaseUser(user);
-        const company = account.companyCode ? await resolveCompanyCode(account.companyCode) : null;
+        const company = account?.companyCode ? await resolveCompanyCode(account.companyCode) : null;
         if (company && company.code === account.companyCode && !explicitlySignedOut()) {
           if (!state.companyVerified || state.companyCode !== company.code) state = stateForCompany(company);
           state.auth = account;

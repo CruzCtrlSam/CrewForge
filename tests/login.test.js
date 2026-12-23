@@ -111,3 +111,15 @@ test("the owner can enter Valor and select a department when browser storage is 
   context.setArea("rebarFab");
   assert.deepEqual(screens, [["", "training"], ["rebarFab", "dashboard"]]);
 });
+
+test("email, user metadata and missing roles cannot grant clearance", () => {
+  const ctx = vm.createContext({ state: {}, areas: {}, ownerEmail: "staff@example.invalid" });
+  vm.runInContext(source.slice(source.indexOf("function authFromSupabaseUser"), source.indexOf("async function loginWithPassword")), ctx);
+  const user = {id: "staff", email: ctx.ownerEmail, user_metadata: {is_owner: true, role: "Admin"}};
+  for (const meta of [{}, {role:"Admin"}, {company_code:"VALOR"}, {company_code:"VALOR",role:"unknown"}]) {
+    assert.equal(ctx.authFromSupabaseUser({...user, app_metadata:meta}), null);
+  }
+  ctx.state.auth = ctx.authFromSupabaseUser({...user, app_metadata:{company_code:"OTHER", role:"Safety", is_owner:true}});
+  assert.equal(ctx.isOwnerAccount(), false);
+  assert.equal(ctx.state.auth.role, "Safety");
+});

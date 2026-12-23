@@ -193,22 +193,6 @@ button {
   overflow: hidden;
 }
 
-.trial-note {
-  display: grid;
-  gap: 4px;
-  border: 1px solid rgba(167, 123, 34, 0.35);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #f4f7f8;
-  padding: 12px;
-  font-size: 0.92rem;
-  font-weight: 750;
-}
-
-.trial-note span {
-  color: #c4ccd2;
-}
-
 .login-limit {
   margin-bottom: 0;
   font-size: 0.9rem;
