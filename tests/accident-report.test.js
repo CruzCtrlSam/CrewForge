@@ -18,7 +18,8 @@ function renderReport(record, summaryOnly = false) {
     fileSize: () => "1 KB",
     escapeHtml: (value) => String(value).replace(/</g, "&lt;").replace(/>/g, "&gt;")
   });
-  vm.runInContext(section("const accidentBodyPartCatalog", "const qcMachineTypes") +
+  vm.runInContext(section("function incidentDisplayLabel", "function renderLogin") +
+    section("const accidentBodyPartCatalog", "const qcMachineTypes") +
     section("function accidentBodyPartLabel", "function renderAccidentBodySelector") +
     section("function accidentSummaryFields", "function findJobDocument") +
     "\nprintAccidentReport(record, { summaryOnly })", context);
@@ -26,7 +27,7 @@ function renderReport(record, summaryOnly = false) {
 }
 
 test("incident printing uses compact rows and preserves narrative text", () => {
-  const html = renderReport({ date: "2026-12-08", location: "Shop", notes: "", files: [],
+  const html = renderReport({ type: "Accident Report", date: "2026-12-08", location: "Shop", notes: "", files: [],
     accident: { employee: "Worker", whatHappened: "First line\nSecond <line>", witnesses: "None" } });
   assert.match(html, /@page\s*\{ size: letter portrait/);
   assert.match(html, /<title>Incident Report - Worker<\/title>/);
@@ -36,8 +37,15 @@ test("incident printing uses compact rows and preserves narrative text", () => {
   assert.doesNotMatch(html, /<dt>Notes|>Attachments<|min-height/);
 });
 
+test("historical incident printouts do not use accident labels", () => {
+  const html = renderReport({ type: "Accident Report", historicalSource: "original.docx", location: "Shop",
+    accident: { employee: "Worker" } });
+  assert.match(html, /<title>Historical Incident - Worker<\/title>/);
+  assert.doesNotMatch(html, /Accident Report/);
+});
+
 test("printed summary comes first, and the standalone summary excludes investigation data", () => {
-  const record = { date: "2026-12-08", location: "Private incident location", notes: "Investigator notes",
+  const record = { type: "Accident Report", date: "2026-12-08", location: "Private incident location", notes: "Investigator notes",
     files: [{ name: "evidence.png", size: 1024 }],
     accident: { status: "Draft", employee: "Worker", department: "Skids", treatment: "First aid",
       yesNo: { continuedWork: "Yes" }, bodyPartSelections: ["rightIndexTip"],
