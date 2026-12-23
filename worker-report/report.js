@@ -124,6 +124,10 @@ menu.addEventListener("click", (event) => {
   pendingId = null;
   evidence = null;
   statusLine.textContent = "";
+  if (button.dataset.kind === "toolbox") {
+    if (company?.code) location.href = `../toolbox/?company=${encodeURIComponent(company.code)}`;
+    return;
+  }
   if (button.dataset.kind === "inspection") {
     selectedKind = null;
     reportForm.hidden = false;
