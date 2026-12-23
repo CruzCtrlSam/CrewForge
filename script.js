@@ -3508,6 +3508,12 @@ function incidentDisplayLabel(value) {
   }
 }
 
+function safetyIncidentLabel(record) {
+  return record.historicalSource
+    ? "Historical Incident"
+    : incidentDisplayLabel(record.type);
+}
+
 function renderLogin() {
   $("app").innerHTML = `
     <main class="login-screen">
@@ -10129,7 +10135,7 @@ const safetyCaseTypes = [
   ["Near Miss", "Near miss", "Casi accidente"],
   ["Property / Vehicle Damage", "Property or vehicle damage", "Dano material o vehicular"]
 ];
-const safetyCaseStatuses = ["Open", "Investigating", "Closed"];
+const safetyCaseStatuses = ["Open", "Investigating", "Reviewed", "Closed"];
 const safetyCasePages = [
   ["dashboard", "Dashboard", "Panel"],
   ["cases", "Cases", "Casos"],
@@ -10141,7 +10147,7 @@ let selectedSafetyCaseId = "";
 let safetyDashboardYear = "";
 let safetyRecordabilityFilter = "all";
 const safetyRecordabilityOptions = [
-  ["review", "Needs review", "Requiere revision"],
+  ["review", "Not classified", "Sin clasificar"],
   ["recordable", "Recordable", "Registrable"],
   ["nonrecordable", "Non-recordable", "No registrable"]
 ];
@@ -10201,7 +10207,7 @@ function safetyCasesForArea() {
 }
 
 function safetyCaseStatus(record) {
-  return record.caseReview?.status || "Open";
+  return record.caseReview?.status || (record.historicalSource ? "Reviewed" : "Open");
 }
 
 function safetyCaseActionOverdue(action, today) {
@@ -10238,7 +10244,7 @@ function renderValorSafetyDashboard(today) {
     </div>
     <div class="metric-grid section-gap">
       <article class="metric"><span>${t("Reported incidents", "Incidentes reportados")}</span><strong>${cases.length}</strong></article>
-      <article class="metric"><span>${t("Open cases", "Casos abiertos")}</span><strong>${cases.filter((record) => safetyCaseStatus(record) !== "Closed").length}</strong></article>
+      <article class="metric"><span>${t("Open cases", "Casos abiertos")}</span><strong>${cases.filter((record) => ["Open", "Investigating"].includes(safetyCaseStatus(record))).length}</strong></article>
       <article class="metric"><span>${t("Overdue actions", "Acciones vencidas")}</span><strong>${actions.filter((action) => safetyCaseActionOverdue(action, today)).length}</strong></article>
       ${safetyRecordabilityOptions.map(([id, en, es]) => `<article class="metric"><span>${t(en, es)}</span><strong>${injuries.filter((record) => safetyRecordability(record) === id).length}</strong></article>`).join("")}
     </div>
@@ -10352,7 +10358,7 @@ function renderSafetyCases() {
               <div><span class="tag">${escapeHtml(safetyCaseStatus(record))}</span>
               ${record.type === "Accident Report" ? `<span class="tag">${t(...safetyRecordabilityOptions.find(([id]) => id === safetyRecordability(record)).slice(1))}</span>` : ""}
               <h3>${escapeHtml(record.accident?.employee || record.location)}</h3>
-              <p class="sub">${escapeHtml(incidentDisplayLabel(record.type))} &middot; ${escapeHtml(record.date)} &middot; ${escapeHtml(record.location)}</p></div>
+              <p class="sub">${escapeHtml(safetyIncidentLabel(record))} &middot; ${escapeHtml(record.date)} &middot; ${escapeHtml(record.location)}</p></div>
               <div class="document-actions">
                 <button class="primary-action table-action" data-open-safety-case="${escapeHtml(record.id)}" type="button">${t("Open case", "Abrir caso")}</button>
               </div>
@@ -10865,7 +10871,7 @@ function safetyFormCard(form) {
   return `
     <article class="document-card">
       <div>
-        <span class="tag">${escapeHtml(incidentDisplayLabel(form.type))}</span>
+        <span class="tag">${escapeHtml(safetyIncidentLabel(form))}</span>
         <h3>${escapeHtml(location)}</h3>
         <p class="sub">${escapeHtml(form.date)} · ${escapeHtml(form.createdBy || "")}${form.notes ? ` · ${escapeHtml(form.notes)}` : ""}</p>
         ${accident ? `<p class="sub"><strong>${escapeHtml(accident.employee || "No employee")}</strong> · ${escapeHtml(accident.status || "Draft")} · ${escapeHtml(accident.location || "No location")}</p>` : ""}
@@ -14784,7 +14790,7 @@ async function addSafetyFormRecord() {
     logActivity(editing ? "Incident report edited" : record.type === "Accident Report" ? "Incident report saved" : "Safety record saved", {
       area: state.selectedArea,
       location,
-      field: incidentDisplayLabel(record.type),
+      field: safetyIncidentLabel(record),
       recordId: editing?.id || record.id,
       employee: accident?.employee || ""
     });
@@ -15455,7 +15461,7 @@ function printAccidentReport(record, { summaryOnly = false } = {}) {
       </div>
     </figure>`;
   });
-  const title = summaryOnly ? "Incident Management Summary" : "Incident Report";
+  const title = summaryOnly ? "Incident Management Summary" : safetyIncidentLabel(record);
   const summaryFields = accidentSummaryFields(record);
   const [narrativeLabel, narrativeValue] = summaryFields.pop();
   win.document.write(`

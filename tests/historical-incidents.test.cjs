@@ -6,6 +6,14 @@ const vm = require("node:vm");
 const source = fs.readFileSync(require.resolve("../script.js"), "utf8");
 const feature = source.slice(source.indexOf("const safetyRecordabilityOptions"), source.indexOf("function isSafetyCase"));
 
+test("historical cases default to reviewed independently of recordability", () => {
+  const start = source.indexOf("function safetyCaseStatus(");
+  const status = vm.runInNewContext(source.slice(start, source.indexOf("\n}", start) + 2) + "\nsafetyCaseStatus");
+  assert.equal(status({ historicalSource: "original.docx", recordability: "review" }), "Reviewed");
+  assert.equal(status({ historicalSource: "original.docx", caseReview: { status: "Investigating" } }), "Investigating");
+  assert.equal(status({}), "Open");
+});
+
 test("historical import validates the entire batch and skips matching cases", () => {
   const state = { auth: { role: "Safety" }, companyCode: "VALOR", safetyForms: [] };
   let saves = 0;
