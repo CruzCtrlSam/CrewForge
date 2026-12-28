@@ -10305,6 +10305,7 @@ function createIncidentFromWorkerReport(entry, recordability, osha) {
     report.followUp ? `Findings / notes: ${report.followUp}` : "",
     report.reporter ? `Reported by: ${report.reporter}` : "",
     report.foreman ? `Foreman: ${report.foreman}` : "",
+    report.foremanReported ? `Supervisor (worker-entered): ${report.foremanReported}` : "",
     `Source: Worker Safety Inbox report ${entry.id}`
   ].filter(Boolean).join("\n");
   const record = {

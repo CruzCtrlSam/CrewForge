@@ -17,7 +17,6 @@ const departments = {
   skids: ["Skids", "Skids"], rebarInstall: ["Rebar Installation", "Instalación de varilla"]
 };
 let company;
-let foremen = [];
 let pendingId;
 let evidence;
 let selectedKind;
@@ -84,8 +83,6 @@ companyForm.addEventListener("submit", async (event) => {
       statusLine.textContent = "Worker reporting is unavailable for that company name or code. / Verifique el nombre o código.";
       return;
     }
-    foremen = await workerRpc("list_worker_reporting_foremen", { p_company: company.code }).catch(() => []);
-    if (!Array.isArray(foremen)) foremen = [];
     companyForm.hidden = true;
     document.querySelector("#worker-company-name").textContent = company.name;
     menu.hidden = false;
@@ -168,7 +165,10 @@ function showReport(kind) {
       `<select name="template">${selectOptions(Object.values(fieldAuditTypes).map((type) =>
         [type.id, type.label + " / " + type.labelEs]))}</select>`) : ""}
     ${inspection ? '<div id="worker-checklist"></div>' : `
-      ${foremen.length ? field(["Your foreman / supervisor", "Su capataz / supervisor"], `<select name="foreman" required><option value="">Choose / Seleccione</option>${selectOptions(foremen.map((entry) => [entry.name, entry.name]))}</select>`) : ""}
+      ${field(["Your foreman / supervisor", "Su capataz / supervisor"], '<select name="foreman" aria-describedby="worker-supervisor-status" disabled></select>')}
+      <div id="worker-supervisor-status" role="status"></div>
+      <button class="secondary-action" type="button" id="worker-supervisor-retry" hidden>Retry supervisor list / Reintentar lista de supervisores</button>
+      <div id="worker-supervisor-manual" hidden>${field(["Supervisor name", "Nombre del supervisor"], '<input name="foremanOther" maxlength="120" minlength="2" disabled>')}</div>
       ${kind === "accident" ? field(["Person involved", "Persona involucrada"], '<input name="involved" maxlength="140">') : ""}
       ${field(["Type of incident", "Tipo de incidente"], `<select name="incidentType" required><option value="">Choose / Seleccione</option>${selectOptions(incidentTypes)}</select>`)}
       ${kind === "accident" ? field(["Injury or impact", "Lesión o impacto"], `<select name="impact" required><option value="">Choose / Seleccione</option>${selectOptions(injuryTypes)}</select>`) : ""}
@@ -180,6 +180,7 @@ function showReport(kind) {
     reportForm.elements.priority.value = "High";
     reportPriority.update(reportForm);
   }
+  if (!inspection) bindWorkerSupervisor();
   if (kind === "field-audit") {
     const template = reportForm.elements.template;
     const draw = () => {
@@ -215,6 +216,51 @@ function showReport(kind) {
   reportForm.querySelector("input")?.focus();
 }
 
+function bindWorkerSupervisor() {
+  const { area, foreman, foremanOther } = reportForm.elements;
+  const status = reportForm.querySelector("#worker-supervisor-status");
+  const retry = reportForm.querySelector("#worker-supervisor-retry");
+  const manual = reportForm.querySelector("#worker-supervisor-manual");
+  const code = company.code;
+  let request = 0;
+  const syncManual = () => {
+    manual.hidden = foreman.value !== "__other__";
+    foremanOther.disabled = manual.hidden;
+    foremanOther.required = !manual.hidden;
+    if (manual.hidden) foremanOther.value = "";
+  };
+  const refresh = async () => {
+    const revision = ++request, department = area.value;
+    foreman.disabled = true;
+    foreman.innerHTML = selectOptions([["", department ? "Loading / Cargando" : "Choose department first / Seleccione primero el departamento"]]);
+    syncManual();
+    retry.hidden = true;
+    status.textContent = "";
+    if (!Object.hasOwn(departments, department)) return;
+    const current = () => revision === request && foreman.isConnected && company?.code === code && area.value === department;
+    let names = [];
+    try {
+      const entries = await workerRpc("list_toolbox_foremen", { p_company: code, p_area: department });
+      if (!Array.isArray(entries)) throw Error("Invalid supervisor list");
+      names = [...new Set(entries.map(entry => typeof entry?.name === "string" ? entry.name.trim() : "")
+        .filter(name => name.length >= 2 && name.length <= 120))];
+      if (!current()) return;
+      if (!names.length) status.textContent = "No supervisors listed for this department. / No hay supervisores en la lista de este departamento.";
+    } catch {
+      if (!current()) return;
+      status.textContent = "Could not load supervisors. Retry or enter a name. / No se pudo cargar la lista. Reintente o escriba un nombre.";
+      retry.hidden = false;
+    }
+    foreman.innerHTML = selectOptions([["", "Choose if known / Seleccione si lo conoce"],
+      ...names.map(name => [name, name]), ["__other__", "Not listed / No aparece en la lista"]]);
+    foreman.disabled = false;
+  };
+  foreman.addEventListener("change", syncManual);
+  area.addEventListener("change", refresh);
+  retry.addEventListener("click", refresh);
+  refresh();
+}
+
 function writeChecklist(checks, choices) {
   document.querySelector("#worker-checklist").innerHTML = checks.map(([en, es], i) =>
     `<div class="worker-check">${field([en, es],
@@ -228,6 +274,17 @@ reportForm.addEventListener("submit", async (event) => {
   if (!selectedKind || !company || !button || button.disabled) return;
   const values = Object.fromEntries(new FormData(reportForm));
   const { area, ...report } = Object.fromEntries(Object.entries(values).filter(([key]) => !key.startsWith("check-")));
+  if (report.foreman === "__other__") {
+    report.foremanReported = report.foremanOther?.trim();
+    if (!report.foremanReported || report.foremanReported.length < 2) {
+      statusLine.textContent = "Enter the supervisor's name. / Escriba el nombre del supervisor.";
+      reportForm.elements.foremanOther.focus();
+      return;
+    }
+    delete report.foreman;
+  }
+  if (!report.foreman) delete report.foreman;
+  delete report.foremanOther;
   if (!report.potential) delete report.potential;
   report.department = departments[area] ? departments[area][0] : area;
   const equipment = selectedKind === "machine-inspection";

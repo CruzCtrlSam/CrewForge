@@ -4,7 +4,8 @@ const workerInboxKinds = {
 const workerInboxLabels = {
   priority: "Priority", potential: "Potential harm / Daño posible", department: "Department", reporter: "Submitted by", location: "Location", date: "Date", time: "Time", equipment: "Equipment",
   shift: "Shift", template: "Inspection template", involved: "Person involved", incidentType: "Type of incident",
-  impact: "Injury or potential impact", followUp: "Findings or follow-up"
+  impact: "Injury or potential impact", followUp: "Findings or follow-up",
+  foreman: "Supervisor", foremanReported: "Supervisor (worker-entered) / Supervisor (indicado por el trabajador)"
 };
 
 function workerPriorityBadge(priority) {

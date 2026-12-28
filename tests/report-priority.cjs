@@ -18,7 +18,7 @@ const fs = require("node:fs");
         }
         if (url.pathname.endsWith("/resolve_worker_reporting_company"))
           return route.fulfill({ json: { code: "VALOR", name: "Valor Steel" } });
-        if (url.pathname.endsWith("/list_worker_reporting_foremen")) return route.fulfill({ json: [] });
+        if (url.pathname.endsWith("/list_toolbox_foremen")) return route.fulfill({ json: [] });
         if (url.pathname.endsWith("/submit_worker_safety_report")) {
           sent.push(req.postDataJSON());
           return route.fulfill({ json: sent.at(-1).p_id });
