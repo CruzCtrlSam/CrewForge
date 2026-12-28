@@ -41,7 +41,6 @@ function bindCompanyRoster() {
   const options = (values, selected, empty, text = value => value) =>
     `<option value="">${escapeHtml(empty)}</option>` + setOptions([...new Set(values.filter(Boolean))], selected, value => escapeHtml(text(value)), escapeHtml);
   const id = p => p.id || JSON.stringify([p.area, p.name]);
-  const owner = isValorPlatformOwner();
   const supervisory = title => /(^|[^a-z])foreman([^a-z]|$)/i.test(title) || title.trim().toLowerCase() === "team lead";
   const reasonNeeded = (original, draft) => draft.area !== original.area ||
     draft.position !== original.position && (supervisory(original.position) || supervisory(draft.position));
@@ -50,7 +49,7 @@ function bindCompanyRoster() {
     const { original, draft } = view.edit;
     const dept = view.data.departments.find(item => item.id === draft.area);
     const lead = original.position === "Foreman";
-    const skipField = key => key === "area" && lead || key === "position" && !owner && supervisory(original.position) ||
+    const skipField = key => key === "area" && lead ||
       key === "group" && draft.position === "Foreman" && dept?.mode === "crew";
     const select = (key, choices, empty, text) => {
       const labels = choiceLabel[key];

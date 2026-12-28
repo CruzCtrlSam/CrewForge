@@ -9,18 +9,17 @@ const shopShifts = ["Day Shift", "Night Shift"];
 
 export const canUseRoster = (ctx, company = ctx.company) => Boolean(ctx.uid && ctx.company && company === ctx.company &&
   (ctx.role === "Payroll" || (ctx.role === "Admin" && ctx.company === "VALOR" && ctx.platformOwner === true)));
-const canAssignForeman = ctx => canUseRoster(ctx) && ctx.role === "Admin" && ctx.platformOwner === true;
 const supervisory = position => /(^|[^a-z])foreman([^a-z]|$)/i.test(position) || normalize(position) === "team lead";
 
-function departmentRows(data, ctx) {
+function departmentRows(data) {
   const known = Object.entries(labels).map(([id, label]) => ({ id, label, archived: false }));
   for (const p of rows(data.customDepartments)) {
     if (p?.id && p.label && !known.some(d => d.id === p.id)) known.push({ id: p.id, label: p.label, archived: p.archived === true });
   }
   return known.map(d => ({ ...d, mode: d.id === "rebarInstall" ? "crew" : "shift",
-    positions: [...new Set([...(canAssignForeman(ctx) ? ["Foreman"] : []), ...(d.id === "rebarInstall" ? fieldRoles : shopRoles),
+    positions: [...new Set(["Foreman", ...(d.id === "rebarInstall" ? ["General Foreman", ...fieldRoles] : shopRoles),
       ...rows(data.workerPositions).filter(p => p?.area === d.id && !p.archived && typeof p.name === "string").map(p => p.name)])]
-      .filter(p => !supervisory(p) || (canAssignForeman(ctx) && (p === "Foreman" || normalize(p) !== "foreman"))),
+      .filter(p => p === "Foreman" || normalize(p) !== "foreman"),
     groups: d.id === "rebarInstall" ? rows(data.people).filter(p => p?.area === d.id && p.role === "Foreman" && typeof p.name === "string")
       .map(p => p.name + " Crew").sort() : shopShifts
   }));
@@ -28,12 +27,12 @@ function departmentRows(data, ctx) {
 
 export function readRoster(data, ctx) {
   if (!canUseRoster(ctx)) return null;
-  return { departments: departmentRows(data, ctx), people: rows(data.people).filter(p => typeof p?.name === "string" && p.name.trim()).map(p => ({
+  return { departments: departmentRows(data), people: rows(data.people).filter(p => typeof p?.name === "string" && p.name.trim()).map(p => ({
     ...(p.rosterId ? { id: p.rosterId } : {}), name: p.name, area: p.area || "", position: p.role || "", group: p.group || ""
   })) };
 }
 
-export function editRoster(data, ctx, edit, now = new Date()) {
+export function editRoster(data, ctx, edit, now = new Date(), hasForemanLogin) {
   if (!canUseRoster(ctx)) return { status: 403, error: "Roster access denied." };
   const { original, changes } = edit || {};
   if (!original || !changes || Array.isArray(changes) || typeof changes !== "object" ||
@@ -56,8 +55,7 @@ export function editRoster(data, ctx, edit, now = new Date()) {
   const supervisoryChange = positionChanged && (supervisory(before.position) || supervisory(after.position)) ||
     transfer && (supervisory(before.position) || supervisory(after.position));
   const reason = typeof edit.reason === "string" ? edit.reason.trim() : "";
-  const department = departmentRows(data, ctx).find(d => d.id === after.area);
-  if (supervisoryChange && !canAssignForeman(ctx)) return { status: 403, error: "Only the Platform Owner can change a supervisory position." };
+  const department = departmentRows(data).find(d => d.id === after.area);
   if (!after.name || after.name.length > 120 || /[:<>\x00-\x1f]/.test(after.name) || Object.hasOwn(Object.prototype, after.name) ||
       (after.name !== before.name && people.some(p => p && p !== person && normalize(p.name) === normalize(after.name))) ||
       (transfer && (!department || department.archived)) ||
@@ -69,6 +67,10 @@ export function editRoster(data, ctx, edit, now = new Date()) {
   }
   if (before.position === "Foreman" && !positionChanged && before.group !== after.group && department?.mode === "crew") {
     return { status: 400, error: "A field foreman's crew follows their name." };
+  }
+  if (positionChanged && [before.position, after.position].includes("Foreman")) {
+    if (hasForemanLogin === undefined) return { verifyForeman: { area: after.area, names: [before.name, after.name] } };
+    if (hasForemanLogin) return { status: 409, error: "This employee matches an existing Foreman login. Review that account's clearance before changing this title." };
   }
   if (before.position === "Foreman" && positionChanged && department?.mode === "crew" &&
       (people.some(p => p !== person && p?.area === before.area && p.group === before.name + " Crew") ||
@@ -101,4 +103,13 @@ export function editRoster(data, ctx, edit, now = new Date()) {
     changes: Object.fromEntries(fields.map(field => [field, { from: before[field], to: after[field] }])), ...((transfer || supervisoryChange) ? { reason } : {}) };
   next.employeeRosterAudit = [...rows(data.employeeRosterAudit), audit];
   return { data: next };
+}
+
+export function matchesForemanLogin(data, company, scope, user) {
+  const meta = user?.app_metadata;
+  if (meta?.role !== "Foreman" || normalize(meta.company_code) !== normalize(company) || meta.area !== scope.area) return false;
+  const login = normalize(meta.employee_name || meta.display_name);
+  if (!login) return false;
+  const aliases = rows(data.profileLogins).filter(link => link?.area === meta.area && normalize(link.original) === login);
+  return [login, ...aliases.map(link => normalize(link.current))].some(name => name && scope.names.some(candidate => normalize(candidate) === name));
 }

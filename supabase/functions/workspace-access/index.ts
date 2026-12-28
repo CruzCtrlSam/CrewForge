@@ -1,7 +1,7 @@
 import {editProfile,resolveProfileLogin} from "./profile.mjs";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { identity, project, mergeWorkspace, reviseOshaLog } from "./policy.mjs";
-import { canUseRoster, readRoster, editRoster } from "./roster.mjs";
+import { canUseRoster, readRoster, editRoster, matchesForemanLogin } from "./roster.mjs";
 
 const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
 const reply=(body: unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
@@ -38,7 +38,22 @@ Deno.serve(async req=>{
       try{next=editProfile(current,body.edit,ctx);}
       catch{return reply({error:"Check name, position and crew / Revise el nombre, puesto y cuadrilla"},400);}
     }else if(body.action==="employee-roster-edit"){
-      const edit=editRoster(current,ctx,body.edit);
+      let edit=editRoster(current,ctx,body.edit);
+      if(edit.verifyForeman){
+        const scope=edit.verifyForeman;
+        let matched=false, checked=false;
+        for(let page=1;page<=100;page++){
+          const {data:accounts,error}=await service.auth.admin.listUsers({page,perPage:200});
+          if(error || !Array.isArray(accounts?.users))break;
+          matched=accounts.users.some(user=>matchesForemanLogin(current,ctx.company,scope,user));
+          if(matched || accounts.users.length<200){
+            checked=true;
+            break;
+          }
+        }
+        if(!checked)return reply({error:"Could not verify that this title change leaves login access unchanged. Try again."},503);
+        edit=editRoster(current,ctx,body.edit,new Date(),matched);
+      }
       if(!edit.data)return reply({error:edit.error,conflict:edit.conflict===true},edit.status);
       next=edit.data;
     }else if(body.action==="osha-log-revision"){

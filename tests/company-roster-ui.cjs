@@ -28,7 +28,7 @@ const { chromium } = require("playwright");
           window.rosterVersion++;
         }
         const roster = structuredClone(data);
-        if (window.rosterOwner) roster.departments.forEach(d => d.positions.unshift("Foreman","General Foreman"));
+        roster.departments.forEach(d => d.positions.unshift("Foreman","General Foreman"));
         return { data: { roster, data: {}, version: String(window.rosterVersion) } };
       } } }) };
       window.rosterCalls = [];
@@ -46,7 +46,6 @@ const { chromium } = require("playwright");
     });
     await page.goto("http://localhost/");
     const role = async (role, platformOwner = false) => page.evaluate(({ role, platformOwner }) => {
-      window.rosterOwner = platformOwner;
       workspaceReady = true;
       workspaceVersion = String(window.rosterVersion);
       Object.assign(state, { auth:{ uid:role, companyCode:"VALOR", role, platformOwner }, companyCode:"VALOR",
@@ -70,7 +69,9 @@ const { chromium } = require("playwright");
     await matrix.getByRole("button",{ name:/Edit Test Worker/ }).click();
     const field = key => matrix.locator(`[data-roster-field=${key}]`);
     await field("area").selectOption("rebarInstall");
-    assert.equal(await field("position").locator("option[value=Foreman]").count(),0);
+    assert.equal(await field("position").locator("option[value=Foreman]").count(),1);
+    await field("position").selectOption("General Foreman");
+    assert(await field("reason").isVisible());
     assert.equal(await field("group").inputValue(),"");
     assert.deepEqual(await field("group").evaluate(el=>Array.from(el.options,o=>o.value)),["","Test Lead Crew"]);
     await field("group").selectOption("Test Lead Crew");
