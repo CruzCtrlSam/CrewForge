@@ -1,6 +1,6 @@
 import {editProfile,resolveProfileLogin} from "./profile.mjs";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import { identity, project, mergeWorkspace } from "./policy.mjs";
+import { identity, project, mergeWorkspace, reviseOshaLog } from "./policy.mjs";
 
 const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
 const reply=(body: unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
@@ -25,7 +25,7 @@ Deno.serve(async req=>{
     const version=record?.updated_at||null;
     ctx=resolveProfileLogin(current,ctx);
     if(body.action==="read")return reply({data:project(current,ctx),version,role:ctx.role,area:ctx.area,employeeName:ctx.employeeName});
-    if(body.action!=="write" && body.action!=="profile")return reply({error:"Unknown action"},400);
+    if(!["write","profile","osha-log-revision"].includes(body.action))return reply({error:"Unknown action"},400);
     if(body.version!==version)return reply({conflict:true,error:"Workspace changed; refresh before saving."},409);
     if(!record && ctx.role!=="Admin")return reply({error:"Administrator must initialize workspace"},403);
     let next;
@@ -33,6 +33,10 @@ Deno.serve(async req=>{
       if(!["Admin","Management"].includes(ctx.role))return reply({error:"Not allowed"},403);
       try{next=editProfile(current,body.edit,ctx);}
       catch{return reply({error:"Check name, position and crew / Revise el nombre, puesto y cuadrilla"},400);}
+    }else if(body.action==="osha-log-revision"){
+      const revision=reviseOshaLog(current,ctx,body.edit);
+      if(!revision.data)return reply({error:revision.error},revision.status);
+      next=revision.data;
     }else next=mergeWorkspace(current,body.snapshot,ctx);
     if(JSON.stringify(current)===JSON.stringify(next))return reply({data:project(current,ctx),version});
     const stamp=new Date(Math.max(Date.now(),version ? Date.parse(version)+1 : 0)).toISOString();

@@ -14,6 +14,38 @@ const basicPerson = ["name","role","area","group","dol","hourlyRate"];
 const publicJob = ["id","area","name","number","jobType","status","foreman","location","town","state"];
 const inspectionTypes = new Set(["Fire Extinguisher Inspection","Equipment Inspection","Client Safety Inspection","Rigging Form"]);
 const canUseOsha = ctx => ctx.company === "VALOR" && (ctx.role === "Safety" || (ctx.role === "Admin" && ctx.platformOwner === true));
+const oshaAreas = new Set(["rebarFab", "solarPiles", "skids", "rebarInstall"]);
+const oshaRemovalReasons = new Set(["duplicate", "erroneous", "nonrecordable"]);
+const retainedOsha = r => r?.osha?.number || Array.isArray(r?.osha?.logHistory) && r.osha.logHistory.length;
+
+export function reviseOshaLog(data, ctx, edit, now = new Date()) {
+  if (!canUseOsha(ctx) || !ctx.uid) return { status: 403, error: "Not allowed" };
+  const { id, operation, category } = edit || {};
+  const reason = typeof edit?.reason === "string" ? edit.reason.trim() : "";
+  if (typeof id !== "string" || !["remove", "restore"].includes(operation) || !reason || reason.length > 500 ||
+      (operation === "remove" && !oshaRemovalReasons.has(category))) {
+    return { status: 400, error: "Select a reason and enter an explanation (1–500 characters)." };
+  }
+  const record = arr(data.safetyForms).find(r => r?.id === id && r.type === "Accident Report" && oshaAreas.has(r.area));
+  if (!record?.osha?.number) return { status: 404, error: "OSHA entry not found." };
+  const history = arr(record.osha.logHistory);
+  const removed = history.at(-1)?.operation === "remove";
+  if ((operation === "remove" && (removed || record.recordability !== "recordable")) || (operation === "restore" && !removed)) {
+    return { status: 409, error: "The OSHA entry status has changed. Refresh and try again." };
+  }
+  if (operation === "restore" && record.recordability !== "recordable") {
+    return { status: 409, error: "Confirm recordability in the investigation before restoring." };
+  }
+  const { logHistory, ...fields } = record.osha;
+  const event = { operation, reason, at: now.toISOString(), by: ctx.employeeName || ctx.role, actorId: ctx.uid };
+  if (operation === "remove") {
+    event.category = category;
+    event.snapshot = copy({ date: record.date, area: record.area, classification: record.recordability,
+      employee: fields.employee ?? record.accident?.employee ?? "", fields });
+  }
+  return { data: { ...data, safetyForms: data.safetyForms.map(r => r === record ?
+    { ...r, osha: { ...r.osha, logHistory: [...history, event] } } : r) } };
+}
 const moneyFields = ["perDiem","reimbursement","reimbursementNote","hourlyRate","payRate","rate","amount","payAmount","totalPay"];
 const statuses = ["Not Started","Started","Bottom","Top","Pedestal","Completed"];
 export function identity(meta, uid) {
@@ -211,6 +243,35 @@ export function mergeWorkspace(data,incoming,ctx){
       return r;
     });
     result.safetyForms.push(...saved.values());
+  }
+  if (canEditOsha && Array.isArray(incoming.safetyForms)) {
+    // Only the version-checked correction action may change lifecycle history.
+    const saved = new Map(arr(data.safetyForms).filter(retainedOsha).map(r => [r.id, r]));
+    const included = new Set();
+    result.safetyForms = result.safetyForms.filter(r => {
+      if (!r?.id || !saved.has(r.id)) return true;
+      if (included.has(r.id)) return false;
+      included.add(r.id);
+      return true;
+    }).map(r => {
+      if (!r || typeof r !== "object") return r;
+      const original = saved.get(r.id);
+      const history = original?.osha.logHistory;
+      if (history?.at(-1)?.operation === "remove") {
+        return { ...r, area: original.area, date: original.date, type: original.type, osha: copy(original.osha) };
+      }
+      if (!r.osha && !original) return r;
+      const fields = { ...obj(r.osha) };
+      delete fields.logHistory;
+      if (original) {
+        fields.number = original.osha.number;
+        if (history) fields.logHistory = copy(history);
+      }
+      return { ...r, ...(original ? { type: original.type,
+        ...(original.recordability === "recordable" ? { recordability: original.recordability } : {}) } : {}),
+        osha: original && !r.osha ? copy(original.osha) : fields };
+    });
+    for (const [id, original] of saved) if (!included.has(id)) result.safetyForms.push(copy(original));
   }
   if(["Admin","Management","Safety","Quality","Payroll","Foreman"].includes(ctx.role)&&Array.isArray(incoming.people)) result.people=mergePeople(data,incoming,ctx);
   if(["Admin","Management","Payroll","Foreman"].includes(ctx.role)&&Object.hasOwn(incoming,"sheets"))result.sheets=mergeSheets(data,incoming,ctx);

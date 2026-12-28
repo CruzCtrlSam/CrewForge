@@ -29,9 +29,18 @@ const osha301Fields = [
 const osha301Options = { Gender: ["Male", "Female"], ER: ["Yes", "No"], Hospitalized: ["Yes", "No"],
   "Time Employee Began Work AMPM": ["AM", "PM"], "Time of Event AMPM": ["AM", "PM", "Unsure"] };
 
+function oshaRemoval(record) {
+  const last = record.osha?.logHistory?.at(-1);
+  return last?.operation === "remove" ? last : null;
+}
+
 function oshaLogCases(records, year) {
-  return records.filter(r => r.type === "Accident Report" && r.recordability === "recordable" &&
+  return records.filter(r => r.type === "Accident Report" && r.recordability === "recordable" && !oshaRemoval(r) &&
     oshaAreas.includes(r.area) && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.date.startsWith(year + "-"));
+}
+
+function oshaRemovedCases(records, year) {
+  return records.filter(r => oshaRemoval(r) && r.date?.startsWith(year + "-"));
 }
 
 function oshaCaseNumber(records) {
@@ -117,10 +126,16 @@ async function buildOshaPdf(pdf, bytes, kind, year, records, settings = {}) {
   return result.save();
 }
 
-if (typeof module !== "undefined") module.exports = { buildOshaPdf, oshaLogCases, oshaCaseNumber, oshaCounts };
+if (typeof module !== "undefined") module.exports = { buildOshaPdf, oshaLogCases, oshaRemovedCases, oshaCaseNumber, oshaCounts };
 
 let oshaYear = "";
 let oshaSelected = "";
+let oshaShowRemoved = false;
+const oshaRemovalReasons = [
+  ["duplicate", "Duplicate entry", "Entrada duplicada"],
+  ["erroneous", "Test or erroneous entry", "Entrada de prueba o erronea"],
+  ["nonrecordable", "Documented non-recordable reclassification", "Reclasificacion documentada como no registrable"]
+];
 
 function canUseOshaRecords() {
   return state.companyCode === "VALOR" && canEditSafetyRecordability();
@@ -231,18 +246,39 @@ function renderOshaRecords(today) {
     ...Object.keys(state.oshaAnnual || {})])].filter(y => /^\d{4}$/.test(y)).sort().reverse();
   oshaYear = years.includes(oshaYear) ? oshaYear : current;
   const rows = oshaLogCases(state.safetyForms, oshaYear);
+  const removed = oshaRemovedCases(state.safetyForms, oshaYear);
+  const revised = state.safetyForms.filter(r => r.date?.startsWith(oshaYear + "-") && r.osha?.logHistory?.length);
   const selection = rows.find(r => r.id === oshaSelected);
   const annual = state.oshaAnnual?.[oshaYear] || {};
   return `<section class="section-gap" id="oshaRecords">
     <div class="split"><div><h3>OSHA 300 / 301 / 300A</h3><p>Valor Steel · 224 Capital Ln, Rhome, TX 76078</p></div>
       <label>${t("Year", "Ano")}<select id="oshaYear">${setOptions(years, oshaYear)}</select></label></div>
     <div class="action-row section-gap"><button type="button" class="primary-action" data-osha-export="300">OSHA 300 PDF</button>
-      <button type="button" class="secondary-action" data-osha-export="300A">${t("OSHA 300A for certification", "OSHA 300A para certificar")}</button></div>
+      <button type="button" class="secondary-action" data-osha-export="300A">${t("Draft OSHA 300A for certification", "Borrador OSHA 300A para certificar")}</button>
+      <button type="button" class="secondary-action" id="oshaToggleRemoved" aria-expanded="${oshaShowRemoved}">${t("Removed entries", "Entradas retiradas")} (${removed.length})</button></div>
     <div class="document-grid section-gap">${rows.map(r => `<article class="document-card"><div>
       <strong>${escapeHtml(r.osha?.privacy ? "Privacy case" : oshaEmployee(r) || r.location)}</strong>
       <p class="sub">${escapeHtml(r.date)} · ${escapeHtml(areas[r.area]?.label || r.area)} · ${oshaReady(r) ? escapeHtml(r.osha.number) : t("Missing OSHA details","Faltan detalles OSHA")}</p></div>
       <button type="button" class="secondary-action" data-osha-edit="${escapeHtml(r.id)}">${t("Edit OSHA details","Editar detalles OSHA")}</button>
-      <button type="button" class="secondary-action" data-osha-case="${escapeHtml(r.id)}">${t("Open case","Abrir caso")}</button></article>`).join("") || `<p>${t("No confirmed recordable cases", "No hay casos registrables confirmados")}</p>`}</div>
+      <button type="button" class="secondary-action" data-osha-case="${escapeHtml(r.id)}">${t("Open case","Abrir caso")}</button>
+      ${r.osha?.number ? `<button type="button" class="danger-action" data-osha-remove="${escapeHtml(r.id)}">${t("Remove entry","Retirar entrada")}</button>` : ""}</article>`).join("") || `<p>${t("No confirmed recordable cases", "No hay casos registrables confirmados")}</p>`}</div>
+    ${oshaShowRemoved ? `<section class="section-gap"><h3>${t("Removal and restore history", "Historial de retiros y restauraciones")}</h3>
+      <div class="document-grid">${revised.map(r => {
+        const original = r.osha.logHistory.findLast(event => event.operation === "remove")?.snapshot;
+        return `<article class="document-card"><div>
+        <strong>${t("Case", "Caso")} ${escapeHtml(r.osha.number)}</strong>
+        <p>${escapeHtml(r.date)} · ${escapeHtml(areas[r.area]?.label || r.area)}</p>
+        <ul>${r.osha.logHistory.map(event => {
+          const label = oshaRemovalReasons.find(([id]) => id === event.category);
+          return `<li>${event.operation === "restore" ? t("Restored","Restaurada") : t("Removed","Retirada")} ·
+            ${escapeHtml(event.by)} · ${escapeHtml(new Date(event.at).toLocaleString())}
+            ${label ? t(label[1],label[2]) + ": " : ""}${escapeHtml(event.reason)}</li>`;
+        }).join("")}</ul></div><div class="action-row">
+        <button type="button" class="secondary-action" data-osha-case="${escapeHtml(r.id)}">${t("Open case","Abrir caso")}</button>
+        ${oshaRemoval(r) ? `<button type="button" class="secondary-action" data-osha-restore="${escapeHtml(r.id)}">${t("Restore entry","Restaurar entrada")}</button>` : ""}
+        ${original?.fields.report301 ? `<button type="button" class="secondary-action" data-osha-retained-301="${escapeHtml(r.id)}">${t("Download retained 301","Descargar 301 conservado")}</button>` : ""}
+        </div></article>`;
+      }).join("") || `<p>${t("No removed entries", "No hay entradas retiradas")}</p>`}</div></section>` : ""}
     ${selection ? renderOshaCaseEditor(selection) : ""}
     <form id="oshaAnnual" class="section-gap"><h3>OSHA 300A</h3><div class="form-grid">
       ${oshaText("employeeCount","Annual average employees","Promedio anual de empleados",annual.employeeCount,"number",true)}
@@ -254,38 +290,103 @@ function renderOshaRecords(today) {
   </section>`;
 }
 
+function promptOshaRevision(record, operation) {
+  const removal = operation === "remove";
+  const generation = cloudSessionGeneration;
+  const version = workspaceVersion;
+  const dialog = document.createElement("dialog");
+  dialog.className = "safety-case-dialog";
+  dialog.innerHTML = `<form>
+    <h3>${removal ? t("Remove OSHA entry?", "¿Retirar entrada OSHA?") : t("Restore OSHA entry?", "¿Restaurar entrada OSHA?")}</h3>
+    ${removal ? `<p>${t("Use only to correct the log. Do not remove a genuine recordable case. The investigation and original entry are retained.", "Use solo para corregir el registro. No retire un caso realmente registrable. Se conservan la investigacion y la entrada original.")}</p>
+    <label>${t("Reason category", "Categoria del motivo")}<select name="category" required><option value="">${t("Select","Seleccione")}</option>
+      ${setOptions(oshaRemovalReasons, "", ([,en,es]) => `${en} / ${es}`, ([id]) => id)}</select></label>` : ""}
+    <label>${t("Explain the reason", "Explique el motivo")}<textarea name="reason" rows="3" maxlength="500" required></textarea></label>
+    <p role="alert"></p>
+    <div class="action-row"><button type="submit" class="${removal ? "danger-action" : "primary-action"}">
+      ${removal ? t("Remove entry", "Retirar entrada") : t("Restore entry", "Restaurar entrada")}</button>
+      <button type="button" class="secondary-action">${t("Cancel","Cancelar")}</button></div></form>`;
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  const form = dialog.querySelector("form");
+  form.querySelector("button[type=button]").onclick = () => dialog.close();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const alert = form.querySelector("[role=alert]");
+    if (!canUseOshaRecords() || generation !== cloudSessionGeneration) return dialog.close();
+    if (workspaceDirty || workspaceSaving || workspaceConflict || !cloud || !workspaceReady || !navigator.onLine || version !== workspaceVersion) {
+      alert.textContent = "Sync or refresh the workspace before changing the OSHA log.";
+      return;
+    }
+    const data = new FormData(form), reason = String(data.get("reason") || "").trim();
+    if (!reason) { alert.textContent = "Enter a reason."; return; }
+    const submit = form.querySelector("button[type=submit]");
+    submit.disabled = true;
+    workspaceSaving = true;
+    try {
+      const response = await workspaceRequest("osha-log-revision", { version, edit: { id: record.id, operation, category: data.get("category"), reason } });
+      if (generation !== cloudSessionGeneration) return dialog.close();
+      workspaceVersion = response.version;
+      const updated = response.data.safetyForms.find(r => r.id === record.id);
+      state.safetyForms = state.safetyForms.map(r => r.id === updated.id ? { ...r, osha: updated.osha } : r);
+      if (!workspaceDirty) lastCloudPush = JSON.stringify(sharedSnapshot());
+      cacheWorkspaceForAccess();
+      oshaSelected = "";
+      oshaShowRemoved = removal;
+      dialog.close();
+      render();
+    } catch (error) {
+      if (generation !== cloudSessionGeneration) return;
+      alert.textContent = error.message || "Could not update the OSHA log.";
+    } finally {
+      if (generation === cloudSessionGeneration) {
+        workspaceSaving = false;
+        if (workspaceDirty && !workspaceConflict) pushCloud();
+      }
+      submit.disabled = false;
+    }
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function bindOshaRecords() {
   const panel = $("oshaRecords");
   if (!panel || !canUseOshaRecords()) return;
   $("oshaYear").onchange = (e) => { oshaYear = e.target.value; oshaSelected = ""; render(); };
   const get = id => oshaLogCases(state.safetyForms, oshaYear).find(r => r.id === id);
+  const getRemoved = id => oshaRemovedCases(state.safetyForms, oshaYear).find(r => r.id === id);
+  $("oshaToggleRemoved").onclick = () => { oshaShowRemoved = !oshaShowRemoved; render(); $("oshaToggleRemoved")?.focus(); };
   panel.addEventListener("click", async e => {
     if (!canUseOshaRecords()) return;
     const button = e.target.closest("button");
     if (!button) return;
-    if (button.dataset.oshaCase) { const r = get(button.dataset.oshaCase); if (r) openOshaCase(r); return; }
+    if (button.dataset.oshaCase) { const r = get(button.dataset.oshaCase) || getRemoved(button.dataset.oshaCase); if (r) openOshaCase(r); return; }
+    if (button.dataset.oshaRemove) { const r = get(button.dataset.oshaRemove); if (r) promptOshaRevision(r, "remove"); return; }
+    if (button.dataset.oshaRestore) { const r = getRemoved(button.dataset.oshaRestore); if (r) promptOshaRevision(r, "restore"); return; }
     if (button.dataset.oshaEdit) { oshaSelected = button.dataset.oshaEdit; render(); $("oshaCaseEditor")?.scrollIntoView(); return; }
-    const kind = button.dataset.oshaExport;
+    const retained = button.dataset.oshaRetained301 && state.safetyForms.find(r =>
+      r.id === button.dataset.oshaRetained301 && r.date?.startsWith(oshaYear + "-"))?.osha?.logHistory?.findLast(event => event.operation === "remove");
+    const kind = retained ? "301" : button.dataset.oshaExport;
     if (!kind) return;
     const year = oshaYear, uid = state.auth?.uid;
-    const selected = get(oshaSelected);
+    const selected = retained ? { date: retained.snapshot.date, osha: { ...retained.snapshot.fields, employee: retained.snapshot.employee } } : get(oshaSelected);
     const rows = kind === "301" ? (selected ? [selected] : []) : oshaLogCases(state.safetyForms, year);
     const annual = state.oshaAnnual?.[year] || {};
-    if ((kind === "301" && rows.length !== 1) || rows.some(r => !oshaReady(r))) {
+    if ((kind === "301" && rows.length !== 1) || (!retained && rows.some(r => !oshaReady(r)))) {
       return showToast("Complete the missing OSHA case details before exporting.");
     }
     if (kind === "300A" && (annual.employeeCount == null || annual.hours == null)) return showToast("Save annual headcount and hours first.");
     if (kind === "301" && (!oshaEmployee(selected) || !selected.osha.report301?.["What Happened"])) return showToast("Complete the employee name and incident details first.");
     button.disabled = true;
     try {
-      const response = await fetch("./assets/osha-recordkeeping-forms.pdf?v=317");
+      const response = await fetch("./assets/osha-recordkeeping-forms.pdf?v=318");
       if (!response.ok) throw Error("Template unavailable");
       const bytes = await buildOshaPdf(window.PDFLib, await response.arrayBuffer(), kind, year, rows, annual);
       if (!panel.isConnected || !canUseOshaRecords() || uid !== state.auth?.uid) return;
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `Valor-Steel-OSHA-${kind}-${year}${kind === "301" ? "-" + selected.osha.number : ""}.pdf`;
+      link.download = `Valor-Steel-OSHA-${kind}-${year}${kind === "301" ? "-" + selected.osha.number : ""}${kind === "300A" ? "-draft" : retained ? "-retained" : ""}.pdf`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     } catch (error) {
@@ -317,6 +418,7 @@ function bindOshaRecords() {
 function selectOshaCase(record) {
   oshaYear = record.date.slice(0, 4);
   oshaSelected = record.id;
+  oshaShowRemoved = Boolean(oshaRemoval(record));
   safetyCasePage = "osha";
   render();
   $("oshaCaseEditor")?.scrollIntoView();

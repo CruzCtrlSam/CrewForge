@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const pdf = require("../vendor/pdf-lib-1.17.1.min.js");
-const { oshaLogCases, oshaCaseNumber, oshaCounts, buildOshaPdf } = require("../osha-recordkeeping");
+const { oshaLogCases, oshaRemovedCases, oshaCaseNumber, oshaCounts, buildOshaPdf } = require("../osha-recordkeeping");
 const packet = fs.readFileSync(require.resolve("../assets/osha-recordkeeping-forms.pdf"));
 const record = { id: "case", type: "Accident Report", area: "rebarInstall", date: "2026-05-01",
   recordability: "recordable", accident: { employee: "Example Worker" },
@@ -45,4 +45,43 @@ test("OSHA details and annual figures are visible and writable only to authorize
     assert.deepEqual(project(saved, ctx).oshaAnnual, saved.oshaAnnual);
     assert.deepEqual(mergeWorkspace(saved, incoming, ctx).oshaAnnual, incoming.oshaAnnual);
   }
+});
+
+test("OSHA correction retains the source, number, prior PDF data and server audit through restoration", async () => {
+  const { project, mergeWorkspace, reviseOshaLog } = await import("../supabase/functions/workspace-access/policy.mjs");
+  const ctx = { role: "Safety", company: "VALOR", uid: "verified-actor", employeeName: "Safety reviewer" };
+  const now = new Date("2026-12-28T12:00:00Z");
+  const annual = { 2026: { hours: "38000", priorCertified: "unchanged" } };
+  const saved = { safetyForms: [record], oshaAnnual: annual };
+  const req = { id: "case", operation: "remove", category: "duplicate", reason: "  Duplicate case 2  ", actorId: "forged", at: "forged" };
+  for (const attempt of [{ ...ctx, company: "OTHER" }, { ...ctx, role: "Admin" }, { ...ctx, role: "Foreman" }, { ...ctx, uid: "" }]) {
+    assert.equal(reviseOshaLog(saved, attempt, req, now).status, 403);
+  }
+  assert.equal(reviseOshaLog(saved, ctx, { ...req, reason: " " }, now).status, 400);
+  assert.equal(reviseOshaLog(saved, ctx, { ...req, category: "other" }, now).status, 400);
+  const removed = reviseOshaLog(saved, ctx, req, now).data;
+  assert.deepEqual(removed.oshaAnnual, annual);
+  assert.equal(removed.safetyForms[0].accident, record.accident);
+  const [entry] = oshaRemovedCases(removed.safetyForms, "2026");
+  const [event] = entry.osha.logHistory;
+  assert.equal(event.actorId, ctx.uid);
+  assert.equal(event.at, now.toISOString());
+  assert.equal(event.reason, "Duplicate case 2");
+  assert.deepEqual(event.snapshot.fields, record.osha);
+  assert.equal(oshaLogCases(removed.safetyForms, "2026").length, 0);
+  assert.deepEqual(oshaCounts(oshaLogCases(removed.safetyForms, "2026")), Array(12).fill(0));
+  assert.equal(oshaCaseNumber(removed.safetyForms), "5");
+  assert.equal(reviseOshaLog(removed, ctx, req, now).status, 409);
+  assert.equal(reviseOshaLog(saved, ctx, { ...req, operation: "restore" }, now).status, 409);
+  const resale = mergeWorkspace(removed, { safetyForms: [{ ...record, date: "2025-01-01", osha: { number: "888" } }] }, ctx);
+  assert.deepEqual(resale.safetyForms[0], entry);
+  assert.deepEqual(mergeWorkspace(removed, { safetyForms: [] }, ctx).safetyForms, [entry]);
+  assert.deepEqual(project(removed, { ...ctx, role: "Admin" }).safetyForms, [Object.fromEntries(Object.entries(entry).filter(([k]) => k !== "osha"))]);
+  const restored = reviseOshaLog(removed, { ...ctx, role: "Admin", platformOwner: true }, { ...req, operation: "restore" }, now).data;
+  assert.equal(oshaLogCases(restored.safetyForms, "2026")[0].osha.number, "4");
+  assert.equal(oshaRemovedCases(restored.safetyForms, "2026").length, 0);
+  assert.equal(restored.safetyForms[0].osha.logHistory.length, 2);
+  const forged = mergeWorkspace(restored, { safetyForms: [{ ...record, recordability: "nonrecordable", osha: { ...record.osha, logHistory: [] } }] }, ctx);
+  assert.equal(oshaLogCases(forged.safetyForms, "2026").length, 1);
+  assert.equal(forged.safetyForms[0].osha.logHistory.length, 2);
 });

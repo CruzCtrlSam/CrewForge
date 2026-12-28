@@ -1888,6 +1888,7 @@ async function initCloud() {
       const response = await workspaceRequest("read");
       if (!current()) return;
       if (!initial && (workspaceSaving || $("employeeEditor")?.open)) return;
+      if (!initial && workspaceVersion && (!response.version || response.version < workspaceVersion)) return;
       if (!initial && response.version === workspaceVersion && response.role === state.auth.role && response.area === state.auth.area) return;
       if (!initial && ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
       state.auth.role = response.role; state.auth.area = response.area; state.auth.employeeName = response.employeeName;
@@ -10602,6 +10603,9 @@ function bindSafetyCaseEvents() {
     const classification = $("safetyRecordability").value;
     if (!canEditSafetyRecordability() || record?.type !== "Accident Report" || !safetyRecordabilityOptions.some(([id]) => id === classification)) return;
     const previous = safetyRecordability(record);
+    if (record.osha?.number && previous === "recordable" && classification !== "recordable" && !oshaRemoval(record)) {
+      return showToast(t("Remove the OSHA log entry with a reason before changing recordability.", "Retire la entrada OSHA con un motivo antes de cambiar la clasificacion."));
+    }
     record.recordability = classification;
     if (classification === "recordable" && canUseOshaRecords() && !record.osha?.number && oshaAreas.includes(record.area)) {
       record.osha = { ...record.osha, number: oshaCaseNumber(state.safetyForms) };
