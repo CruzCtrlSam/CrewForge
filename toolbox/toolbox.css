@@ -28,3 +28,22 @@
 #toolbox-form .es {color:#a9d9fa}
 #toolbox-form input, #toolbox-form select {box-sizing:border-box;max-width:100%;min-width:0}
 #toolbox-form button .es {color:inherit}
+
+body.toolbox-page {background:#eef3f7!important; color:#142c43; padding:clamp(12px,3vw,28px) 14px; }
+.toolbox-page .worker-report {max-width:680px;color:#142c43}
+.toolbox-page .worker-report nav {border-bottom:1px solid #ced9e2;flex-wrap:wrap}
+.toolbox-page .worker-report nav a,.toolbox-page .worker-report nav a span {color:#23445f}
+.toolbox-page .worker-report h1 {margin:24px 0 8px;font-size:clamp(27px,5vw,38px)}
+.toolbox-page .worker-report h1 .es,.toolbox-page .es {color:#526b80;font-size:.84em;font-weight:500}
+.toolbox-page .company-row {background:white;border:1px solid #d6e0e7;border-radius:15px;padding:12px;margin:16px 0}
+.toolbox-page .company-row button {color:#153b57;background:#edf3f7;border:0;padding:8px;border-radius:9px}
+.toolbox-page #toolbox-company,.toolbox-page .toolbox-card {background:white;border:1px solid #d6e0e7;border-radius:16px;padding:clamp(15px,3vw,24px);margin:12px 0;box-shadow:0 8px 22px #17334d0d}
+.toolbox-page .toolbox-card h3 {color:#17334d;margin:0 0 15px;border-bottom:2px solid #f3dbaa;padding-bottom:8px;font-size:19px}
+.toolbox-page #toolbox-form label,.toolbox-page #toolbox-form .sub {color:#17334d}
+.toolbox-page #toolbox-form .es {color:#526b80;font-size:.84em}
+.toolbox-page #toolbox-form input,.toolbox-page #toolbox-form select,.toolbox-page #toolbox-company input {background:#f8fafc;color:#142c43;border:1px solid #a9bac8;min-height:48px;font-size:16px;border-radius:9px}
+.toolbox-page .toolbox-topic-label {font-weight:750;margin-top:13px}
+.toolbox-page .toolbox-card .primary-action {background:#17334d;color:white;min-height:52px;width:100%;border-radius:10px}
+.toolbox-page .toolbox-card .primary-action .es {color:#fff!important}
+.toolbox-page #toolbox-status {color:#17334d;overflow-wrap:anywhere}
+.toolbox-page .toolbox-sign-label,.toolbox-page .text-button {color:#17334d}

@@ -13,9 +13,10 @@ const departments = [
   ["rebarInstall", "Rebar Installation / Instalación de varilla"]
 ];
 let company;
-let foremen = [];
+let departmentRequest = 0;
 let pad;
 let pending = null;
+let topics;
 
 const escaped = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const bilingual = ([en, es]) => `${escaped(en)} <span class="es">${escaped(es)}</span>`;
@@ -42,13 +43,11 @@ async function rpc(method, body) {
 async function openCompany(name) {
   company = await rpc("resolve_worker_reporting_company", { p_name: name });
   if (!company?.code) return false;
-  foremen = await rpc("list_worker_reporting_foremen", { p_company: company.code }).catch(() => []);
-  if (!Array.isArray(foremen)) foremen = [];
   companyForm.hidden = true;
   meeting.hidden = false;
   document.querySelector("#toolbox-company-name").textContent = company.name;
   document.querySelector("#toolbox-company-logo").hidden = company.code !== "VALOR";
-  if (company.code === "VALOR") document.body.classList.add("worker-report-bg");
+
   renderForm();
   return true;
 }
@@ -78,6 +77,7 @@ companyForm.addEventListener("submit", async (event) => {
 
 document.querySelector("#toolbox-change-company").addEventListener("click", () => {
   company = null;
+  departmentRequest++;
   pending = null;
   meeting.hidden = true;
   signForm.hidden = true;
@@ -91,31 +91,55 @@ document.querySelector("#toolbox-change-company").addEventListener("click", () =
 function renderForm() {
   signForm.hidden = false;
   signForm.innerHTML = `
-    <p class="sub">${bilingual(["Meeting details (set once per talk, kept for the next person):", "Datos de la charla (una vez, se conservan para el siguiente):"])}</p>
+    <section class="toolbox-card"><h3>01 · Meeting details <span class="es">Datos de la charla</span></h3><p class="sub">${bilingual(["Set once per talk, kept for the next person.", "Se conservan para la siguiente persona."])}</p>
     ${field(["Department", "Departamento"], `<select name="area" required><option value="">Choose / Seleccione</option>${options(departments)}</select>`)}
-    ${field(["Shift", "Turno"], `<select name="shift" required><option value="">Choose / Seleccione</option><option value="Day">Day / Día</option><option value="Night">Night / Noche</option></select>`)}
-    ${field(["Foreman / supervisor", "Capataz / supervisor"], foremen.length
-      ? `<select name="foreman" required><option value="">Choose / Seleccione</option>${options(foremen.map((entry) => [entry.name, entry.name]))}<option value="__other__">Other / Otro</option></select>`
-      : `<input name="foreman" maxlength="120" minlength="2" required>`)}
+    ${field(["Foreman / supervisor", "Capataz / supervisor"], `<select name="foreman" required disabled><option value="">Choose department first / Seleccione departamento primero</option></select>`)}
     <input name="foremanOther" maxlength="120" placeholder="Foreman name / Nombre del capataz" hidden>
+    ${field(["Shift", "Turno"], `<select name="shift" required><option value="">Choose / Seleccione</option><option value="Day">Day / Día</option><option value="Night">Night / Noche</option></select>`)}
     ${field(["Date", "Fecha"], `<input name="date" type="date" required value="${today()}">`)}
-    <hr>
-    <p class="sub">${bilingual(["Your sign-in:", "Su registro:"])}</p>
+    <div class="toolbox-topic-label">Topics covered <span class="es">Temas de la charla</span></div><div id="toolbox-topics"></div></section>
+    <section class="toolbox-card"><h3>02 · Your sign-in <span class="es">Su registro</span></h3>
     ${field(["Your name", "Su nombre"], '<input name="worker" maxlength="120" minlength="2" required autocomplete="off">')}
     <div class="toolbox-sign">
       <span class="toolbox-sign-label">${bilingual(["Signature", "Firma"])}</span>
       <canvas id="toolbox-pad" width="600" height="200" aria-label="Signature pad"></canvas>
       <button type="button" class="text-button" id="toolbox-clear">Clear signature <span class="es">Borrar firma</span></button>
     </div>
-    <button class="primary-action" type="submit">Sign in <span class="es">Registrarse</span></button>`;
+    <button class="primary-action" type="submit">Sign in <span class="es">Registrarse</span></button></section>`;
+  topics = ToolboxTopics.mount(document.querySelector("#toolbox-topics"));
   const foremanSelect = signForm.elements.foreman;
   const foremanOther = signForm.elements.foremanOther;
-  if (foremanSelect && foremanSelect.tagName === "SELECT") {
-    foremanSelect.addEventListener("change", () => {
-      foremanOther.hidden = foremanSelect.value !== "__other__";
-      foremanOther.required = foremanSelect.value === "__other__";
-    });
-  }
+  const areaSelect = signForm.elements.area;
+  const syncOther = () => {
+    foremanOther.hidden = foremanSelect.value !== "__other__";
+    foremanOther.required = foremanSelect.value === "__other__";
+    if (foremanOther.hidden) foremanOther.value = "";
+  };
+  foremanSelect.addEventListener("change", syncOther);
+  areaSelect.addEventListener("change", async () => {
+    const request = ++departmentRequest, area = areaSelect.value;
+    foremanSelect.disabled = true;
+    foremanSelect.innerHTML = '<option value="">Loading… / Cargando…</option>';
+    syncOther();
+    if (!area) {
+      foremanSelect.innerHTML = '<option value="">Choose department first / Seleccione departamento primero</option>';
+      return;
+    }
+    try {
+      const names = await rpc("list_toolbox_foremen", { p_company: company.code, p_area: area });
+      if (request !== departmentRequest || !foremanSelect.isConnected) return;
+      if (!Array.isArray(names)) throw Error("Invalid list");
+      foremanSelect.innerHTML = '<option value="">Choose / Seleccione</option>' +
+        options(names.map(entry => [entry.name, entry.name])) +
+        '<option value="__other__">Not listed / No aparece en la lista</option>';
+      foremanSelect.disabled = false;
+      statusLine.textContent = "";
+    } catch {
+      if (request !== departmentRequest || !foremanSelect.isConnected) return;
+      foremanSelect.innerHTML = '<option value="">Change department to retry / Cambie de departamento para reintentar</option>';
+      statusLine.textContent = "Could not load supervisors. Re-select department. / No se pudo cargar la lista. Seleccione de nuevo.";
+    }
+  });
   pad = createSignaturePad(document.querySelector("#toolbox-pad"));
   document.querySelector("#toolbox-clear").addEventListener("click", () => pad.clear());
 }
@@ -160,6 +184,10 @@ signForm.addEventListener("submit", async (event) => {
     statusLine.textContent = "Complete department, shift, foreman, date, and name. / Complete todos los campos.";
     return;
   }
+  if (!topics?.values.length) {
+    statusLine.textContent = "Choose at least one talk topic. / Seleccione al menos un tema.";
+    return;
+  }
   if (pad.isEmpty()) {
     statusLine.textContent = "Please sign before you submit. / Firme antes de enviar.";
     return;
@@ -168,10 +196,10 @@ signForm.addEventListener("submit", async (event) => {
   statusLine.textContent = "Signing in… / Registrando…";
   try {
     const payload = { p_company: company.code, p_date: values.date, p_area: values.area,
-      p_shift: values.shift, p_foreman: foreman, p_name: name, p_signature: pad.dataUrl() };
+      p_shift: values.shift, p_foreman: foreman, p_name: name, p_signature: pad.dataUrl(), p_topics: topics.values };
     const fingerprint = JSON.stringify(payload);
     if (!pending || pending.fingerprint !== fingerprint) pending = { fingerprint, id: crypto.randomUUID() };
-    const result = await rpc("submit_toolbox_signin", { p_id: pending.id, ...payload });
+    const result = await rpc("submit_toolbox_signin_with_topics", { p_id: pending.id, ...payload });
     if (result !== pending.id) throw new Error("Not confirmed");
     pending = null;
     statusLine.textContent = `Signed in: ${name}. Hand the device to the next person. / Registrado: ${name}. Pase el dispositivo al siguiente.`;
@@ -188,7 +216,7 @@ signForm.addEventListener("submit", async (event) => {
   }
 });
 
-document.body.classList.add("worker-report-bg");
+document.body.classList.add("toolbox-page");
 
 // Pre-fill the company from the QR link (?company=CODE) so workers go straight to the sheet.
 (async () => {

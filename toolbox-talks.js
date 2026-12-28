@@ -6,6 +6,77 @@ function toolboxTalksForeman() {
 function toolboxCanEdit() {
   return state.auth?.role === "Safety" || Boolean(state.auth?.platformOwner && state.companyCode === "VALOR");
 }
+const toolboxDepartments = ["rebarFab","solarPiles","skids","rebarInstall"];
+function toolboxCorrectionSnapshot(row) {
+  return {area:row.area,date:row.sheet_date,shift:row.shift,foreman:row.foreman,name:row.worker_name,topics:Array.isArray(row.topics)?row.topics:[]};
+}
+function toolboxDepartmentOptions(selected) {
+  return toolboxDepartments.map(a=>`<option value="${a}" ${a===selected?"selected":""}>${escapeHtml(areas[a]?.label||a)}</option>`).join("");
+}
+function toolboxCorrectionForm(row,index) {
+  const H=escapeHtml;
+  return `<details class="document-card section-gap" data-edit-attendee="${index}">
+    <summary>${t("Edit attendee","Editar asistente")}</summary>
+    <p class="sub">${t("Correct a name typo or move the entry to the right roster. The original signature stays attached; do not replace the person who signed.","Corrija el nombre o mueva el registro a la lista correcta. La firma original se conserva; no cambie la identidad de quien firmó.")}</p>
+    <div class="form-grid section-gap">
+      <label>${t("Name","Nombre")}<input data-correct-name maxlength="120" value="${H(row.worker_name)}"></label>
+      <label>${t("Department","Departamento")}<select data-correct-area>${toolboxDepartmentOptions(row.area)}</select></label>
+      <label>${t("Date","Fecha")}<input data-correct-date type="date" value="${H(row.sheet_date)}"></label>
+      <label>${t("Shift","Turno")}<select data-correct-shift><option value="Day" ${row.shift==="Day"?"selected":""}>Day / Día</option><option value="Night" ${row.shift==="Night"?"selected":""}>Night / Noche</option></select></label>
+      <label>${t("Supervisor","Supervisor")}<select data-correct-foreman disabled><option value="">${t("Loading…","Cargando…")}</option></select></label>
+      <label data-correct-other-wrap hidden>${t("Supervisor not listed","Supervisor no aparece")}<input data-correct-other maxlength="120"></label>
+      <label>${t("Reason for correction","Motivo de la corrección")}<input data-correct-reason maxlength="500" placeholder="${t("Wrong department, typo…","Departamento incorrecto, error de escritura…")}"></label>
+    </div>
+    <p><strong>${t("Topics covered","Temas de la charla")}</strong></p><div data-correct-topics></div>
+    <button class="primary-action table-action" type="button" data-correct-save disabled>${t("Save correction","Guardar corrección")}</button>
+  </details>`;
+}
+async function toolboxBindCorrection(panel,row,ctx,active,refresh) {
+  const field=key=>panel.querySelector("[data-correct-"+key+"]");
+  const area=field("area"), foreman=field("foreman"), other=field("other"), wrap=field("other-wrap"), save=field("save");
+  let request=0, started=false;
+  const topicPicker=ToolboxTopics.mount(field("topics"),row.topics||[]);
+  function syncOther(){wrap.hidden=foreman.value!=="__other__";if(wrap.hidden)other.value="";}
+  async function load(){
+    const token=++request, selected=area.value;
+    save.disabled=true;foreman.disabled=true;
+    foreman.innerHTML="<option value=''>Loading… / Cargando…</option>";syncOther();
+    try{
+      const {data,error}=await cloud.rpc("list_toolbox_foremen",{p_company:ctx.companyCode,p_area:selected});
+      if(token!==request||!active()||!panel.isConnected)return;
+      if(error||!Array.isArray(data))throw Error("Unable to load supervisors");
+      const names=data.map(entry=>entry.name);
+      const original=selected===row.area?row.foreman:"";
+      if(original&&!names.includes(original))names.push(original);
+      foreman.innerHTML='<option value="">'+t("Choose","Seleccione")+'</option>'+names.map(name=>`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")+'<option value="__other__">'+t("Not listed","No aparece")+'</option>';
+      foreman.value=original;foreman.disabled=false;save.disabled=false;syncOther();
+    }catch{
+      if(token!==request||!active())return;
+      foreman.innerHTML='<option value="">'+t("Re-select department to retry","Seleccione el departamento de nuevo")+'</option>';
+      showToast(t("Could not load supervisors","No se pudo cargar la lista"));
+    }
+  }
+  area.addEventListener("change",load);foreman.addEventListener("change",syncOther);
+  panel.addEventListener("toggle",()=>{if(panel.open&&!started){started=true;void load();}});
+  save.onclick=async()=>{
+    if(!active()||!toolboxCanEdit()||save.disabled)return;
+    const name=field("name").value.trim(), date=field("date").value, shift=field("shift").value, reason=field("reason").value.trim();
+    const supervisor=foreman.value==="__other__"?other.value.trim():foreman.value;
+    const destination=area.value;
+    if(name.length<2||supervisor.length<2||!date||date>localDateInputValue()||!reason)return showToast(t("Complete the correction and reason","Complete la corrección y el motivo"));
+    if(name!==row.worker_name&&!window.confirm(t("Confirm this only corrects the signer's name, not their identity.","Confirme que solo corrige el nombre de quien firmó, no su identidad.")))return;
+    save.disabled=true;
+    try{
+      const {data,error}=await cloud.rpc("correct_toolbox_attendee",{p_company:ctx.companyCode,p_attendee:row.id,p_before:toolboxCorrectionSnapshot(row),p_area:destination,p_date:date,p_shift:shift,p_foreman:supervisor,p_name:name,p_reason:reason,p_topics:topicPicker.values});
+      if(error||data!==row.id)throw Error("Not confirmed");
+      if(active())await refresh(destination===ctx.area?date:row.sheet_date);
+      showToast(destination===ctx.area?t("Correction saved","Corrección guardada"):t("Moved to correct department","Registro movido al departamento correcto"));
+    }catch{showToast(t("Correction not confirmed. Refresh and try again.","No se confirmó la corrección. Actualice e intente de nuevo."));}
+    finally{save.disabled=false;}
+  };
+}
+function toolboxTopicText(row){return ToolboxTopics.summary(row.topics);}
+function toolboxAllTopics(rows){return [...new Set(toolboxActiveRows(rows).flatMap(r=>Array.isArray(r.topics)?r.topics:[]))].join("; ");}
 function toolboxSheetKey(s) { return JSON.stringify([s.sheet_date, s.area]); }
 function toolboxSignature(value) {
   return typeof value === "string" && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value) ? value : "";
@@ -104,8 +175,10 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="", archive=nu
     const m=group.meta, count=group.rows.filter(r=>toolboxSignature(r.signature)).length;
     const form=fieldNames.map(([key,en,es,max])=>`<label>${t(en,es)}${key==="notes"?`<textarea data-sheet-field="${key}" rows="2" maxlength="${max}" ${edit?"":"readonly"}>${H(m[key]||"")}</textarea>`:`<input data-sheet-field="${key}" maxlength="${max}" value="${H(m[key]||"")}" ${edit?"":"readonly"}>`}</label>`).join("");
     const attendees=group.rows.map((r,j)=>`<li><strong>${j+1}. ${H(r.worker_name)}</strong> · ${H(r.shift)} · ${H(r.foreman)}
+      <p class="sub">${H(toolboxTopicText(r)||t("Topics not recorded","Temas no registrados"))}</p>
       ${r.source==="manual"?`<span class="tag">${t("Manual entry","Registro manual")}</span>`:""}
       ${toolboxSignature(r.signature)?`<img alt="Signature / Firma" style="display:block;max-width:160px;height:40px;background:white" src="${toolboxSignature(r.signature)}">`:`<span class="tag">${t("Unsigned","Sin firma")}</span>`}
+      ${edit?toolboxCorrectionForm(r,j):""}
       ${edit?`<button class="secondary-action table-action" type="button" data-delete-attendee="${j}" style="color:#991b1b;border-color:#c24141;margin:6px 0 10px">${t("Delete attendee","Eliminar asistente")}</button>`:""}</li>`).join("");
     return `<details class="panel section-gap" data-sheet="${i}" ${openDate===group.date?"open":""}>
       <summary><strong>${H(group.date)}</strong> · ${H(deptLabel)} · ${group.rows.length} ${t("attendees","asistentes")} · ${count} ${t("signed","con firma")}${m.title?` · ${H(m.title)}`:""}</summary>
@@ -119,12 +192,14 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="", archive=nu
         ${edit?`<button class="secondary-action table-action" type="button" data-delete-sheet style="color:#991b1b;border-color:#c24141">${t("Delete entire sheet","Eliminar lista completa")}</button>`:""}
       </div>
       <p class="sub">${t("PDF and Excel include signature images. CSV includes signature data; a manual entry without a signature is marked unsigned.","PDF y Excel incluyen las imágenes de las firmas. CSV incluye los datos de las firmas; un registro manual sin firma aparece como no firmado.")}</p>
+      <p><strong>${t("Topics recorded on this roster","Temas registrados en esta lista")}:</strong> ${H(toolboxAllTopics(group.rows)||t("Not recorded","No registrados"))}</p>
       <h4>${t("Attendance","Asistencia")} (${group.rows.length})</h4><ol style="list-style:none;padding-left:0">${attendees}</ol>
       ${edit?`<details class="document-card section-gap"><summary>${t("Add attendee","Agregar asistente")}</summary>
         <div class="form-grid section-gap">
         <label>${t("Name","Nombre")}<input data-add-name maxlength="120"></label>
         <label>${t("Shift","Turno")}<select data-add-shift><option value="Day">Day / Día</option><option value="Night">Night / Noche</option></select></label>
         <label>${t("Supervisor","Supervisor")}<input data-add-foreman maxlength="120" value="${H(group.rows[0]?.foreman||"")}"></label></div>
+        <p><strong>${t("Topics covered","Temas de la charla")}</strong></p><div data-add-topics></div>
         <p class="sub">${t("Optional: have the attendee personally sign here. If absent, leave blank; the entry will be recorded as unsigned.","Opcional: el asistente debe firmar personalmente aquí. Si no está presente, deje en blanco; el registro quedará sin firma.")}</p>
         <canvas id="toolboxManualPad${i}" class="signature-pad" aria-label="Signature / Firma"></canvas>
         <button type="button" class="secondary-action" id="toolboxManualClear${i}">${t("Clear signature","Borrar firma")}</button>
@@ -191,6 +266,10 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="", archive=nu
       return current;
     };
     if(save)save.onclick=async()=>{save.disabled=true;try{await saveMeta();showToast("Details saved / Datos guardados");}catch{showToast("Could not save / No se pudo guardar");}finally{save.disabled=false;}};
+    details.querySelectorAll("[data-edit-attendee]").forEach(panel=>{
+      const row=group.rows[Number(panel.dataset.editAttendee)];
+      if(row)void toolboxBindCorrection(panel,row,ctx,active,bindToolboxTalks);
+    });
     details.querySelectorAll("[data-delete-attendee]").forEach(button=>button.onclick=()=>{
       const row=group.rows[Number(button.dataset.deleteAttendee)];
       if(!row)return;
@@ -206,6 +285,7 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="", archive=nu
     let pending, padBound=false;
     if(add){
       const panel=add.closest("details");
+      const topicPicker=ToolboxTopics.mount(panel.querySelector("[data-add-topics]"));
       panel.addEventListener("toggle",()=>{if(panel.open&&!padBound){bindSignaturePad("toolboxManualPad"+i,"toolboxManualClear"+i,1);padBound=true;}});
       add.onclick=async()=>{
         if(!active()||!edit)return;
@@ -213,12 +293,12 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="", archive=nu
           foreman=panel.querySelector("[data-add-foreman]").value.trim();
         if(name.length<2||foreman.length<2)return showToast("Enter name and supervisor / Escriba nombre y supervisor");
         const signature=signaturePadHasInk("toolboxManualPad"+i)?$("toolboxManualPad"+i).toDataURL("image/png"):"";
-        const args={p_company:ctx.companyCode,p_date:group.date,p_area:group.area,p_shift:shift,p_foreman:foreman,p_name:name,p_signature:signature};
+        const args={p_company:ctx.companyCode,p_date:group.date,p_area:group.area,p_shift:shift,p_foreman:foreman,p_name:name,p_signature:signature,p_topics:topicPicker.values};
         const fingerprint=JSON.stringify(args); if(!pending||pending.fingerprint!==fingerprint)pending={fingerprint,id:crypto.randomUUID()};
         add.disabled=true;
         try{
           await saveMeta();
-          const {data,error}=await cloud.rpc("add_toolbox_attendee",{p_id:pending.id,...args});
+          const {data,error}=await cloud.rpc("add_toolbox_attendee_with_topics",{p_id:pending.id,...args});
           if(error||data!==pending.id)throw Error("Not confirmed");
           pending=null;if(active())await bindToolboxTalks(group.date);
           showToast("Attendee added / Asistente agregado");
@@ -249,9 +329,9 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="", archive=nu
 function toolboxFilename(group,ext) {return "CrewForge-Training-Attendance-"+group.area+"-"+group.date+"."+ext;}
 function toolboxCsvCell(value) {const s=String(value??"");return '"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(s)?"'"+s:s).replace(/"/g,'""')+'"';}
 function toolboxDataRows(group,meta,dept,company) {
-  return toolboxActiveRows(group.rows).map(r=>[company,group.date,dept,meta.title||"",meta.location||"",meta.instructor||"",meta.notes||"",r.worker_name,r.shift,r.foreman,r.source||"qr",toolboxSignature(r.signature)?"Signed":"Unsigned",toolboxSignature(r.signature)]);
+  return toolboxActiveRows(group.rows).map(r=>[company,group.date,dept,meta.title||"",meta.location||"",meta.instructor||"",meta.notes||"",r.worker_name,r.shift,r.foreman,r.source||"qr",toolboxSignature(r.signature)?"Signed":"Unsigned",toolboxSignature(r.signature),toolboxTopicText(r)]);
 }
-const toolboxCsvHeaders=["Company","Date","Department","Training title","Location","Instructor","Notes","Attendee","Shift","Supervisor","Source","Signature status","Signature PNG data URI"];
+const toolboxCsvHeaders=["Company","Date","Department","Training title","Location","Instructor","Notes","Attendee","Shift","Supervisor","Source","Signature status","Signature PNG data URI","Topics covered"];
 function downloadToolboxCsv(group,meta,dept,company) {
   const rows=toolboxDataRows(group,meta,dept,company);
   downloadFile(toolboxFilename(group,"csv"),"\uFEFF"+[toolboxCsvHeaders,...rows].map(row=>row.map(toolboxCsvCell).join(",")).join("\r\n"));
@@ -309,7 +389,8 @@ async function makeToolboxPdf(group,meta,dept,company,pdf,logoBytes) {
   for(const [i,r] of group.rows.entries()){
     const name=wrap(r.worker_name,148,normal,10), supervisor=wrap(r.foreman,113,normal,10);
     const height=Math.max(58,Math.max(name.length*12+14,supervisor.length*12+12));
-    ensure(height,true);
+    const topicLines=wrap("Topics: "+(toolboxTopicText(r)||"Not recorded"),532,normal,9);
+    ensure(height+Math.min(topicLines.length*12+8,60),true);
     page.drawRectangle({x:36,y:y-height,width:540,height,borderColor:line,borderWidth:.5});
     columns.slice(1,-1).forEach(x=>page.drawLine({start:{x,y},end:{x,y:y-height},color:line,thickness:.5}));
     draw(String(i+1),40,y-14);
@@ -320,6 +401,8 @@ async function makeToolboxPdf(group,meta,dept,company,pdf,logoBytes) {
     if(signature){const d=signature.scaleToFit(146,33);page.drawImage(signature,{x:405,y:y-7-d.height,...d});}
     draw((signature?"Signed":"Unsigned")+(r.source==="manual"?" · Manual":""),405,y-height+10,normal,9,muted);
     y-=height;
+    for(const [j,topic] of topicLines.entries()){ensure(14,true);draw(topic,40,y-11,normal,9,muted);y-=12;}
+    y-=5;
   }
   for(const [i,p] of doc.getPages().entries())p.drawText("CrewForge • Attendance only / Solo asistencia • Page "+(i+1)+" of "+doc.getPageCount(),{x:36,y:22,font:normal,size:9,color:muted});
   return doc.save();
@@ -332,17 +415,18 @@ async function downloadToolboxPdf(group,meta,dept,company) {
 async function downloadToolboxExcel(group,meta,dept,company){
   group={...group,rows:toolboxActiveRows(group.rows)};
   const excel=await loadRosterExcel(), workbook=new excel.Workbook(), sheet=workbook.addWorksheet("Attendance");
-  const fields=[["Company",company],["Date",group.date],["Department",dept],["Title",meta.title||""],["Location",meta.location||""],["Instructor",meta.instructor||""],["Notes",meta.notes||""]];
+  const fields=[["Company",company],["Date",group.date],["Department",dept],["Title",meta.title||""],["Location",meta.location||""],["Instructor",meta.instructor||""],["Notes",meta.notes||""],["Topics recorded",toolboxAllTopics(group.rows)]];
   if(company==="VALOR"){
     const data=await toolboxLogo(company), logo=workbook.addImage({base64:"data:image/png;base64,"+btoa(String.fromCharCode(...data)),extension:"png"});
     sheet.addImage(logo,{tl:{col:0,row:0},ext:{width:142,height:49}});sheet.getRow(1).height=39;
   }
   fields.forEach(([k,v])=>sheet.addRow([k,v]));
-  sheet.addRow(["Name","Shift","Supervisor","Source","Signature status","Signature"]);
-  sheet.columns=[{width:32},{width:14},{width:28},{width:14},{width:18},{width:30}];
+  sheet.addRow(["Name","Shift","Supervisor","Source","Signature status","Signature","Topics covered"]);
+  sheet.columns=[{width:32},{width:14},{width:28},{width:14},{width:18},{width:30},{width:75}];
   for(const r of group.rows){
-    const src=toolboxSignature(r.signature),row=sheet.addRow([r.worker_name,r.shift,r.foreman,r.source||"qr",src?"Signed":"Unsigned",""]);
-    row.height=38;
+    const src=toolboxSignature(r.signature),row=sheet.addRow([r.worker_name,r.shift,r.foreman,r.source||"qr",src?"Signed":"Unsigned","",toolboxTopicText(r)]);
+    row.getCell(7).alignment={wrapText:true,vertical:"top"};
+    row.height=Math.max(38,Math.ceil(toolboxTopicText(r).length/70)*15);
     if(src){const image=workbook.addImage({base64:src,extension:"png"});sheet.addImage(image,{tl:{col:5,row:row.number-1},ext:{width:165,height:44}});}
   }
   downloadFile(toolboxFilename(group,"xlsx"),await workbook.xlsx.writeBuffer(),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
