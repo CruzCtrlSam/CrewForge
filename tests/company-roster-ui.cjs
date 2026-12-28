@@ -1,0 +1,95 @@
+// Run from the repository root with Playwright installed and CHROMIUM set.
+const fs = require("node:fs");
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/*", route => {
+      const url = new URL(route.request().url());
+      const path = "." + (url.pathname === "/" ? "/index.html" : url.pathname);
+      if (url.host !== "localhost" || !fs.existsSync(path)) return route.abort();
+      if (path === "./script.js") return route.fulfill({ contentType: "application/javascript",
+        body: fs.readFileSync(path,"utf8").replace("bootstrapApp();", "") });
+      return route.fulfill({ path });
+    });
+    await page.addInitScript(() => {
+      window.supabase = { createClient: () => ({ functions: { invoke: async (name, { body }) => {
+        window.rosterCalls.push(body);
+        const data = window.rosterSample;
+        if (body.action === "employee-roster-edit") {
+          if (window.forceRosterConflict) return { error: { context: { json: async () => ({ conflict:true, error:"Synthetic conflict" }) } } };
+          const p = data.people.find(p => p.name === body.edit.original.name);
+          Object.assign(p, body.edit.changes);
+          window.rosterVersion++;
+        }
+        return { data: { roster: structuredClone(data), data: {}, version: String(window.rosterVersion) } };
+      } } }) };
+      window.rosterCalls = [];
+      window.rosterVersion = 1;
+      window.rosterSample = {
+        departments: [
+          { id:"rebarFab", label:"Rebar Fabrication", mode:"shift", positions:["Helper","Unassigned"], groups:["Day Shift","Night Shift"] },
+          { id:"rebarInstall", label:"Rebar Installation", mode:"crew", positions:["Ironworker","Unassigned"], groups:["Test Lead Crew"] }
+        ],
+        people: [
+          { name:"Test Worker", area:"rebarFab", position:"Helper", group:"Day Shift" },
+          { name:"Test Lead", area:"rebarInstall", position:"Foreman", group:"Test Lead Crew" }
+        ]
+      };
+    });
+    await page.goto("http://localhost/");
+    const role = async (role, platformOwner = false) => page.evaluate(({ role, platformOwner }) => {
+      workspaceReady = true;
+      workspaceVersion = String(window.rosterVersion);
+      Object.assign(state, { auth:{ uid:role, companyCode:"VALOR", role, platformOwner }, companyCode:"VALOR",
+        companyVerified:true, selectedRole:role, selectedArea:"rebarFab", selectedPillar:"labor", showIntro:false, activeTab:"setup" });
+      cloudSessionGeneration++;
+      render();
+    }, { role, platformOwner });
+    await role("Payroll");
+    const matrix = page.locator("#employeeRoster"), body = matrix.locator("tbody");
+    await matrix.getByText("2 / 2 employees / empleados").waitFor();
+    assert(await matrix.locator("table").isVisible());
+    assert.deepEqual(await matrix.locator(".employee-roster-scroll").evaluate(el => ({
+      scrollable: el.scrollWidth > el.clientWidth, sticky: getComputedStyle(el.querySelector("tbody th")).position === "sticky",
+      pageFits: document.documentElement.scrollWidth <= innerWidth
+    })), { scrollable:true, sticky:true, pageFits:true });
+    await matrix.getByRole("searchbox").fill("Worker");
+    await matrix.getByText("1 / 2 employees / empleados").waitFor();
+    await matrix.getByRole("searchbox").fill("");
+    await matrix.locator("[data-roster-sort=name]").click();
+    assert.match(await body.locator("tr").first().innerText(), /Test Worker/);
+    await matrix.getByRole("button",{ name:/Edit Test Worker/ }).click();
+    const field = key => matrix.locator(`[data-roster-field=${key}]`);
+    await field("area").selectOption("rebarInstall");
+    assert.equal(await field("group").inputValue(),"");
+    assert.deepEqual(await field("group").evaluate(el=>Array.from(el.options,o=>o.value)),["","Test Lead Crew"]);
+    await field("group").selectOption("Test Lead Crew");
+    await field("position").selectOption("Ironworker");
+    await matrix.locator("[data-roster-save]").click();
+    assert.equal(await page.evaluate(()=>window.rosterCalls.filter(r=>r.action.endsWith("-edit")).length),0);
+    await field("reason").fill("Synthetic transfer");
+    await page.evaluate(()=>{ window.forceRosterConflict = true; });
+    await matrix.locator("[data-roster-save]").click();
+    await matrix.getByText(/Roster changed/).waitFor();
+    assert.equal(await field("reason").inputValue(),"Synthetic transfer");
+    await matrix.locator("[data-roster-cancel]").click();
+    await page.evaluate(()=>{ window.forceRosterConflict = false; });
+    await matrix.getByRole("button",{ name:/Edit Test Worker/ }).click();
+    await field("name").fill("Test Worker Updated");
+    await matrix.locator("[data-roster-save]").click();
+    await body.getByText("Test Worker Updated",{exact:true}).waitFor();
+    await page.setViewportSize({ width:1280, height:900 });
+    await role("Admin",true);
+    await matrix.getByText("2 / 2 employees / empleados").waitFor();
+    await role("Admin");
+    assert.equal(await matrix.count(),0);
+    assert.deepEqual(errors,[]);
+    console.log("Payroll and Platform Owner roster UI passed at mobile and desktop widths.");
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

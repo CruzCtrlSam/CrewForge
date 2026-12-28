@@ -1,6 +1,7 @@
 import {editProfile,resolveProfileLogin} from "./profile.mjs";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { identity, project, mergeWorkspace, reviseOshaLog } from "./policy.mjs";
+import { canUseRoster, readRoster, editRoster } from "./roster.mjs";
 
 const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
 const reply=(body: unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
@@ -19,13 +20,16 @@ Deno.serve(async req=>{
     if(companyError)throw companyError;
     if(!company)return reply({error:"Company not active"},403);
     const body=await req.json();
+    const rosterAction=["employee-roster","employee-roster-edit"].includes(body.action);
+    if(rosterAction && (!body.company || !canUseRoster(ctx,body.company)))return reply({error:"Roster access denied."},403);
     const {data:record,error:readError}=await service.from("app_state").select("data,updated_at").eq("id",company.workspace_id).maybeSingle();
     if(readError)throw readError;
     const current=record?.data||{};
     const version=record?.updated_at||null;
     ctx=resolveProfileLogin(current,ctx);
+    if(body.action==="employee-roster")return reply({roster:readRoster(current,ctx),version});
     if(body.action==="read")return reply({data:project(current,ctx),version,role:ctx.role,area:ctx.area,employeeName:ctx.employeeName});
-    if(!["write","profile","osha-log-revision"].includes(body.action))return reply({error:"Unknown action"},400);
+    if(!["write","profile","osha-log-revision","employee-roster-edit"].includes(body.action))return reply({error:"Unknown action"},400);
     if(body.version!==version)return reply({conflict:true,error:"Workspace changed; refresh before saving."},409);
     if(!record && ctx.role!=="Admin")return reply({error:"Administrator must initialize workspace"},403);
     let next;
@@ -33,12 +37,17 @@ Deno.serve(async req=>{
       if(!["Admin","Management"].includes(ctx.role))return reply({error:"Not allowed"},403);
       try{next=editProfile(current,body.edit,ctx);}
       catch{return reply({error:"Check name, position and crew / Revise el nombre, puesto y cuadrilla"},400);}
+    }else if(body.action==="employee-roster-edit"){
+      const edit=editRoster(current,ctx,body.edit);
+      if(!edit.data)return reply({error:edit.error,conflict:edit.conflict===true},edit.status);
+      next=edit.data;
     }else if(body.action==="osha-log-revision"){
       const revision=reviseOshaLog(current,ctx,body.edit);
       if(!revision.data)return reply({error:revision.error},revision.status);
       next=revision.data;
     }else next=mergeWorkspace(current,body.snapshot,ctx);
-    if(JSON.stringify(current)===JSON.stringify(next))return reply({data:project(current,ctx),version});
+    const rosterResult=(data:typeof current)=>body.action==="employee-roster-edit"?{roster:readRoster(data,ctx)}:{};
+    if(JSON.stringify(current)===JSON.stringify(next))return reply({data:project(current,ctx),version,...rosterResult(current)});
     const stamp=new Date(Math.max(Date.now(),version ? Date.parse(version)+1 : 0)).toISOString();
     const write=record
       ? service.from("app_state").update({data:next,updated_at:stamp}).eq("id",company.workspace_id).eq("updated_at",version).select("updated_at").maybeSingle()
@@ -46,6 +55,6 @@ Deno.serve(async req=>{
     const {data:saved,error:saveError}=await write;
     if(saveError)throw saveError;
     if(!saved)return reply({conflict:true,error:"Workspace changed; refresh before saving."},409);
-    return reply({data:project(next,ctx),version:saved.updated_at});
+    return reply({data:project(next,ctx),version:saved.updated_at,...rosterResult(next)});
   }catch(e){console.error("Workspace request failed", e instanceof Error ? e.message : "database error");return reply({error:"Workspace request failed"},500);}
 });

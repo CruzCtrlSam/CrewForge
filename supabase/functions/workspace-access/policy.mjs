@@ -123,7 +123,13 @@ function hasMoney(row) {return moneyFields.some(k=>row?.[k] && row[k]!==0);}
 function mergePeople(data,incoming,ctx) {
   const old=arr(data.people), proposed=arr(incoming.people);
   if(ctx.role==="Admin"){
-    return proposed.map(p=>protectMoney(p,old.find(x=>personKey(x)===personKey(p)),false));
+    return proposed.map(p=>{
+      const saved=old.find(x=>personKey(x)===personKey(p) && x.area===p.area) || old.find(x=>personKey(x)===personKey(p));
+      const next=protectMoney(p,saved,false);
+      delete next.rosterId;
+      if(saved?.rosterId)next.rosterId=saved.rosterId;
+      return next;
+    });
   }
   return old.map(p=>{
     if(!allowedPerson(data,ctx,p)) return p;

@@ -11,8 +11,8 @@ export function resolveProfileLogin(data,ctx) {
   return link ? {...ctx,employeeName:link.current} : ctx;
 }
 
-export function editProfile(data, edit, ctx) {
-  requireValid(["Admin","Management"].includes(ctx.role) && ctx.uid);
+export function editProfile(data, edit, ctx, options = {}) {
+  requireValid((["Admin","Management"].includes(ctx.role) || (ctx.role === "Payroll" && options.roster === true)) && ctx.uid);
   const next = structuredClone(data);
   const {area,original,role,group} = edit;
   const name = typeof edit.name === "string" ? edit.name.trim() : "";
@@ -76,7 +76,7 @@ export function editProfile(data, edit, ctx) {
     person.drugTestingShift=linked.shift;
   }
   person.role=role;
-  next.activityLog=[{id:crypto.randomUUID(),at:new Date().toISOString(),actor:ctx.employeeName||ctx.uid,
+  if (!options.roster) next.activityLog=[{id:crypto.randomUUID(),at:new Date().toISOString(),actor:ctx.employeeName||ctx.uid,
     role:ctx.role,area,action:"Employee profile updated",employee:name,from:original,to:name},...(next.activityLog||[])].slice(0,300);
   return next;
 }

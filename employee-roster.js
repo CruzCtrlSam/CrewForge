@@ -1,0 +1,186 @@
+let employeeRosterView;
+
+function hasCompanyRoster() {
+  return Boolean(state.auth?.uid && state.auth.companyCode === state.companyCode &&
+    ((state.auth.role === "Payroll" && state.selectedRole === "Payroll") ||
+      (state.selectedRole === "Admin" && isValorPlatformOwner())));
+}
+
+function renderCompanyRoster() {
+  return `<section class="panel employee-roster" id="employeeRoster" aria-labelledby="employeeRosterTitle">
+    <div class="split"><h2 id="employeeRosterTitle">${t("Company employee roster", "Lista de empleados de la compania")}</h2>
+      <button class="secondary-action" type="button" data-roster-refresh>${t("Refresh", "Actualizar")}</button></div>
+    <div class="form-grid section-gap">
+      <label>${t("Search employees", "Buscar empleados")}<input type="search" name="roster-search" autocomplete="off"></label>
+      <label>${t("Department", "Departamento")}<select name="roster-department"></select></label>
+      <label>${t("Shift / crew", "Turno / cuadrilla")}<select name="roster-group"></select></label>
+    </div>
+    <p role="status" data-roster-status class="section-gap"></p>
+    <div class="table-wrap employee-roster-scroll" tabindex="0" role="region" aria-labelledby="employeeRosterTitle">
+      <table><thead data-roster-head></thead><tbody data-roster-body></tbody></table>
+    </div>
+  </section>`;
+}
+
+function bindCompanyRoster() {
+  const panel = $("employeeRoster");
+  if (!panel || !hasCompanyRoster()) return;
+  const company = state.companyCode, generation = cloudSessionGeneration;
+  if (!employeeRosterView || employeeRosterView.generation !== generation || employeeRosterView.company !== company) {
+    employeeRosterView = { generation, company, search: "", department: "", group: "", sort: "name", descending: false };
+  }
+  const view = employeeRosterView;
+  const $in = selector => panel.querySelector(selector);
+  const current = () => panel.isConnected && generation === cloudSessionGeneration && company === state.companyCode && hasCompanyRoster();
+  const status = $in("[data-roster-status]"), head = $in("[data-roster-head]"), body = $in("[data-roster-body]");
+  const search = $in("[name=roster-search]"), department = $in("[name=roster-department]"), group = $in("[name=roster-group]");
+  const columns = [["name", "Employee", "Empleado"], ["area", "Department", "Departamento"],
+    ["position", "Position", "Puesto"], ["group", "Shift / crew", "Turno / cuadrilla"]];
+  const label = id => view.data?.departments.find(item => item.id === id)?.label || id;
+  const format = (person, key) => key === "area" ? label(person.area) : person[key];
+  const options = (values, selected, empty, text = value => value) =>
+    `<option value="">${escapeHtml(empty)}</option>` + setOptions([...new Set(values.filter(Boolean))], selected, value => escapeHtml(text(value)), escapeHtml);
+  const id = p => p.id || JSON.stringify([p.area, p.name]);
+  const choiceLabel = { area: ["Department", "Departamento"], position: ["Position", "Puesto"], group: ["Shift / crew", "Turno / cuadrilla"] };
+  const editRow = () => {
+    const { original, draft } = view.edit;
+    const dept = view.data.departments.find(item => item.id === draft.area);
+    const lead = original.position === "Foreman";
+    const skipField = (key) => lead && (key !== "group" || dept?.mode === "crew");
+    const select = (key, choices, empty, text) => {
+      const labels = choiceLabel[key];
+      return `<select aria-label="${labels.join(" / ")}" data-roster-field="${key}" ${skipField(key) ? "disabled" : ""}>${options([...choices, draft[key]], draft[key], empty, text)}</select>`;
+    };
+    return `<td><input aria-label="Employee name / Nombre del empleado" data-roster-field="name" maxlength="120" value="${escapeHtml(draft.name)}" ${lead ? "readonly" : "required"}></td>
+      <td>${select("area", view.data.departments.filter(item => !item.archived).map(item => item.id), "Select / Seleccione", label)}</td>
+      <td>${select("position", dept?.positions || [], "Select / Seleccione")}</td>
+      <td>${select("group", dept?.groups || [], "Unassigned / Sin asignar")}</td>
+      <td>${draft.area !== original.area ? `<label>${t("Transfer reason", "Motivo del traslado")}<input data-roster-field="reason" maxlength="500" value="${escapeHtml(draft.reason || "")}" required></label>` : ""}
+        <div class="action-row"><button class="primary-action table-action" data-roster-save type="button">${t("Save", "Guardar")}</button>
+        <button class="secondary-action table-action" data-roster-cancel type="button">${t("Cancel", "Cancelar")}</button></div></td>`;
+  };
+
+  const draw = () => {
+    if (!current()) return;
+    const all = view.data?.people || [];
+    search.value = view.search;
+    department.innerHTML = options(view.data?.departments.map(d => d.id) || [], view.department, "All departments / Todos", label);
+    group.innerHTML = options(all.filter(p => !view.department || p.area === view.department).map(p => p.group).sort(), view.group, "All shifts and crews / Todos");
+    for (const input of [search, department, group]) input.disabled = Boolean(view.edit || view.saving);
+    head.innerHTML = `<tr>${columns.map(([key,en,es]) => `<th scope="col" aria-sort="${view.sort === key ? (view.descending ? "descending" : "ascending") : "none"}"><button type="button" class="text-button" data-roster-sort="${key}" ${view.edit ? "disabled" : ""}>${t(en,es)}${view.sort === key ? (view.descending ? " ↓" : " ↑") : ""}</button></th>`).join("")}
+      <th scope="col">${t("Actions","Acciones")}</th></tr>`;
+    const query = view.search.trim().toLowerCase();
+    const visible = all.filter(p => (!view.department || p.area === view.department) && (!view.group || p.group === view.group) &&
+      (!query || columns.some(([key]) => String(format(p,key)).toLowerCase().includes(query))))
+      .sort((a,b) => (view.descending ? -1 : 1) * String(format(a,view.sort)).localeCompare(String(format(b,view.sort)), undefined, { numeric: true }) || a.name.localeCompare(b.name));
+    body.innerHTML = visible.map(p => {
+      const key = id(p), personId = escapeHtml(key);
+      return `<tr data-roster-person="${personId}">${view.edit && id(view.edit.original) === key ? editRow() :
+        `<th scope="row">${escapeHtml(p.name)}</th>${columns.slice(1).map(([key]) => `<td>${escapeHtml(format(p,key) || "—")}</td>`).join("")}
+        <td><button class="secondary-action table-action" type="button" data-roster-edit aria-label="${escapeHtml("Edit " + p.name + " / Editar " + p.name)}" ${view.edit ? "disabled" : ""}>${t("Edit", "Editar")}</button></td>`}</tr>`;
+    }).join("") || `<tr><td colspan="5">${t("No employees to show", "No hay empleados para mostrar")}</td></tr>`;
+    status.textContent = view.error || (view.loading ? "Loading / Cargando" : view.data ? `${visible.length} / ${all.length} employees / empleados` : "");
+    $in("[data-roster-refresh]").disabled = Boolean(view.saving || view.edit);
+  };
+
+  const load = async () => {
+    if (view.edit || view.saving) return;
+    view.loading = true;
+    view.error = "";
+    draw();
+    try {
+      const response = await workspaceRequest("employee-roster", { company });
+      if (!current()) return;
+      view.data = response.roster;
+      view.version = response.version;
+    } catch (error) { if (current()) view.error = error.message; }
+    finally { view.loading = false; draw(); }
+  };
+
+  search.oninput = () => { view.search = search.value; draw(); };
+  department.onchange = () => { view.department = department.value; view.group = ""; draw(); };
+  group.onchange = () => { view.group = group.value; draw(); };
+  panel.addEventListener("input", e => {
+    const key = e.target.dataset.rosterField;
+    if (!view.edit || !key || view.saving) return;
+    view.edit.draft[key] = e.target.value;
+    if (key === "area") {
+      const { draft, original } = view.edit;
+      const dept = view.data.departments.find(item => item.id === draft.area);
+      draft.position = draft.area === original.area ? original.position : dept?.positions.includes(original.position) ? original.position : "Unassigned";
+      draft.group = draft.area === original.area ? original.group : "";
+      draft.reason = "";
+      draw();
+      $in('[data-roster-field="area"]')?.focus();
+    }
+  });
+  panel.addEventListener("click", async e => {
+    const button = e.target.closest("button");
+    if (!button || !current() || view.saving) return;
+    if (button.hasAttribute("data-roster-refresh")) return load();
+    if (button.dataset.rosterSort && !view.edit) {
+      const key = button.dataset.rosterSort;
+      view.descending = view.sort === key && !view.descending;
+      view.sort = key;
+      draw();
+      $in(`[data-roster-sort="${key}"]`)?.focus();
+      return;
+    }
+    if (button.hasAttribute("data-roster-edit") && !view.edit) {
+      const original = view.data.people.find(p => id(p) === button.closest("tr").dataset.rosterPerson);
+      if (!original) return;
+      view.error = "";
+      view.edit = { original, version: view.version, draft: { ...original } };
+      draw();
+      $in('[data-roster-field="name"]')?.focus();
+      return;
+    }
+    if (button.hasAttribute("data-roster-cancel")) {
+      view.edit = null;
+      view.error = "";
+      return draw();
+    }
+    if (!button.hasAttribute("data-roster-save") || !view.edit) return;
+    if (!Array.from(button.closest("tr").querySelectorAll("input")).every(input => input.reportValidity())) return;
+    if (workspaceDirty || workspaceSaving || workspaceConflict || !navigator.onLine) {
+      status.textContent = "Wait for workspace sync before saving. / Espere a que se sincronice el espacio de trabajo.";
+      return;
+    }
+    const { original, draft, version } = view.edit;
+    if (!draft.name.trim() || (draft.area !== original.area && !draft.reason?.trim())) {
+      status.textContent = "Enter the name and a reason for any department transfer. / Ingrese el nombre y el motivo del traslado.";
+      return;
+    }
+    const changes = Object.fromEntries(columns.map(([key]) => key).filter(key => draft[key] !== original[key]).map(key => [key,draft[key]]));
+    view.saving = true;
+    workspaceSaving = true;
+    for (const field of button.closest("tr").querySelectorAll("input, select, button")) field.disabled = true;
+    try {
+      const response = await workspaceRequest("employee-roster-edit", { company, version, edit: {
+        original: { id: original.id, area: original.area, name: original.name }, changes, reason: draft.reason
+      } });
+      if (generation !== cloudSessionGeneration || company !== state.companyCode) return;
+      workspaceVersion = response.version;
+      view.data = response.roster;
+      view.version = response.version;
+      view.edit = null;
+      view.error = "";
+      if (!workspaceDirty) {
+        state = mergeSharedState(response.data);
+        lastCloudPush = JSON.stringify(sharedSnapshot());
+      }
+      if (current()) showToast("Employee saved / Empleado guardado");
+    } catch (error) {
+      view.error = error.conflict ? "Roster changed. Cancel, refresh, and reopen this row. / La lista cambio. Cancele, actualice y vuelva a abrir la fila." : error.message;
+    } finally {
+      view.saving = false;
+      if (generation === cloudSessionGeneration) {
+        workspaceSaving = false;
+        if (workspaceDirty && !workspaceConflict) pushCloud();
+      }
+      draw();
+    }
+  });
+  draw();
+  if (!view.edit && !view.saving && (!view.data || view.version !== workspaceVersion)) load();
+}

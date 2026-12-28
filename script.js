@@ -2860,7 +2860,7 @@ function availableTabs() {
       ["drugTesting", "Drug Testing", "Pruebas antidopaje"]
     ];
   }
-  if (state.selectedRole === "Payroll") return [["timesheet", "Timesheets", "Registro de horas"], ["setup", "People", "Personas"]];
+  if (state.selectedRole === "Payroll") return [["timesheet", "Timesheets", "Registro de horas"], ["setup", "Employees / Departments", "Empleados / Departamentos"]];
   if (state.selectedRole === "Foreman") {
     if (!state.auth?.area || state.selectedArea !== state.auth.area) return [];
     if (!isShopForeman()) return [...(typeof InstallationField !== "undefined" && InstallationField.allowed(state) ? [["installationField", "Daily JHA & Safety Audit", "Análisis diario y auditoría"]] : []), ["foundationProgress", "Foundation Progress", "Avance de cimentaciones"], ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"], ["toolboxTalks", "Toolbox Talks", "Charlas de seguridad"], ["inspectionLog", "Inspection Log", "Registro de inspecciones"], ["timesheet", "Timesheets", "Registro de horas"], ["setup", "People", "Personas"]];
@@ -11556,7 +11556,7 @@ function renderSetup() {
   const departmentManager = canManage ? renderDepartmentManager() : "";
   const positionManager = canManage ? renderWorkerPositionManager() : "";
   const peopleSetup = area().mode === "crew" ? renderCrewSetup(canManage, canEditRates) : renderShiftSetup(canManage, canEditRates);
-  return `${positionManager}${peopleSetup}${departmentManager}`;
+  return `${hasCompanyRoster() ? renderCompanyRoster() : ""}${positionManager}${peopleSetup}${departmentManager}`;
 }
 
 function renderForemanPeople() {
@@ -12575,6 +12575,7 @@ function bindFoundationProgressEvents() {
 }
 
 function bindTabEvents() {
+  if (state.activeTab === "setup") bindCompanyRoster();
   if (state.activeTab === "installationField" && InstallationField.allowed(state)) InstallationField.bind();
   if (state.activeTab === "toolboxTalks" && typeof bindToolboxTalks === "function") bindToolboxTalks();
   bindFoundationProgressEvents();

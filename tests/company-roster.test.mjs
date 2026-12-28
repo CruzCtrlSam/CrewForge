@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { canUseRoster, readRoster, editRoster } from "../supabase/functions/workspace-access/roster.mjs";
+import { mergeWorkspace } from "../supabase/functions/workspace-access/policy.mjs";
+
+const payroll = { uid: "synthetic-payroll", role: "Payroll", company: "VALOR", employeeName: "Payroll User" };
+const owner = { ...payroll, uid: "synthetic-owner", role: "Admin", platformOwner: true };
+const data = {
+  people: [
+    { name: "Test Worker", role: "Helper", area: "rebarFab", group: "Day Shift", hourlyRate: 20, drugTestingId: "test", certs: ["Example"] },
+    { name: "Test Lead", role: "Foreman", area: "rebarInstall", group: "Test Lead Crew" },
+    { name: "Test Shop Lead", role: "Foreman", area: "skids", group: "Night Shift" },
+    { name: "Test Solar Worker", role: "Machine Operator", area: "solarPiles", group: "Night Shift" }
+  ],
+  workerPositions: [{ area: "rebarInstall", name: "Installer" }, { area: "rebarFab", name: "Old Position", archived: true }],
+  sheets: { history: { area: "rebarFab", status: "Approved", rows: [{ employee: "Test Worker", hours: 8 }] } },
+  drugTestingRoster: [{ id: "test", name: "Test Worker", department: "Rebar Fabrication", shift: "Day", active: false }],
+  safetyForms: [{ id: "synthetic-case" }]
+};
+const original = { name: "Test Worker", area: "rebarFab" };
+const change = (changes, reason) => ({ original, changes, reason });
+
+test("roster permissions use trusted role and company and return a minimal company directory", () => {
+  for (const ctx of [payroll, owner, { ...payroll, company: "OTHER" }]) assert.ok(canUseRoster(ctx));
+  for (const role of ["Admin", "Safety", "Management", "Foreman", "Quality"]) {
+    const ctx = { ...payroll, role };
+    assert.equal(readRoster(data,ctx), null);
+    assert.equal(editRoster(data,ctx,change({name:"Changed"})).status,403);
+  }
+  assert.equal(canUseRoster(owner, "OTHER"), false);
+  assert.equal(canUseRoster({ ...owner, company:"OTHER" }), false);
+  assert.equal(canUseRoster(payroll, "OTHER"), false);
+  const roster = readRoster(data, payroll);
+  assert.equal(roster.people.length, 4);
+  assert.deepEqual(roster.people[0], { ...original, position:"Helper", group:"Day Shift" });
+  assert.deepEqual(roster.departments.find(d => d.id === "rebarInstall").groups, ["Test Lead Crew"]);
+  assert.equal(roster.departments.find(d => d.id === "rebarFab").positions.includes("Old Position"), false);
+});
+
+test("transfer validates the destination, requires a reason, and preserves history and private fields", () => {
+  const transfer = { area:"rebarInstall", group:"Test Lead Crew", position:"Installer", name:"Test Worker Corrected" };
+  assert.equal(editRoster(data,payroll,change(transfer)).status,400);
+  assert.equal(editRoster(data,payroll,change({ ...transfer, group:"Test Shop Lead Crew" },"Transfer")).status,400);
+  assert.equal(editRoster(data,payroll,change({ position:"Foreman" })).status,400);
+  assert.equal(editRoster(data,payroll,{ original:{ name:"Test Lead", area:"rebarInstall" }, changes:{ name:"Different Login Name" } }).status,400);
+  assert.equal(editRoster(data,payroll,change({ hourlyRate:99 })).status,400);
+  assert.equal(editRoster(data,payroll,change({ name:"test lead" })).status,400);
+  const now = new Date("2026-12-28T12:00:00Z");
+  const result = editRoster(data,payroll,change(transfer,"Crew transfer"),now).data;
+  const person = result.people[0];
+  assert.equal(person.area,"rebarInstall");
+  assert.equal(person.group,"Test Lead Crew");
+  assert.equal(person.hourlyRate,20);
+  assert.deepEqual(person.certs,["Example"]);
+  assert.equal(result.sheets.history.area,"rebarFab");
+  assert.equal(result.sheets.history.rows[0].employee,person.name);
+  assert.deepEqual(result.safetyForms,data.safetyForms);
+  assert.equal(result.drugTestingRoster[0].active,false);
+  const [event] = result.employeeRosterAudit;
+  assert.equal(event.employeeId,person.rosterId);
+  assert.equal(event.actorId,payroll.uid);
+  assert.equal(event.at,now.toISOString());
+  assert.equal(event.reason,"Crew transfer");
+  assert.deepEqual(event.changes.area,{ from:"rebarFab", to:"rebarInstall" });
+  assert.equal(editRoster(result,payroll,change({ name:"Stale edit" })).status,409);
+  const second = editRoster(result,owner,{ original:{ id:person.rosterId, name:person.name, area:person.area },
+    changes:{ position:"Ironworker" } }).data;
+  assert.equal(second.people[0].rosterId,person.rosterId);
+  const snapshot = mergeWorkspace(second,{ people:second.people.map(p=>({...p,rosterId:"forged"})), employeeRosterAudit:[] },owner);
+  assert.equal(snapshot.people[0].rosterId,person.rosterId);
+  assert.deepEqual(snapshot.employeeRosterAudit,second.employeeRosterAudit);
+});
