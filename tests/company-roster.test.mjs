@@ -41,7 +41,7 @@ test("transfer validates the destination, requires a reason, and preserves histo
   const transfer = { area:"rebarInstall", group:"Test Lead Crew", position:"Installer", name:"Test Worker Corrected" };
   assert.equal(editRoster(data,payroll,change(transfer)).status,400);
   assert.equal(editRoster(data,payroll,change({ ...transfer, group:"Test Shop Lead Crew" },"Transfer")).status,400);
-  assert.equal(editRoster(data,payroll,change({ position:"Foreman" })).status,400);
+  assert.equal(editRoster(data,payroll,change({ position:"Foreman" })).status,403);
   assert.equal(editRoster(data,payroll,{ original:{ name:"Test Lead", area:"rebarInstall" }, changes:{ name:"Different Login Name" } }).status,400);
   assert.equal(editRoster(data,payroll,change({ hourlyRate:99 })).status,400);
   assert.equal(editRoster(data,payroll,change({ name:"test lead" })).status,400);
@@ -69,4 +69,28 @@ test("transfer validates the destination, requires a reason, and preserves histo
   const snapshot = mergeWorkspace(second,{ people:second.people.map(p=>({...p,rosterId:"forged"})), employeeRosterAudit:[] },owner);
   assert.equal(snapshot.people[0].rosterId,person.rosterId);
   assert.deepEqual(snapshot.employeeRosterAudit,second.employeeRosterAudit);
+});
+
+test("Platform Owner alone can promote Foremen with a reason, without changing account clearance", () => {
+  const sample = { ...data, companyMembers:[{ uid:"account", role:"Payroll" }],
+    workerPositions:[...data.workerPositions,{ area:"rebarInstall",name:"General Foreman" },{ area:"rebarInstall",name:"Team Lead" }],
+    people:[...data.people,{ name:"Test Installer",area:"rebarInstall",role:"Ironworker",group:"Test Lead Crew" }] };
+  const install = ctx => readRoster(sample,ctx).departments.find(d=>d.id==="rebarInstall").positions;
+  assert(install(owner).includes("Foreman"));
+  assert(install(owner).includes("General Foreman"));
+  for (const title of ["Foreman","General Foreman","Team Lead"]) {
+    assert(!install(payroll).includes(title));
+    const request = { original:{ name:"Test Installer",area:"rebarInstall" }, changes:{ position:title } };
+    assert.equal(editRoster(sample,payroll,request).status,403);
+    assert.equal(editRoster(sample,owner,request).status,400);
+  }
+  const result=editRoster(sample,owner,{ original:{name:"Test Installer",area:"rebarInstall"},
+    changes:{position:"Foreman"},reason:"Assign crew lead" }).data;
+  assert.equal(result.people.at(-1).group,"Test Installer Crew");
+  assert.equal(result.people.at(-1).role,"Foreman");
+  assert.deepEqual(result.companyMembers,sample.companyMembers);
+  assert.deepEqual(result.profileLogins,sample.profileLogins);
+  assert.equal(result.employeeRosterAudit.at(-1).reason,"Assign crew lead");
+  assert.equal(editRoster(sample,owner,{ original:{name:"Test Lead",area:"rebarInstall"},
+    changes:{position:"Ironworker",group:""},reason:"Remove crew lead" }).status,400);
 });

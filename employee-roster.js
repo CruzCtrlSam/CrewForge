@@ -41,12 +41,17 @@ function bindCompanyRoster() {
   const options = (values, selected, empty, text = value => value) =>
     `<option value="">${escapeHtml(empty)}</option>` + setOptions([...new Set(values.filter(Boolean))], selected, value => escapeHtml(text(value)), escapeHtml);
   const id = p => p.id || JSON.stringify([p.area, p.name]);
+  const owner = isValorPlatformOwner();
+  const supervisory = title => /(^|[^a-z])foreman([^a-z]|$)/i.test(title) || title.trim().toLowerCase() === "team lead";
+  const reasonNeeded = (original, draft) => draft.area !== original.area ||
+    draft.position !== original.position && (supervisory(original.position) || supervisory(draft.position));
   const choiceLabel = { area: ["Department", "Departamento"], position: ["Position", "Puesto"], group: ["Shift / crew", "Turno / cuadrilla"] };
   const editRow = () => {
     const { original, draft } = view.edit;
     const dept = view.data.departments.find(item => item.id === draft.area);
     const lead = original.position === "Foreman";
-    const skipField = (key) => lead && (key !== "group" || dept?.mode === "crew");
+    const skipField = key => key === "area" && lead || key === "position" && !owner && supervisory(original.position) ||
+      key === "group" && draft.position === "Foreman" && dept?.mode === "crew";
     const select = (key, choices, empty, text) => {
       const labels = choiceLabel[key];
       return `<select aria-label="${labels.join(" / ")}" data-roster-field="${key}" ${skipField(key) ? "disabled" : ""}>${options([...choices, draft[key]], draft[key], empty, text)}</select>`;
@@ -55,7 +60,9 @@ function bindCompanyRoster() {
       <td>${select("area", view.data.departments.filter(item => !item.archived).map(item => item.id), "Select / Seleccione", label)}</td>
       <td>${select("position", dept?.positions || [], "Select / Seleccione")}</td>
       <td>${select("group", dept?.groups || [], "Unassigned / Sin asignar")}</td>
-      <td>${draft.area !== original.area ? `<label>${t("Transfer reason", "Motivo del traslado")}<input data-roster-field="reason" maxlength="500" value="${escapeHtml(draft.reason || "")}" required></label>` : ""}
+      <td>${reasonNeeded(original,draft) ? `<label>${t("Reason for change", "Motivo del cambio")}<input data-roster-field="reason" maxlength="500" value="${escapeHtml(draft.reason || "")}" required></label>
+        ${draft.position !== original.position && (supervisory(original.position) || supervisory(draft.position)) ?
+          `<p class="sub">${t("Crew position only. Account clearance is managed separately.", "Solo cambia el puesto de cuadrilla. El acceso se administra por separado.")}</p>` : ""}` : ""}
         <div class="action-row"><button class="primary-action table-action" data-roster-save type="button">${t("Save", "Guardar")}</button>
         <button class="secondary-action table-action" data-roster-cancel type="button">${t("Cancel", "Cancelar")}</button></div></td>`;
   };
@@ -113,6 +120,13 @@ function bindCompanyRoster() {
       draw();
       $in('[data-roster-field="area"]')?.focus();
     }
+    if (key === "position") {
+      const { draft, original } = view.edit;
+      const dept = view.data.departments.find(item => item.id === draft.area);
+      if (dept?.mode === "crew" && (draft.position === "Foreman" || original.position === "Foreman")) draft.group = "";
+      draw();
+      $in('[data-roster-field="position"]')?.focus();
+    }
   });
   panel.addEventListener("click", async e => {
     const button = e.target.closest("button");
@@ -147,8 +161,8 @@ function bindCompanyRoster() {
       return;
     }
     const { original, draft, version } = view.edit;
-    if (!draft.name.trim() || (draft.area !== original.area && !draft.reason?.trim())) {
-      status.textContent = "Enter the name and a reason for any department transfer. / Ingrese el nombre y el motivo del traslado.";
+    if (!draft.name.trim() || (reasonNeeded(original,draft) && !draft.reason?.trim())) {
+      status.textContent = "Enter the name and reason for the change. / Ingrese el nombre y el motivo del cambio.";
       return;
     }
     const changes = Object.fromEntries(columns.map(([key]) => key).filter(key => draft[key] !== original[key]).map(key => [key,draft[key]]));
