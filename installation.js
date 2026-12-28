@@ -339,21 +339,21 @@ const InstallationField = (() => {
   }
   // Job-specific configuration supplied for review, never an authorization decision.
   const policies = []; // {company,job,reviewer,reviewedAt,requirements,requirementsEs}
-  function shell() {
+  function shell(kind = "") {
     const options = jobs()
       .map((j) => `<option value="${h(j.id)}">${h(j.number)} · ${h(j.name)}</option>`)
       .join("");
     return `<section class="panel" id="installField" lang="en">
-      <div class="split"><h2>${tr("Installation · Daily safety|Instalación · Seguridad diaria")}</h2>
+      <div class="split">${kind ? "" : `<h2>${tr("Installation · Daily safety|Instalación · Seguridad diaria")}</h2>`}
       <select id="ifLang" aria-label="Language / Idioma" style="width:auto"><option value="en">English</option><option value="es">Español</option></select></div>
       <p class="ifWarning">${tr("Online submission only. Safety review is required. This record alone does not authorize work.|Envío solo en línea. Requiere revisión de Seguridad. Este registro por sí solo no autoriza el trabajo.")}</p>
       <form id="ifScope">${grid(
         `<label>${tr("Jobsite|Obra")}<select name="job" required><option value="">—</option>${options}</select></label>` +
           input("day", "Date|Fecha", "date", true, `value="${localDateInputValue()}"`) +
-          input("kind", "Document|Documento", [
+          (kind ? `<input type="hidden" name="kind" value="${h(kind)}">` : input("kind", "Document|Documento", [
             "Daily JHA|Análisis diario",
             "General Safety Inspection|Inspección general de seguridad",
-          ]),
+          ])),
       )}
         <button class="primary-action" ${options ? "" : "disabled"}>${tr("Open shift|Abrir turno")}</button>
         ${options ? "" : tr("No assigned active jobs|Sin obras activas asignadas")}</form>
@@ -434,7 +434,7 @@ const InstallationField = (() => {
       <p>${r.version === 1 ? "Original" : "Revision " + (r.version - 1)} · ${h(r.at)} · ${h(r.author)}</p>
       <p>Safety review · ${h(r.decision || "Pending")} · ${h(r.reviewedBy)} ${h(r.reviewedAt)}</p><p>${h(r.policy)}</p><p>${h(r.notes)}</p><p>${h(r.totals)}</p><table>${lines}</table>${r.scope.kind === "Daily JHA" ? `<h3>Original hazard catalog · reference only</h3><pre style="white-space:pre-wrap;font-size:10px">${h(r.reference)}</pre>` : `<p>${h(r.ack)}</p>`}${ink}</html>`;
   }
-  function bind() {
+  function bind(kind = "") {
     const root = $("installField");
     if (!root || !allowed(state)) return;
     const scopeForm = $("ifScope"),
@@ -483,8 +483,8 @@ const InstallationField = (() => {
           setupJob(setup, scope, plan, token, failed);
         }
         $("ifReset").onclick = () => {
-          root.outerHTML = shell();
-          bind();
+          root.outerHTML = shell(kind);
+          bind(kind);
         };
         body.querySelectorAll("[data-author]").forEach(
           (btn) =>
@@ -503,7 +503,7 @@ const InstallationField = (() => {
         if (!valid(scope)) return;
         out.textContent = "";
         body.innerHTML =
-          `<button id="ifBack" class="secondary-action">${tr("Change shift or document|Cambiar turno o documento")}</button>` +
+          `<button id="ifBack" class="secondary-action">${tr(kind ? "Change jobsite or date|Cambiar obra o fecha" : "Change shift or document|Cambiar turno o documento")}</button>` +
           rows
             .map((r, i) =>
               row(`<b>${i ? tr("Revision|Revisión") + " " + i : tr("Original|Original")}</b> · ${h(new Date(r.at).toLocaleString(lang.value === "es" ? "es-MX" : "en-US"))} · ${h(r.author)} · ${i < rows.length - 1 ? tr("Superseded|Reemplazado") + " · " : ""}${r.decision || i === rows.length - 1 ? status(r) : tr("Unreviewed|Sin revisar")}
@@ -519,8 +519,8 @@ const InstallationField = (() => {
             bindAgain();
         };
         function bindAgain() {
-          root.outerHTML = shell();
-          bind();
+          root.outerHTML = shell(kind);
+          bind(kind);
         }
         body.querySelectorAll("[data-print-index]").forEach(
           (btn) =>
@@ -732,6 +732,7 @@ const InstallationField = (() => {
         field("reviewer").disabled = !review;
       }
       form.oninput = (e) => {
+        form.dataset.unsent = "true";
         out.textContent = "";
         const x = e.target;
         if (x.hasAttribute("data-original")) {
@@ -751,6 +752,9 @@ const InstallationField = (() => {
           field("reviewer").value = "";
         update();
       };
+      form.addEventListener("pointerdown", event => {
+        if (event.target instanceof HTMLCanvasElement) form.dataset.unsent = "true";
+      });
       lang.onchange = () => {
         translate();
         update();

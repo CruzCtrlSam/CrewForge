@@ -18,6 +18,58 @@
   --shadow: 0 14px 38px rgba(7, 20, 38, 0.18);
 }
 
+.installation-foreman {
+  box-sizing: border-box;
+  width: min(100%, 1180px);
+  min-width: 0;
+  margin: 0 auto;
+  padding: 14px;
+}
+
+.field-quick-header, .field-quick-brand, .field-quick-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.field-quick-header {
+  justify-content: space-between;
+  color: #fff;
+}
+
+.field-quick-brand { min-width: 0; overflow-wrap: anywhere; }
+.field-quick-brand img { width: 36px; height: 36px; }
+.field-quick-brand span { display: block; }
+.field-quick-nav { flex-wrap: wrap; margin: 14px 0 20px; }
+.field-quick-nav button, .field-quick-header button { min-height: 44px; }
+.field-quick-nav [aria-current="page"] { background: var(--soft); outline: 2px solid var(--blue-dark); }
+.field-quick-heading { color: #fff; margin: 14px 0; }
+.field-quick-heading h1 { font-size: 28px; margin: 8px 0 0; letter-spacing: 0; }
+.field-quick-heading .text-button { color: #fff; min-height: 44px; }
+
+.field-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+}
+
+.field-quick-action {
+  min-height: 84px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--blue-dark);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 700;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.installation-foreman .panel { min-width: 0; }
+
 .owner-console-screen {
   min-height: 100vh;
   padding: 24px;

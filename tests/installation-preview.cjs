@@ -55,7 +55,8 @@ const fs = require("fs"),
       };
       renderShell();
     });
-    await p.locator('[data-tab="installationField"]').click();
+    await p.locator('[data-field-route="fieldHome"]').last().click();
+    await p.locator('[data-field-route="fieldJha"]').click();
     await p.waitForSelector("#ifScope");
     const select = (k, v) => p.locator('[name="' + k + '"]').selectOption(v);
     const fill = (k, v) => p.locator('[name="' + k + '"]').fill(v);
@@ -64,7 +65,7 @@ const fs = require("fs"),
     await p.selectOption("#ifLang", "es");
     await select("job", "jobA");
     assert.equal(await p.locator("#ifScope [name=shift]").count(), 0);
-    await select("kind", "Daily JHA");
+    assert.equal(await p.inputValue("#ifScope [name=kind]"), "Daily JHA");
     await p.click("#ifScope button");
     await p.waitForSelector("#ifReport");
     await p.evaluate(() =>
@@ -180,14 +181,15 @@ const fs = require("fs"),
     await p.click("#ifBack");
     await select("job", "jobA");
     await fill("day", "2027-04-03");
-    await select("kind", "Daily JHA");
+    assert.equal(await p.inputValue("#ifScope [name=kind]"), "Daily JHA");
     await p.click("#ifScope button");
     await p.waitForSelector("#ifReport");
     assert.equal(await history.count(), 0);
-    await p.click("#ifBack");
+    await p.locator('[data-field-route="fieldHome"]').last().click();
+    await p.locator('[data-field-route="fieldSafetyAudit"]').click();
     await select("job", "jobA");
     assert.equal(await p.locator("#ifScope [name=shift]").count(), 0);
-    await select("kind", "General Safety Inspection");
+    assert.equal(await p.inputValue("#ifScope [name=kind]"), "General Safety Inspection");
     await p.click("#ifScope button");
     await p.waitForSelector("#ifReport");
     assert.equal(await p.locator("[data-audit]").count(), 32);

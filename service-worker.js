@@ -1,11 +1,11 @@
-const CACHE_NAME = "crewforge-v320";
+const CACHE_NAME = "crewforge-v321";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./qr-codes/",
   "./qr-codes/crewforge.svg",
   "./qr-codes/worker-report.svg",
-  "./styles.css?v=320",
+  "./styles.css?v=321",
   "./foundation-progress.js?v=177",
   "./ira-compliance.js?v=177",
   "./shop-inspections.js?v=279",
@@ -24,7 +24,7 @@ const APP_SHELL = [
   "./safety-mail.js?v=293",
   "./installation.css?v=295",
   "./installation-source.js?v=293",
-  "./installation.js?v=300",
+  "./installation.js?v=321",
   "./custom-access.js?v=301",
   "./toolbox-talks.js?v=5",
   "./toolbox-topics.js?v=1",
@@ -32,7 +32,7 @@ const APP_SHELL = [
   "./osha-recordkeeping.js?v=318",
   "./assets/osha-recordkeeping-forms.pdf?v=318",
   "./employee-roster.js?v=320",
-  "./script.js?v=320",
+  "./script.js?v=321",
   "./report/",
   "./manifest-report.webmanifest?v=271",
   "./assets/worker-report-bg.jpg",

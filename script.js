@@ -2823,6 +2823,39 @@ function renderWorkspaceNavigation(tabs) {
   }).join("");
 }
 
+function isInstallationForemanWorkspace(account = state.auth) {
+  return Boolean(account?.uid && account.role === "Foreman" && account.area === "rebarInstall" &&
+    account.companyCode && account.companyCode === state.companyCode);
+}
+
+function installationForemanTabs() {
+  return [
+    ["fieldHome", "Daily work", "Trabajo diario"],
+    ...(InstallationField.allowed(state) ? [
+      ["fieldJha", "Daily JHA", "Analisis diario de riesgos"],
+      ["fieldSafetyAudit", "Safety Audit", "Auditoria de seguridad"]
+    ] : []),
+    ["toolboxTalks", "Stand-down Attendance", "Asistencia a charla de seguridad"],
+    ["timesheet", "Timesheets", "Registro de horas"],
+    ["foundationProgress", "Foundation Progress", "Avance de cimentaciones"],
+    ["fieldMore", "More", "Mas"],
+    ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"],
+    ["inspectionLog", "Inspection Log", "Registro de inspecciones"],
+    ["setup", "People", "Personas"]
+  ];
+}
+
+function fieldDocumentKind() {
+  if (!isInstallationForemanWorkspace()) return "";
+  if (state.activeTab === "fieldJha") return "Daily JHA";
+  if (state.activeTab === "fieldSafetyAudit") return "General Safety Inspection";
+  return "";
+}
+
+function defaultForemanTab(account = state.auth) {
+  return isInstallationForemanWorkspace(account) ? "fieldHome" : areas[account?.area]?.mode === "shift" ? "timesheet" : "foundationProgress";
+}
+
 function availableTabs() {
   if (state.selectedArea === "bundleLab") {
     if (!["Admin", "Quality", "Management"].includes(state.selectedRole)) return [];
@@ -2863,6 +2896,7 @@ function availableTabs() {
   if (state.selectedRole === "Payroll") return [["timesheet", "Timesheets", "Registro de horas"], ["setup", "Employees / Departments", "Empleados / Departamentos"]];
   if (state.selectedRole === "Foreman") {
     if (!state.auth?.area || state.selectedArea !== state.auth.area) return [];
+    if (state.auth.uid && isInstallationForemanWorkspace()) return installationForemanTabs();
     if (!isShopForeman()) return [...(typeof InstallationField !== "undefined" && InstallationField.allowed(state) ? [["installationField", "Daily JHA & Safety Audit", "Análisis diario y auditoría"]] : []), ["foundationProgress", "Foundation Progress", "Avance de cimentaciones"], ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"], ["toolboxTalks", "Toolbox Talks", "Charlas de seguridad"], ["inspectionLog", "Inspection Log", "Registro de inspecciones"], ["timesheet", "Timesheets", "Registro de horas"], ["setup", "People", "Personas"]];
     return [
       ["workerSafetyInbox", "Worker Safety Inbox", "Reportes de trabajadores"],
@@ -3370,7 +3404,7 @@ function rememberedArea() {
 function applyRememberedArea(areaId) {
   state.selectedArea = areaId;
   state.showIntro = false;
-  if (state.auth?.role === "Foreman") state.activeTab = isShopForeman() ? "timesheet" : "foundationProgress";
+  if (state.auth?.role === "Foreman") state.activeTab = defaultForemanTab();
   else if (state.auth?.role === "Quality" && ["rebarFab", "rebarInstall"].includes(areaId)) state.activeTab = "qualityControl";
   else state.activeTab = isFieldEntryMode() ? "timesheet" : "dashboard";
 }
@@ -3382,7 +3416,7 @@ function setArea(areaId, { keepTab = false } = {}) {
   forceAreaPicker = false;
   if (state.auth && areaId) rememberArea(areaId);
   state.showIntro = false;
-  state.activeTab = state.auth?.role === "Foreman" ? (isShopForeman() ? "timesheet" : "foundationProgress") : state.auth ? (isFieldEntryMode() ? "timesheet" : "dashboard") : "dashboard";
+  state.activeTab = state.auth?.role === "Foreman" ? defaultForemanTab() : state.auth ? (isFieldEntryMode() ? "timesheet" : "dashboard") : "dashboard";
   if (state.auth?.role === "Quality" && ["rebarFab", "rebarInstall"].includes(areaId)) state.activeTab = "qualityControl";
   if (keepTab && availableTabs().some(([id]) => id === previousTab)) state.activeTab = previousTab;
   state.selectedProductionJob = "";
@@ -3436,6 +3470,11 @@ function syncHistory(replace = false) {
 }
 
 function applyRoute(route = "") {
+  if (isInstallationForemanWorkspace() && $("ifReport")?.dataset.unsent === "true" &&
+      route !== routeFromState() && !confirm("Discard unsent changes? / ¿Descartar cambios sin enviar?")) {
+    syncHistory();
+    return;
+  }
   suppressHistorySync = true;
   if (route === "company") {
     state.companyVerified = false;
@@ -3465,8 +3504,9 @@ function applyRoute(route = "") {
     if (state.auth && visibleAreaEntries().some(([id]) => id === areaId)) {
       state.showIntro = false;
       state.selectedArea = areaId;
-      if (availableTabs().some(([id]) => id === tab)) {
-        state.activeTab = tab;
+      const target = tab === "installationField" && isInstallationForemanWorkspace() ? "fieldHome" : tab;
+      if (availableTabs().some(([id]) => id === target)) {
+        state.activeTab = target;
         state.selectedPillar = workspaceNavGroups.find(([, , ids]) => ids.includes(tab))?.[3] || "";
       }
       ensureAreaForeman();
@@ -3630,7 +3670,7 @@ async function loginWithPassword() {
   state.selectedRole = account.role;
   state.showIntro = false;
   state.selectedArea = account.role === "Foreman" ? account.area : "";
-  state.activeTab = account.role === "Foreman" ? "foundationProgress" : account.role === "Quality" ? "qualityControl" : "training";
+  state.activeTab = account.role === "Foreman" ? defaultForemanTab(account) : account.role === "Quality" ? "qualityControl" : "training";
   state.selectedPillar = "";
   try {
     persistLocalState();
@@ -3902,9 +3942,48 @@ function renderForemanWorkspace() {
   }
   state.selectedArea = assigned;
   if (!availableTabs().some(([id]) => id === state.activeTab)) {
-    state.activeTab = isShopForeman() ? "timesheet" : "foundationProgress";
+    state.activeTab = defaultForemanTab();
   }
   renderShell();
+}
+
+function renderInstallationForemanHome() {
+  const tabs = installationForemanTabs();
+  const active = tabs.find(([id]) => id === state.activeTab) || tabs[0];
+  const [page, title, spanish] = active;
+  state.activeTab = page;
+  const button = ([id, en, es], className = "secondary-action") =>
+    `<button class="${className}" type="button" data-field-route="${id}" ${page === id ? 'aria-current="page"' : ""}>${t(en, es)}</button>`;
+  const nav = tabs.filter(([id]) => ["fieldHome", "timesheet", "foundationProgress", "fieldMore"].includes(id));
+  const cards = (ids) => `<div class="field-quick-grid">${ids.map(id => tabs.find(tab => tab[0] === id))
+    .filter(Boolean).map(tab => button(tab, "field-quick-action")).join("")}</div>`;
+  const kind = fieldDocumentKind();
+  $("app").innerHTML = `<main class="installation-foreman">
+    ${renderSyncBanner()}
+    <header class="field-quick-header">
+      <div class="field-quick-brand"><img src="${asset("./assets/crewforge-app-icon.png")}" alt=""><div>
+        <strong>CrewForge</strong><span>${escapeHtml(state.auth.name || state.auth.employeeName || "Foreman")}</span></div></div>
+      <button class="secondary-action" id="logout" type="button">${t("Log out", "Salir")}</button>
+    </header>
+    <nav class="field-quick-nav" aria-label="Installation workspace / Espacio de instalacion">${nav.map(tab => button(tab)).join("")}</nav>
+    <div class="field-quick-heading">
+      ${page !== "fieldHome" ? `<button class="text-button" type="button" data-field-route="fieldHome">${t("Back to daily work", "Volver al trabajo diario")}</button>` : ""}
+      <h1 id="fieldQuickTitle" tabindex="-1">${t(title, spanish)}</h1>
+    </div>
+    ${page === "fieldHome" ? cards(["fieldJha", "toolboxTalks", "fieldSafetyAudit"]) :
+      page === "fieldMore" ? cards(["workerSafetyInbox", "inspectionLog", "setup"]) :
+      kind ? InstallationField.shell(kind) : renderActiveTab()}
+  </main>`;
+  document.querySelectorAll("[data-field-route]").forEach(control => control.addEventListener("click", () => {
+    const route = control.dataset.fieldRoute;
+    if (route === page) return;
+    if ($("ifReport")?.dataset.unsent === "true" && !confirm("Discard unsent changes? / ¿Descartar cambios sin enviar?")) return;
+    changeTab(route);
+    window.scrollTo(0, 0);
+    $("fieldQuickTitle")?.focus({ preventScroll: true });
+  }));
+  $("logout").addEventListener("click", logoutUser);
+  bindTabEvents();
 }
 
 function renderShell() {
@@ -3913,6 +3992,7 @@ function renderShell() {
     state.selectedRole = state.auth.role;
   }
   if (!visibleAreaEntries().some(([id]) => id === state.selectedArea)) { state.selectedArea = ""; return renderGate(); }
+  if (isInstallationForemanWorkspace()) return renderInstallationForemanHome();
   let tabs = availableTabs();
   if (state.auth?.role === "Foreman") state.selectedPillar = "";
   if (state.selectedPillar) {
@@ -12576,7 +12656,7 @@ function bindFoundationProgressEvents() {
 
 function bindTabEvents() {
   if (state.activeTab === "setup") bindCompanyRoster();
-  if (state.activeTab === "installationField" && InstallationField.allowed(state)) InstallationField.bind();
+  if ((state.activeTab === "installationField" || fieldDocumentKind()) && InstallationField.allowed(state)) InstallationField.bind(fieldDocumentKind());
   if (state.activeTab === "toolboxTalks" && typeof bindToolboxTalks === "function") bindToolboxTalks();
   bindFoundationProgressEvents();
   bindSafetyCaseEvents();
