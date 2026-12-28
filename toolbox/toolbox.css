@@ -23,3 +23,8 @@
   border-top: 1px solid #cdd8e4;
   margin: 16px 0;
 }
+#toolbox-company-logo:not([hidden]) {display:block;width:150px;max-width:45%;height:auto;padding:5px;background:#fff;border-radius:5px}
+#toolbox-form label, #toolbox-form .sub {color:#f1f5f9}
+#toolbox-form .es {color:#a9d9fa}
+#toolbox-form input, #toolbox-form select {box-sizing:border-box;max-width:100%;min-width:0}
+#toolbox-form button .es {color:inherit}

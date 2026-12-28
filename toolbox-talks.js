@@ -1,154 +1,304 @@
-// Toolbox Talk / Stand-down sign-in sheets (Safety and foremen).
-// Workers sign in from the public /toolbox/ page; rows group into a daily sheet by
-// date + department + shift + foreman. Safety and foremen add topic/address and print.
-
+// Toolbox Talk / training attendance. A daily roster is one company + department
+// + date; shift and supervisor stay on individual signed entries.
 function toolboxTalksForeman() {
   return state.auth?.role === "Foreman" ? (state.auth.employeeName || state.auth.name || "") : "";
 }
-
+function toolboxCanEdit() {
+  return state.auth?.role === "Safety" || Boolean(state.auth?.platformOwner && state.companyCode === "VALOR");
+}
+function toolboxSheetKey(s) { return JSON.stringify([s.sheet_date, s.area]); }
+function toolboxSignature(value) {
+  return typeof value === "string" && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value) ? value : "";
+}
+function toolboxGroupedSheets(rows, meta) {
+  const groups = new Map();
+  for (const item of [...meta, ...rows]) {
+    const key = toolboxSheetKey(item);
+    if (!groups.has(key)) groups.set(key, { date: item.sheet_date, area: item.area, rows: [], meta: {} });
+  }
+  for (const row of rows) groups.get(toolboxSheetKey(row)).rows.push(row);
+  for (const item of meta) groups.get(toolboxSheetKey(item)).meta = item;
+  return [...groups.values()].sort((a,b) => b.date.localeCompare(a.date));
+}
 function renderToolboxTalks() {
   const area = areas[state.selectedArea]?.label || state.selectedArea || "";
-  const foremanNote = toolboxTalksForeman()
-    ? `<p>${t("Showing your crew's sign-in sheets.", "Mostrando las hojas de registro de su cuadrilla.")}</p>`
-    : `<p>${t("Showing toolbox-talk sign-in sheets for the selected department.", "Mostrando hojas de registro del departamento seleccionado.")}</p>`;
   return `<section class="panel">
-    <h2>${t("Toolbox Talks", "Charlas de seguridad")}${toolboxTalksForeman() ? "" : ` — ${escapeHtml(area)}`}</h2>
-    ${foremanNote}
+    <h2>${t("Training & Toolbox Talk Attendance", "Asistencia a capacitación y charlas de seguridad")} — ${escapeHtml(area)}</h2>
+    <p>${toolboxTalksForeman() ? t("Showing only your crew's entries.", "Solo se muestran los registros de su cuadrilla.") : t("One daily roster per department, including all shifts and supervisors.", "Una lista diaria por departamento, incluyendo todos los turnos y supervisores.")}</p>
     <div class="document-card section-gap">
       <h3>${t("Standing sign-in QR", "QR de registro")}</h3>
-      <p class="sub">${t("Post this at the talk. Workers scan it, type their name, sign, and pick the date, foreman, department, and shift.", "Coloque esto en la charla. Los trabajadores lo escanean, escriben su nombre, firman y eligen fecha, capataz, departamento y turno.")}</p>
+      <p class="sub">${t("Post this at the training. Workers scan it, choose their department, shift, supervisor and date, enter their name and sign.", "Coloque el código en la capacitación. Cada trabajador elige departamento, turno, supervisor y fecha, escribe su nombre y firma.")}</p>
       <div id="toolboxQr" class="section-gap">${t("Loading QR…", "Cargando QR…")}</div>
     </div>
     <button class="secondary-action" type="button" id="refreshToolbox">${t("Refresh", "Actualizar")}</button>
-    <div id="toolboxResults" class="section-gap" aria-live="polite">${t("Loading sign-in sheets…", "Cargando hojas…")}</div>
+    <div id="toolboxResults" class="section-gap" aria-live="polite">${t("Loading sign-in sheets…", "Cargando listas…")}</div>
   </section>`;
 }
 
-async function bindToolboxTalks() {
-  const foreman = toolboxTalksForeman();
-  const companyCode = state.companyCode;
-  const area = state.selectedArea;
-  const results = $("toolboxResults");
-  const refresh = $("refreshToolbox");
-  if (refresh) refresh.onclick = () => bindToolboxTalks();
+async function toolboxReadPages(table, companyCode, area, foreman) {
+  const output = [];
+  for (let offset=0; ; offset+=200) {
+    let query = cloud.from(table).select("*").eq("company_code",companyCode).eq("area",area)
+      .order("sheet_date",{ascending:false});
+    if (table === "toolbox_signins") {
+      query = query.order("created_at",{ascending:true}).order("id",{ascending:true});
+      // RLS already limits foremen to their own rows (case-insensitive).
+    }
+    const {data,error} = await query.range(offset,offset+199);
+    if (error) throw error;
+    output.push(...(data || []));
+    if (!data || data.length<200) return output;
+  }
+}
 
-  const qrBox = $("toolboxQr");
+async function bindToolboxTalks(openDate = "") {
+  const foreman = toolboxTalksForeman();
+  const companyCode = state.companyCode, area = state.selectedArea, uid=state.auth?.uid;
+  const results = $("toolboxResults"), refresh=$("refreshToolbox"), qrBox=$("toolboxQr");
+  if (refresh) refresh.onclick = () => bindToolboxTalks();
   if (qrBox && typeof TrainingQRCode !== "undefined") {
     const url = `https://crewforgeapp.com/toolbox/?company=${encodeURIComponent(companyCode)}`;
-    TrainingQRCode.toDataURL(url, { width: 640, margin: 4 }).then((src) => {
+    TrainingQRCode.toDataURL(url, {width:640,margin:4}).then(src => {
       if (!qrBox.isConnected) return;
       qrBox.innerHTML = `<img alt="Toolbox sign-in QR" style="display:block;width:min(100%,240px)" src="${src}">
-        <a href="${src}" download="toolbox-signin-qr.png">${t("Download QR", "Descargar QR")}</a> ·
-        <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${t("Open sign-in page", "Abrir página")}</a>`;
-    }).catch(() => { qrBox.textContent = t("QR unavailable.", "QR no disponible."); });
+        <a href="${src}" download="toolbox-signin-qr.png">${t("Download QR","Descargar QR")}</a> ·
+        <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${t("Open sign-in page","Abrir página")}</a>`;
+    }).catch(() => {qrBox.textContent=t("QR unavailable.","QR no disponible.");});
   }
-
   if (!results) return;
-  if (!cloud || !state.auth) { results.textContent = t("Connect and sign in to load sheets.", "Conéctese e inicie sesión."); return; }
-  results.textContent = t("Loading sign-in sheets…", "Cargando hojas…");
+  if (!cloud || !uid) {results.textContent="Connect and sign in / Conéctese e inicie sesión";return;}
+  results.textContent="Loading… / Cargando…";
   try {
-    let query = cloud.from("toolbox_signins").select("*").eq("company_code", companyCode).eq("area", area)
-      .order("sheet_date", { ascending: false }).order("created_at", { ascending: true }).limit(2000);
-    if (foreman) query = query.eq("foreman", foreman);
-    const { data: rows, error } = await query;
-    if (error) throw error;
-    const { data: meta } = await cloud.from("toolbox_sheets").select("*").eq("company_code", companyCode).eq("area", area);
-    if (!results.isConnected) return;
-    renderToolboxSheets(results, rows || [], meta || [], { companyCode, area });
-  } catch {
-    results.textContent = t("Could not load sign-in sheets. Refresh to retry.", "No se pudieron cargar las hojas. Actualice.");
-  }
+    const [rows,meta]=await Promise.all([toolboxReadPages("toolbox_signins",companyCode,area,foreman),toolboxReadPages("toolbox_daily_sheets",companyCode,area)]);
+    if (!results.isConnected || state.auth?.uid!==uid || state.companyCode!==companyCode || state.selectedArea!==area) return;
+    // Foremen may only export their own crew's rows, never the full department.
+    const visibleMeta = foreman ? meta.filter(m=>rows.some(r=>toolboxSheetKey(r)===toolboxSheetKey(m))) : meta;
+    renderToolboxSheets(results,rows,visibleMeta,{companyCode,area,uid,foreman},openDate);
+  } catch { if(results.isConnected) results.textContent="Could not load attendance. Refresh to retry. / No se pudo cargar la asistencia. Actualice."; }
 }
 
-function toolboxSheetKey(s) {
-  return [s.sheet_date, s.area, s.shift, s.foreman].join("|");
-}
-
-function renderToolboxSheets(container, rows, meta, ctx) {
-  const groups = new Map();
-  for (const row of rows) {
-    const key = toolboxSheetKey(row);
-    if (!groups.has(key)) groups.set(key, { date: row.sheet_date, area: row.area, shift: row.shift, foreman: row.foreman, rows: [] });
-    groups.get(key).rows.push(row);
-  }
-  const metaByKey = new Map(meta.map((m) => [toolboxSheetKey(m), m]));
-  if (!groups.size) { container.textContent = t("No sign-in sheets yet.", "Aún no hay hojas de registro."); return; }
-  const deptLabel = areas[ctx.area]?.label || ctx.area;
-  container.innerHTML = [...groups.values()].map((group) => {
-    const m = metaByKey.get([group.date, group.area, group.shift, group.foreman].join("|")) || {};
-    const attendees = group.rows.map((r) => `<li>${escapeHtml(r.worker_name)} · ${escapeHtml(new Date(r.created_at).toLocaleTimeString())}${r.signature ? ` · <img alt="signature" style="height:28px;vertical-align:middle" src="${escapeHtml(r.signature)}">` : ""}</li>`).join("");
-    const k = encodeURIComponent([group.date, group.area, group.shift, group.foreman].join("|"));
-    return `<details class="panel section-gap" data-sheet="${k}">
-      <summary><strong>${escapeHtml(group.date)}</strong> · ${escapeHtml(deptLabel)} · ${escapeHtml(group.shift)} · ${escapeHtml(group.foreman)} · ${group.rows.length} ${t("signed in", "registrados")}${m.topic ? ` · ${escapeHtml(m.topic)}` : ""}</summary>
-      <div class="form-grid section-gap">
-        <label>${t("Topic", "Tema")}<input data-sheet-field="topic" value="${escapeHtml(m.topic || "")}" maxlength="200"></label>
-        <label>${t("Address / location", "Dirección / ubicación")}<input data-sheet-field="address" value="${escapeHtml(m.address || "")}" maxlength="200"></label>
-        <label>${t("Notes", "Notas")}<textarea data-sheet-field="notes" rows="2" maxlength="2000">${escapeHtml(m.notes || "")}</textarea></label>
-      </div>
+function renderToolboxSheets(container, rows, meta, ctx, openDate="") {
+  const groups=toolboxGroupedSheets(rows,meta), deptLabel=areas[ctx.area]?.label || ctx.area;
+  const edit=toolboxCanEdit();
+  const active=()=>container.isConnected && state.auth?.uid===ctx.uid && state.companyCode===ctx.companyCode && state.selectedArea===ctx.area;
+  const H=escapeHtml;
+  const fieldNames=[["title","Training title","Título de la capacitación",200],["location","Location","Ubicación",200],["instructor","Instructor","Instructor",120],["notes","Notes","Notas",2000]];
+  const create = edit ? `<div class="document-card section-gap"><label>${t("Create daily roster","Crear lista diaria")}<input id="toolboxNewDate" type="date" value="${localDateInputValue()}"></label>
+    <button class="secondary-action" type="button" id="toolboxCreate">${t("Create or open roster","Crear o abrir lista")}</button></div>`:"";
+  container.innerHTML = create+(groups.length ? groups.map((group,i)=>{
+    const m=group.meta, count=group.rows.filter(r=>toolboxSignature(r.signature)).length;
+    const form=fieldNames.map(([key,en,es,max])=>`<label>${t(en,es)}${key==="notes"?`<textarea data-sheet-field="${key}" rows="2" maxlength="${max}" ${edit?"":"readonly"}>${H(m[key]||"")}</textarea>`:`<input data-sheet-field="${key}" maxlength="${max}" value="${H(m[key]||"")}" ${edit?"":"readonly"}>`}</label>`).join("");
+    const attendees=group.rows.map((r,j)=>`<li><strong>${j+1}. ${H(r.worker_name)}</strong> · ${H(r.shift)} · ${H(r.foreman)} · ${H(new Date(r.created_at).toLocaleString())}
+      ${r.source==="manual"?`<span class="tag">${t("Manual entry","Registro manual")}</span>`:""}
+      ${toolboxSignature(r.signature)?`<img alt="Signature / Firma" style="display:block;max-width:160px;height:40px;background:white" src="${toolboxSignature(r.signature)}">`:`<span class="tag">${t("Unsigned","Sin firma")}</span>`}</li>`).join("");
+    return `<details class="panel section-gap" data-sheet="${i}" ${openDate===group.date?"open":""}>
+      <summary><strong>${H(group.date)}</strong> · ${H(deptLabel)} · ${group.rows.length} ${t("attendees","asistentes")} · ${count} ${t("signed","con firma")}${m.title?` · ${H(m.title)}`:""}</summary>
+      ${ctx.companyCode==="VALOR"?'<img src="./assets/valor-steel-logo.png" alt="Valor Steel" style="display:block;max-width:180px;max-height:68px;margin:12px 0;background:white;padding:5px;border-radius:4px">':""}
+      <div class="form-grid section-gap">${form}</div>
       <div class="action-row">
-        <button class="primary-action table-action" type="button" data-sheet-save="${k}">${t("Save details", "Guardar")}</button>
-        <button class="secondary-action table-action" type="button" data-sheet-print="${k}">${t("Print sheet", "Imprimir")}</button>
+        ${edit?`<button class="primary-action table-action" type="button" data-sheet-save>${t("Save details","Guardar datos")}</button>`:""}
+        <button class="secondary-action table-action" type="button" data-sheet-pdf>${t("Download PDF","Descargar PDF")}</button>
+        <button class="secondary-action table-action" type="button" data-sheet-csv>${t("Download CSV","Descargar CSV")}</button>
+        <button class="secondary-action table-action" type="button" data-sheet-xlsx>${t("Download Excel","Descargar Excel")}</button>
       </div>
-      <h4>${t("Signed in", "Registrados")} (${group.rows.length})</h4>
-      <ul>${attendees}</ul>
+      <p class="sub">${t("PDF and Excel include signature images. CSV includes signature data; a manual entry without a signature is marked unsigned.","PDF y Excel incluyen las imágenes de las firmas. CSV incluye los datos de las firmas; un registro manual sin firma aparece como no firmado.")}</p>
+      <h4>${t("Attendance","Asistencia")} (${group.rows.length})</h4><ol style="list-style:none;padding-left:0">${attendees}</ol>
+      ${edit?`<details class="document-card section-gap"><summary>${t("Add attendee","Agregar asistente")}</summary>
+        <div class="form-grid section-gap">
+        <label>${t("Name","Nombre")}<input data-add-name maxlength="120"></label>
+        <label>${t("Shift","Turno")}<select data-add-shift><option value="Day">Day / Día</option><option value="Night">Night / Noche</option></select></label>
+        <label>${t("Supervisor","Supervisor")}<input data-add-foreman maxlength="120" value="${H(group.rows[0]?.foreman||"")}"></label></div>
+        <p class="sub">${t("Optional: have the attendee personally sign here. If absent, leave blank; the entry will be recorded as unsigned.","Opcional: el asistente debe firmar personalmente aquí. Si no está presente, deje en blanco; el registro quedará sin firma.")}</p>
+        <canvas id="toolboxManualPad${i}" class="signature-pad" aria-label="Signature / Firma"></canvas>
+        <button type="button" class="secondary-action" id="toolboxManualClear${i}">${t("Clear signature","Borrar firma")}</button>
+        <button type="button" class="primary-action" data-add-attendee>${t("Add attendee","Agregar asistente")}</button>
+        </details>`:""}
     </details>`;
-  }).join("");
-
-  const groupByK = new Map([...groups.values()].map((g) => [[g.date, g.area, g.shift, g.foreman].join("|"), g]));
-  const metaByK = metaByKey;
-  container.querySelectorAll("[data-sheet-save]").forEach((button) => {
-    button.onclick = async () => {
-      const key = decodeURIComponent(button.dataset.sheetSave);
-      const [date, area, shift, foremanName] = key.split("|");
-      const details = button.closest("[data-sheet]");
-      const value = (name) => details.querySelector(`[data-sheet-field="${name}"]`)?.value.trim() || "";
-      button.disabled = true;
-      try {
-        const { error } = await cloud.from("toolbox_sheets").upsert({
-          company_code: ctx.companyCode, sheet_date: date, area, shift, foreman: foremanName,
-          topic: value("topic"), address: value("address"), notes: value("notes"),
-          updated_by: state.auth.uid, updated_at: new Date().toISOString()
-        }, { onConflict: "company_code,sheet_date,area,shift,foreman" });
-        if (error) throw error;
-        showToast(t("Sheet details saved.", "Detalles guardados."));
-      } catch {
-        showToast(t("Could not save the sheet details.", "No se pudo guardar."));
-      } finally {
-        button.disabled = false;
-      }
+  }).join("") : `<p>${t("No sign-in sheets yet.","Aún no hay listas de asistencia.")}</p>`);
+  const newButton=$("toolboxCreate");
+  if(newButton) newButton.onclick=async()=>{
+    const date=$("toolboxNewDate")?.value;
+    if(!active()||!date||date>localDateInputValue()) return showToast("Choose today or an earlier date / Seleccione hoy o una fecha anterior");
+    if(groups.some(g=>g.date===date)) return bindToolboxTalks(date);
+    newButton.disabled=true;
+    try {
+      const {error}=await cloud.from("toolbox_daily_sheets").insert({company_code:ctx.companyCode,sheet_date:date,area:ctx.area,updated_by:ctx.uid});
+      if(error && error.code!=="23505") throw error;
+      if(active())await bindToolboxTalks(date);
+    } catch {showToast("Could not create roster / No se pudo crear la lista");}
+    finally {newButton.disabled=false;}
+  };
+  container.querySelectorAll("[data-sheet]").forEach((details,i)=>{
+    const group=groups[i], value=name=>details.querySelector(`[data-sheet-field="${name}"]`)?.value.trim()||"";
+    const getMeta=()=>Object.fromEntries(fieldNames.map(([k])=>[k,value(k)]));
+    const save=details.querySelector("[data-sheet-save]");
+    // Save before export so the downloaded document matches the stored roster.
+    const saveMeta=async()=>{
+      if(!active())throw Error("Session changed");
+      if(!edit)return group.meta;
+      const current=getMeta();
+      const {error}=await cloud.from("toolbox_daily_sheets").upsert({
+        company_code:ctx.companyCode,sheet_date:group.date,area:group.area,...current,updated_by:ctx.uid,updated_at:new Date().toISOString()
+      },{onConflict:"company_code,sheet_date,area"});
+      if(error)throw error;
+      group.meta=current;
+      return current;
     };
-  });
-  container.querySelectorAll("[data-sheet-print]").forEach((button) => {
-    button.onclick = () => {
-      const key = decodeURIComponent(button.dataset.sheetPrint);
-      const group = groupByK.get(key);
-      const details = button.closest("[data-sheet]");
-      const value = (name) => details.querySelector(`[data-sheet-field="${name}"]`)?.value.trim() || "";
-      printToolboxSheet(group, { topic: value("topic"), address: value("address"), notes: value("notes") }, deptLabel);
-    };
+    if(save)save.onclick=async()=>{save.disabled=true;try{await saveMeta();showToast("Details saved / Datos guardados");}catch{showToast("Could not save / No se pudo guardar");}finally{save.disabled=false;}};
+    const add=details.querySelector("[data-add-attendee]");
+    let pending, padBound=false;
+    if(add){
+      const panel=add.closest("details");
+      panel.addEventListener("toggle",()=>{if(panel.open&&!padBound){bindSignaturePad("toolboxManualPad"+i,"toolboxManualClear"+i,1);padBound=true;}});
+      add.onclick=async()=>{
+        if(!active()||!edit)return;
+        const name=panel.querySelector("[data-add-name]").value.trim(),shift=panel.querySelector("[data-add-shift]").value,
+          foreman=panel.querySelector("[data-add-foreman]").value.trim();
+        if(name.length<2||foreman.length<2)return showToast("Enter name and supervisor / Escriba nombre y supervisor");
+        const signature=signaturePadHasInk("toolboxManualPad"+i)?$("toolboxManualPad"+i).toDataURL("image/png"):"";
+        const args={p_company:ctx.companyCode,p_date:group.date,p_area:group.area,p_shift:shift,p_foreman:foreman,p_name:name,p_signature:signature};
+        const fingerprint=JSON.stringify(args); if(!pending||pending.fingerprint!==fingerprint)pending={fingerprint,id:crypto.randomUUID()};
+        add.disabled=true;
+        try{
+          await saveMeta();
+          const {data,error}=await cloud.rpc("add_toolbox_attendee",{p_id:pending.id,...args});
+          if(error||data!==pending.id)throw Error("Not confirmed");
+          pending=null;if(active())await bindToolboxTalks(group.date);
+          showToast("Attendee added / Asistente agregado");
+        }catch{showToast("Could not confirm attendee; retry / No se confirmó; vuelva a intentar");}
+        finally{add.disabled=false;}
+      };
+    }
+    for(const format of ["pdf","csv","xlsx"]){
+      const btn=details.querySelector("[data-sheet-"+format+"]");
+      btn.onclick=async()=>{
+        btn.disabled=true;
+        try {
+          const saved=await saveMeta();
+          // Re-read immediately before export to include workers who just signed.
+          const latest=await toolboxReadPages("toolbox_signins",ctx.companyCode,ctx.area,ctx.foreman);
+          if(!active())return;
+          const fresh={...group,rows:latest.filter(r=>r.sheet_date===group.date)};
+          if(format==="pdf")await downloadToolboxPdf(fresh,saved,deptLabel,ctx.companyCode);
+          else if(format==="xlsx")await downloadToolboxExcel(fresh,saved,deptLabel,ctx.companyCode);
+          else downloadToolboxCsv(fresh,saved,deptLabel,ctx.companyCode);
+        }catch{showToast("Export failed; retry / No se pudo exportar; vuelva a intentar");}
+        finally{btn.disabled=false;}
+      };
+    }
   });
 }
 
-function printToolboxSheet(group, meta, deptLabel) {
-  const w = window.open("", "_blank");
-  if (!w) return showToast(t("Allow pop-ups to print.", "Permita ventanas emergentes."));
-  w.opener = null;
-  const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const rows = group.rows.map((r, i) => `<tr><td>${i + 1}</td><td>${h(r.worker_name)}</td><td>${h(new Date(r.created_at).toLocaleString())}</td><td>${r.signature ? `<img src="${h(r.signature)}" style="height:40px">` : ""}</td></tr>`).join("");
-  w.document.write(`<!doctype html><html><head><title>Toolbox Talk — ${h(group.date)}</title>
-    <style>body{font:13px Arial;color:#10273c;padding:16px}h1{color:#086456;border-bottom:3px solid #086456;padding-bottom:8px}
-    table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #9bb;padding:6px;text-align:left}
-    .meta p{margin:4px 0}</style></head><body>
-    <h1>Toolbox Talk / Stand-down Sign-in</h1>
-    <div class="meta">
-      <p><b>Date:</b> ${h(group.date)} &nbsp; <b>Shift:</b> ${h(group.shift)}</p>
-      <p><b>Department:</b> ${h(deptLabel)} &nbsp; <b>Foreman:</b> ${h(group.foreman)}</p>
-      <p><b>Topic:</b> ${h(meta.topic || "")}</p>
-      <p><b>Address / location:</b> ${h(meta.address || "")}</p>
-      ${meta.notes ? `<p><b>Notes:</b> ${h(meta.notes)}</p>` : ""}
-    </div>
-    <table><thead><tr><th>#</th><th>Name</th><th>Signed in</th><th>Signature</th></tr></thead><tbody>${rows}</tbody></table>
-    </body></html>`);
-  w.document.close();
-  Promise.all([...w.document.images].map((img) => img.decode().catch(() => {}))).then(() => w.print()).catch(() => {});
+function toolboxFilename(group,ext) {return "CrewForge-Training-Attendance-"+group.area+"-"+group.date+"."+ext;}
+function toolboxCsvCell(value) {const s=String(value??"");return '"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(s)?"'"+s:s).replace(/"/g,'""')+'"';}
+function toolboxDataRows(group,meta,dept,company) {
+  return group.rows.map(r=>[company,group.date,dept,meta.title||"",meta.location||"",meta.instructor||"",meta.notes||"",r.worker_name,r.shift,r.foreman,new Date(r.created_at).toISOString(),r.source||"qr",toolboxSignature(r.signature)?"Signed":"Unsigned",toolboxSignature(r.signature)]);
 }
+const toolboxCsvHeaders=["Company","Date","Department","Training title","Location","Instructor","Notes","Attendee","Shift","Supervisor","Recorded at (UTC)","Source","Signature status","Signature PNG data URI"];
+function downloadToolboxCsv(group,meta,dept,company) {
+  const rows=toolboxDataRows(group,meta,dept,company);
+  downloadFile(toolboxFilename(group,"csv"),"\uFEFF"+[toolboxCsvHeaders,...rows].map(row=>row.map(toolboxCsvCell).join(",")).join("\r\n"));
+}
+async function toolboxLogo(company) {
+  if(company!=="VALOR")return null;
+  const response=await fetch("./assets/valor-steel-logo.png");
+  if(!response.ok)throw Error("Logo unavailable");
+  return new Uint8Array(await response.arrayBuffer());
+}
+let toolboxPdfLoader;
+function loadToolboxPdf() {
+  if(window.PDFLib)return Promise.resolve(window.PDFLib);
+  if(!toolboxPdfLoader) toolboxPdfLoader=new Promise((resolve,reject)=>{
+    const script=document.createElement("script");script.src="./vendor/pdf-lib-1.17.1.min.js";
+    script.onload=()=>resolve(window.PDFLib);script.onerror=()=>{toolboxPdfLoader=null;reject(Error("PDF unavailable"));};
+    document.head.append(script);
+  });
+  return toolboxPdfLoader;
+}
+async function makeToolboxPdf(group,meta,dept,company,pdf,logoBytes) {
+  const {PDFDocument,StandardFonts,rgb}=pdf, doc=await PDFDocument.create();
+  const normal=await doc.embedFont(StandardFonts.Helvetica), bold=await doc.embedFont(StandardFonts.HelveticaBold);
+  const logo=logoBytes?await doc.embedPng(logoBytes):null;
+  const ink=rgb(.06,.14,.23), muted=rgb(.34,.39,.45), line=rgb(.77,.82,.86);
+  const safe=s=>String(s??"").normalize("NFC").replace(/[^\x20-\x7e\xa0-\xff\n]/g,"?");
+  const wrap=(s,width,font=normal,size=10)=>{
+    const out=[];for(const paragraph of safe(s).split("\n")){let current="";
+      for(const word of paragraph.split(/\s+/)){let part=word;
+        while(font.widthOfTextAtSize(part,size)>width){let n=1;while(n<part.length&&font.widthOfTextAtSize(part.slice(0,n+1),size)<=width)n++;if(current)out.push(current);out.push(part.slice(0,n));current="";part=part.slice(n);}
+        const candidate=current?current+" "+part:part;
+        if(font.widthOfTextAtSize(candidate,size)>width&&current){out.push(current);current=part;}else current=candidate;
+      }out.push(current);
+    }return out;
+  };
+  let page,y;
+  const draw=(text,x,at,font=normal,size=10,color=ink)=>page.drawText(safe(text),{x,y:at,font,size,color});
+  const header=()=>{
+    page=doc.addPage();page.setSize(612,792);y=748;
+    if(logo){const d=logo.scaleToFit(145,50);page.drawImage(logo,{x:36,y:742-d.height,...d});}
+    draw("TRAINING ATTENDANCE / ASISTENCIA",logo?196:36,734,bold,15);
+    draw(company+"  |  "+group.date,logo?196:36,716,normal,10,muted);
+    y=682;draw("Department / Departamento: "+dept,36,y,bold,11);y-=18;
+  };
+  const columns=[36,61,218,279,400,576];
+  const tableHead=()=>{page.drawRectangle({x:36,y:y-21,width:540,height:21,color:rgb(.90,.94,.96)});
+    ["#","Attendee / Asistente","Shift / Turno","Supervisor","Signature / Firma"].forEach((h,i)=>draw(h,columns[i]+4,y-14,bold,9));y-=21;};
+  const ensure=(amount,table=false)=>{if(y-amount<42){header();if(table)tableHead();}};
+  header();
+  for(const [label,val] of [["Title / Título",meta.title],["Location / Ubicación",meta.location],["Instructor",meta.instructor],["Notes / Notas",meta.notes]]) {
+    for(const txt of wrap(label+": "+(val||"—"),540,normal,10)){ensure(14);draw(txt,36,y);y-=14;}
+  }
+  y-=6;draw(group.rows.length+" attendee(s)  |  "+group.rows.filter(r=>toolboxSignature(r.signature)).length+" signed",36,y,bold,10);y-=15;ensure(65);tableHead();
+  for(const [i,r] of group.rows.entries()){
+    const name=wrap(r.worker_name,148,normal,10), supervisor=wrap(r.foreman,113,normal,10);
+    const stamp=wrap(new Date(r.created_at).toLocaleString(),148,normal,8);
+    const height=Math.max(58,Math.max(name.length*12+stamp.length*10+14,supervisor.length*12+12));
+    ensure(height,true);
+    page.drawRectangle({x:36,y:y-height,width:540,height,borderColor:line,borderWidth:.5});
+    columns.slice(1,-1).forEach(x=>page.drawLine({start:{x,y},end:{x,y:y-height},color:line,thickness:.5}));
+    draw(String(i+1),40,y-14);
+    name.forEach((s,j)=>draw(s,65,y-14-j*12));
+    stamp.forEach((s,j)=>draw(s,65,y-14-name.length*12-j*10,normal,8,muted));
+    draw(r.shift,222,y-14);
+    supervisor.forEach((s,j)=>draw(s,283,y-14-j*12));
+    let signature=null;try{if(toolboxSignature(r.signature))signature=await doc.embedPng(r.signature);}catch{}
+    if(signature){const d=signature.scaleToFit(146,33);page.drawImage(signature,{x:405,y:y-7-d.height,...d});}
+    draw((signature?"Signed":"Unsigned")+(r.source==="manual"?" · Manual":""),405,y-height+10,normal,9,muted);
+    y-=height;
+  }
+  for(const [i,p] of doc.getPages().entries())p.drawText("CrewForge • Attendance only / Solo asistencia • Page "+(i+1)+" of "+doc.getPageCount(),{x:36,y:22,font:normal,size:9,color:muted});
+  return doc.save();
+}
+async function downloadToolboxPdf(group,meta,dept,company) {
+  const [pdf,logo]=await Promise.all([loadToolboxPdf(),toolboxLogo(company)]);
+  const bytes=await makeToolboxPdf(group,meta,dept,company,pdf,logo);
+  downloadFile(toolboxFilename(group,"pdf"),bytes,"application/pdf");
+}
+async function downloadToolboxExcel(group,meta,dept,company){
+  const excel=await loadRosterExcel(), workbook=new excel.Workbook(), sheet=workbook.addWorksheet("Attendance");
+  const fields=[["Company",company],["Date",group.date],["Department",dept],["Title",meta.title||""],["Location",meta.location||""],["Instructor",meta.instructor||""],["Notes",meta.notes||""]];
+  if(company==="VALOR"){
+    const data=await toolboxLogo(company), logo=workbook.addImage({base64:"data:image/png;base64,"+btoa(String.fromCharCode(...data)),extension:"png"});
+    sheet.addImage(logo,{tl:{col:0,row:0},ext:{width:142,height:49}});sheet.getRow(1).height=39;
+  }
+  fields.forEach(([k,v])=>sheet.addRow([k,v]));
+  sheet.addRow(["Name","Shift","Supervisor","Recorded at (UTC)","Source","Signature status","Signature"]);
+  sheet.columns=[{width:32},{width:14},{width:28},{width:29},{width:14},{width:18},{width:30}];
+  for(const r of group.rows){
+    const src=toolboxSignature(r.signature),row=sheet.addRow([r.worker_name,r.shift,r.foreman,new Date(r.created_at).toISOString(),r.source||"qr",src?"Signed":"Unsigned",""]);
+    row.height=38;
+    if(src){const image=workbook.addImage({base64:src,extension:"png"});sheet.addImage(image,{tl:{col:6,row:row.number-1},ext:{width:165,height:44}});}
+  }
+  downloadFile(toolboxFilename(group,"xlsx"),await workbook.xlsx.writeBuffer(),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+}
+
+
+// Register the attendance tab in the existing Safety navigation after the
+// application initializes its navigation groups. No changes to core app data.
+if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", () => {
+  if (typeof workspaceNavGroups === "undefined") return;
+  const safety = workspaceNavGroups.find(group => group[3] === "safety");
+  if (safety && !safety[2].includes("toolboxTalks")) safety[2].push("toolboxTalks");
+  if (typeof state !== "undefined" && state.auth && state.selectedArea &&
+      availableTabs().some(([id])=>id==="toolboxTalks") &&
+      !document.querySelector('[data-tab="toolboxTalks"]')) render();
+}, {once:true});

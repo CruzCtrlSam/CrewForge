@@ -1,4 +1,4 @@
-const CACHE_NAME = "crewforge-v312";
+const CACHE_NAME = "crewforge-v313";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -20,12 +20,13 @@ const APP_SHELL = [
   "./vendor/lz-string.min.js?v=1.5.0",
   "./vendor/training-qr.min.js?v=1.5.4",
   "./vendor/exceljs-4.4.0.min.js",
+  "./vendor/pdf-lib-1.17.1.min.js",
   "./safety-mail.js?v=293",
   "./installation.css?v=295",
   "./installation-source.js?v=293",
   "./installation.js?v=300",
   "./custom-access.js?v=301",
-  "./toolbox-talks.js?v=1",
+  "./toolbox-talks.js?v=2",
   "./script.js?v=310",
   "./report/",
   "./manifest-report.webmanifest?v=271",
@@ -33,8 +34,8 @@ const APP_SHELL = [
   "./assets/foundation-bg.jpg",
   "./worker-report/",
   "./toolbox/",
-  "./toolbox/toolbox.css?v=1",
-  "./toolbox/toolbox.js?v=1",
+  "./toolbox/toolbox.css?v=2",
+  "./toolbox/toolbox.js?v=2",
   "./worker-report/report.css?v=281",
   "./report-photos.js?v=271",
   "./worker-report/report.js?v=304",

@@ -15,6 +15,7 @@ const departments = [
 let company;
 let foremen = [];
 let pad;
+let pending = null;
 
 const escaped = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const bilingual = ([en, es]) => `${escaped(en)} <span class="es">${escaped(es)}</span>`;
@@ -23,12 +24,19 @@ const field = (labels, control) => `<label>${bilingual(labels)}${control}</label
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
 async function rpc(method, body) {
-  const response = await fetch(rpcEndpoint + method, {
-    method: "POST", headers: { apikey: publishableKey, "Content-Type": "application/json" },
-    body: JSON.stringify(body), signal: AbortSignal.timeout(16000)
-  });
-  if (!response.ok) throw new Error("Request failed");
-  return response.json();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 16000);
+  try {
+    const response = await fetch(rpcEndpoint + method, {
+      method: "POST", headers: { apikey: publishableKey, "Content-Type": "application/json" },
+      body: JSON.stringify(body), signal: controller.signal
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      const error = new Error("Request failed"); error.code = detail.code; throw error;
+    }
+    return response.json();
+  } finally { clearTimeout(timer); }
 }
 
 async function openCompany(name) {
@@ -39,6 +47,7 @@ async function openCompany(name) {
   companyForm.hidden = true;
   meeting.hidden = false;
   document.querySelector("#toolbox-company-name").textContent = company.name;
+  document.querySelector("#toolbox-company-logo").hidden = company.code !== "VALOR";
   if (company.code === "VALOR") document.body.classList.add("worker-report-bg");
   renderForm();
   return true;
@@ -69,6 +78,7 @@ companyForm.addEventListener("submit", async (event) => {
 
 document.querySelector("#toolbox-change-company").addEventListener("click", () => {
   company = null;
+  pending = null;
   meeting.hidden = true;
   signForm.hidden = true;
   signForm.innerHTML = "";
@@ -131,6 +141,7 @@ function createSignaturePad(canvas) {
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointerleave", end);
+  canvas.addEventListener("pointercancel", end);
   return {
     clear() { ctx.clearRect(0, 0, canvas.width, canvas.height); dirty = false; },
     isEmpty() { return !dirty; },
@@ -156,18 +167,22 @@ signForm.addEventListener("submit", async (event) => {
   button.disabled = true;
   statusLine.textContent = "Signing in… / Registrando…";
   try {
-    const id = crypto.randomUUID();
-    const result = await rpc("submit_toolbox_signin", {
-      p_id: id, p_company: company.code, p_date: values.date, p_area: values.area,
-      p_shift: values.shift, p_foreman: foreman, p_name: name, p_signature: pad.dataUrl()
-    });
-    if (result !== id) throw new Error("Not confirmed");
+    const payload = { p_company: company.code, p_date: values.date, p_area: values.area,
+      p_shift: values.shift, p_foreman: foreman, p_name: name, p_signature: pad.dataUrl() };
+    const fingerprint = JSON.stringify(payload);
+    if (!pending || pending.fingerprint !== fingerprint) pending = { fingerprint, id: crypto.randomUUID() };
+    const result = await rpc("submit_toolbox_signin", { p_id: pending.id, ...payload });
+    if (result !== pending.id) throw new Error("Not confirmed");
+    pending = null;
     statusLine.textContent = `Signed in: ${name}. Hand the device to the next person. / Registrado: ${name}. Pase el dispositivo al siguiente.`;
     signForm.elements.worker.value = "";
     pad.clear();
     signForm.elements.worker.focus();
-  } catch {
-    statusLine.textContent = "Sign-in not confirmed. Keep this page open and retry. / No se confirmó. Vuelva a intentar.";
+  } catch (error) {
+    statusLine.textContent = error.code === "22023"
+      ? "Check the date, name, supervisor and signature. / Revise la fecha, nombre, supervisor y firma."
+      : error.code === "54000" ? "Too many sign-ins. Wait a minute and retry. / Espere un minuto y vuelva a intentar."
+      : "Sign-in not confirmed. Keep this page open and retry. / No se confirmó. Vuelva a intentar.";
   } finally {
     button.disabled = false;
   }
