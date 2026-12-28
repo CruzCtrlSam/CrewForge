@@ -10,7 +10,9 @@ function toolboxSheetKey(s) { return JSON.stringify([s.sheet_date, s.area]); }
 function toolboxSignature(value) {
   return typeof value === "string" && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value) ? value : "";
 }
+function toolboxActiveRows(rows) { return rows.filter(row => !row.voided_at); }
 function toolboxGroupedSheets(rows, meta) {
+  rows = toolboxActiveRows(rows); meta = toolboxActiveRows(meta);
   const groups = new Map();
   for (const item of [...meta, ...rows]) {
     const key = toolboxSheetKey(item);
@@ -69,15 +71,20 @@ async function bindToolboxTalks(openDate = "") {
   if (!cloud || !uid) {results.textContent="Connect and sign in / Conéctese e inicie sesión";return;}
   results.textContent="Loading… / Cargando…";
   try {
-    const [rows,meta]=await Promise.all([toolboxReadPages("toolbox_signins",companyCode,area,foreman),toolboxReadPages("toolbox_daily_sheets",companyCode,area)]);
+    const [rows,meta,archiveResult]=await Promise.all([
+      toolboxReadPages("toolbox_signins",companyCode,area,foreman),
+      toolboxReadPages("toolbox_daily_sheets",companyCode,area),
+      toolboxCanEdit() ? cloud.rpc("list_toolbox_archive",{p_company:companyCode,p_area:area}) : Promise.resolve({data:null})
+    ]);
+    if (archiveResult.error) throw archiveResult.error;
     if (!results.isConnected || state.auth?.uid!==uid || state.companyCode!==companyCode || state.selectedArea!==area) return;
     // Foremen may only export their own crew's rows, never the full department.
     const visibleMeta = foreman ? meta.filter(m=>rows.some(r=>toolboxSheetKey(r)===toolboxSheetKey(m))) : meta;
-    renderToolboxSheets(results,rows,visibleMeta,{companyCode,area,uid,foreman},openDate);
+    renderToolboxSheets(results,rows,visibleMeta,{companyCode,area,uid,foreman},openDate,archiveResult.data);
   } catch { if(results.isConnected) results.textContent="Could not load attendance. Refresh to retry. / No se pudo cargar la asistencia. Actualice."; }
 }
 
-function renderToolboxSheets(container, rows, meta, ctx, openDate="") {
+function renderToolboxSheets(container, rows, meta, ctx, openDate="", archive=null) {
   const groups=toolboxGroupedSheets(rows,meta), deptLabel=areas[ctx.area]?.label || ctx.area;
   const edit=toolboxCanEdit();
   const active=()=>container.isConnected && state.auth?.uid===ctx.uid && state.companyCode===ctx.companyCode && state.selectedArea===ctx.area;
@@ -85,12 +92,21 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="") {
   const fieldNames=[["title","Training title","Título de la capacitación",200],["location","Location","Ubicación",200],["instructor","Instructor","Instructor",120],["notes","Notes","Notas",2000]];
   const create = edit ? `<div class="document-card section-gap"><label>${t("Create daily roster","Crear lista diaria")}<input id="toolboxNewDate" type="date" value="${localDateInputValue()}"></label>
     <button class="secondary-action" type="button" id="toolboxCreate">${t("Create or open roster","Crear o abrir lista")}</button></div>`:"";
+  const archivedSheets=edit?(archive?.sheets||[]):[], archivedAttendees=edit?(archive?.attendees||[]):[];
+  const archiveHtml=edit? `<details class="document-card section-gap" id="toolboxArchive">
+    <summary>${t("Deleted records / restore","Registros eliminados / restaurar")} (${archivedSheets.length+archivedAttendees.length})</summary>
+    <p class="sub">${t("Removed records are excluded from current rosters and downloads. Signatures remain preserved for recovery.","Los registros eliminados no aparecen en las listas ni descargas. Las firmas se conservan para restaurarlas.")}</p>
+    ${archivedSheets.map((m,i)=>`<div class="document-card section-gap"><strong>${H(m.date)} · ${H(m.title||"Attendance")} (${m.count} ${t("attendees","asistentes")})</strong><p>${H(m.reason||"")}</p><button class="secondary-action" type="button" data-restore-sheet="${i}">${t("Restore sheet","Restaurar lista")}</button></div>`).join("")}
+    ${archivedAttendees.map((a,i)=>`<div class="document-card section-gap"><strong>${H(a.name)} · ${H(a.date)} · ${H(a.shift)}</strong><p>${H(a.reason||"")}</p><button class="secondary-action" type="button" data-restore-attendee="${i}">${t("Restore attendee","Restaurar asistente")}</button></div>`).join("")}
+    ${!archivedSheets.length&&!archivedAttendees.length?t("No deleted records.","No hay registros eliminados."):""}
+    </details>`:"";
   container.innerHTML = create+(groups.length ? groups.map((group,i)=>{
     const m=group.meta, count=group.rows.filter(r=>toolboxSignature(r.signature)).length;
     const form=fieldNames.map(([key,en,es,max])=>`<label>${t(en,es)}${key==="notes"?`<textarea data-sheet-field="${key}" rows="2" maxlength="${max}" ${edit?"":"readonly"}>${H(m[key]||"")}</textarea>`:`<input data-sheet-field="${key}" maxlength="${max}" value="${H(m[key]||"")}" ${edit?"":"readonly"}>`}</label>`).join("");
     const attendees=group.rows.map((r,j)=>`<li><strong>${j+1}. ${H(r.worker_name)}</strong> · ${H(r.shift)} · ${H(r.foreman)}
       ${r.source==="manual"?`<span class="tag">${t("Manual entry","Registro manual")}</span>`:""}
-      ${toolboxSignature(r.signature)?`<img alt="Signature / Firma" style="display:block;max-width:160px;height:40px;background:white" src="${toolboxSignature(r.signature)}">`:`<span class="tag">${t("Unsigned","Sin firma")}</span>`}</li>`).join("");
+      ${toolboxSignature(r.signature)?`<img alt="Signature / Firma" style="display:block;max-width:160px;height:40px;background:white" src="${toolboxSignature(r.signature)}">`:`<span class="tag">${t("Unsigned","Sin firma")}</span>`}
+      ${edit?`<button class="secondary-action table-action" type="button" data-delete-attendee="${j}" style="color:#991b1b;border-color:#c24141;margin:6px 0 10px">${t("Delete attendee","Eliminar asistente")}</button>`:""}</li>`).join("");
     return `<details class="panel section-gap" data-sheet="${i}" ${openDate===group.date?"open":""}>
       <summary><strong>${H(group.date)}</strong> · ${H(deptLabel)} · ${group.rows.length} ${t("attendees","asistentes")} · ${count} ${t("signed","con firma")}${m.title?` · ${H(m.title)}`:""}</summary>
       ${ctx.companyCode==="VALOR"?'<img src="./assets/valor-steel-logo.png" alt="Valor Steel" style="display:block;max-width:180px;max-height:68px;margin:12px 0;background:white;padding:5px;border-radius:4px">':""}
@@ -100,6 +116,7 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="") {
         <button class="secondary-action table-action" type="button" data-sheet-pdf>${t("Download PDF","Descargar PDF")}</button>
         <button class="secondary-action table-action" type="button" data-sheet-csv>${t("Download CSV","Descargar CSV")}</button>
         <button class="secondary-action table-action" type="button" data-sheet-xlsx>${t("Download Excel","Descargar Excel")}</button>
+        ${edit?`<button class="secondary-action table-action" type="button" data-delete-sheet style="color:#991b1b;border-color:#c24141">${t("Delete entire sheet","Eliminar lista completa")}</button>`:""}
       </div>
       <p class="sub">${t("PDF and Excel include signature images. CSV includes signature data; a manual entry without a signature is marked unsigned.","PDF y Excel incluyen las imágenes de las firmas. CSV incluye los datos de las firmas; un registro manual sin firma aparece como no firmado.")}</p>
       <h4>${t("Attendance","Asistencia")} (${group.rows.length})</h4><ol style="list-style:none;padding-left:0">${attendees}</ol>
@@ -114,12 +131,41 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="") {
         <button type="button" class="primary-action" data-add-attendee>${t("Add attendee","Agregar asistente")}</button>
         </details>`:""}
     </details>`;
-  }).join("") : `<p>${t("No sign-in sheets yet.","Aún no hay listas de asistencia.")}</p>`);
+  }).join("") : `<p>${t("No sign-in sheets yet.","Aún no hay listas de asistencia.")}</p>`)+archiveHtml;
+  const changeAttendance=async(button,action,date,id,reason)=>{
+    if(!active()||!edit)return;
+    button.disabled=true;
+    try {
+      const {data,error}=await cloud.rpc("change_toolbox_attendance",{p_company:ctx.companyCode,p_area:ctx.area,p_date:date,p_action:action,p_attendee:id||null,p_reason:reason});
+      if(error||typeof data!=="number")throw Error("Not confirmed");
+      if(active())await bindToolboxTalks(action==="void_sheet"?"":date);
+      showToast(action.startsWith("void_")?"Removed / Eliminado":"Restored / Restaurado");
+    }catch{showToast("Unable to update attendance. Try again / No se pudo actualizar la asistencia.");}
+    finally{button.disabled=false;}
+  };
+  const removalReason=message=>{
+    const reason=window.prompt(message+"\nEnter a reason (required). / Escriba el motivo (obligatorio).","");
+    if(reason===null)return "";
+    if(!reason.trim()||reason.trim().length>500){showToast("Enter a reason of 1–500 characters / Escriba un motivo de 1 a 500 caracteres");return "";}
+    return reason.trim();
+  };
+  container.querySelectorAll("[data-restore-sheet]").forEach(button=>button.onclick=()=>{
+    const m=archivedSheets[Number(button.dataset.restoreSheet)];
+    if(m && window.confirm("Restore this daily sheet and its archived batch? / ¿Restaurar esta lista y sus asistentes eliminados juntos?"))void changeAttendance(button,"restore_sheet",m.date,null,"Restore daily sheet");
+  });
+  container.querySelectorAll("[data-restore-attendee]").forEach(button=>button.onclick=()=>{
+    const a=archivedAttendees[Number(button.dataset.restoreAttendee)];
+    if(a && window.confirm("Restore "+a.name+" to the daily roster? / ¿Restaurar al asistente?"))void changeAttendance(button,"restore_attendee",a.date,a.id,"Restore attendee");
+  });
   const newButton=$("toolboxCreate");
   if(newButton) newButton.onclick=async()=>{
     const date=$("toolboxNewDate")?.value;
     if(!active()||!date||date>localDateInputValue()) return showToast("Choose today or an earlier date / Seleccione hoy o una fecha anterior");
     if(groups.some(g=>g.date===date)) return bindToolboxTalks(date);
+    if(archivedSheets.some(m=>m.date===date)){
+      if(window.confirm("Reopen an empty roster for this date? Deleted attendees will remain archived. / ¿Abrir una lista vacía? Los asistentes eliminados permanecerán archivados.")) return changeAttendance(newButton,"reopen_sheet",date,null,"Open roster without restoring removed attendees");
+      return;
+    }
     newButton.disabled=true;
     try {
       const {error}=await cloud.from("toolbox_daily_sheets").insert({company_code:ctx.companyCode,sheet_date:date,area:ctx.area,updated_by:ctx.uid});
@@ -145,6 +191,17 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="") {
       return current;
     };
     if(save)save.onclick=async()=>{save.disabled=true;try{await saveMeta();showToast("Details saved / Datos guardados");}catch{showToast("Could not save / No se pudo guardar");}finally{save.disabled=false;}};
+    details.querySelectorAll("[data-delete-attendee]").forEach(button=>button.onclick=()=>{
+      const row=group.rows[Number(button.dataset.deleteAttendee)];
+      if(!row)return;
+      const reason=removalReason("Delete "+row.worker_name+" from this roster? The signature is preserved for recovery. / ¿Eliminar a esta persona de la lista?");
+      if(reason)void changeAttendance(button,"void_attendee",group.date,row.id,reason);
+    });
+    const deleteSheet=details.querySelector("[data-delete-sheet]");
+    if(deleteSheet)deleteSheet.onclick=()=>{
+      const reason=removalReason("Delete the entire "+deptLabel+" sheet for "+group.date+", including all current attendees? Records can be restored. / ¿Eliminar toda la lista y los asistentes actuales?");
+      if(reason)void changeAttendance(deleteSheet,"void_sheet",group.date,null,reason);
+    };
     const add=details.querySelector("[data-add-attendee]");
     let pending, padBound=false;
     if(add){
@@ -178,7 +235,7 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="") {
           // Re-read immediately before export to include workers who just signed.
           const latest=await toolboxReadPages("toolbox_signins",ctx.companyCode,ctx.area,ctx.foreman);
           if(!active())return;
-          const fresh={...group,rows:latest.filter(r=>r.sheet_date===group.date)};
+          const fresh={...group,rows:toolboxActiveRows(latest).filter(r=>r.sheet_date===group.date)};
           if(format==="pdf")await downloadToolboxPdf(fresh,saved,deptLabel,ctx.companyCode);
           else if(format==="xlsx")await downloadToolboxExcel(fresh,saved,deptLabel,ctx.companyCode);
           else downloadToolboxCsv(fresh,saved,deptLabel,ctx.companyCode);
@@ -192,7 +249,7 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="") {
 function toolboxFilename(group,ext) {return "CrewForge-Training-Attendance-"+group.area+"-"+group.date+"."+ext;}
 function toolboxCsvCell(value) {const s=String(value??"");return '"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(s)?"'"+s:s).replace(/"/g,'""')+'"';}
 function toolboxDataRows(group,meta,dept,company) {
-  return group.rows.map(r=>[company,group.date,dept,meta.title||"",meta.location||"",meta.instructor||"",meta.notes||"",r.worker_name,r.shift,r.foreman,r.source||"qr",toolboxSignature(r.signature)?"Signed":"Unsigned",toolboxSignature(r.signature)]);
+  return toolboxActiveRows(group.rows).map(r=>[company,group.date,dept,meta.title||"",meta.location||"",meta.instructor||"",meta.notes||"",r.worker_name,r.shift,r.foreman,r.source||"qr",toolboxSignature(r.signature)?"Signed":"Unsigned",toolboxSignature(r.signature)]);
 }
 const toolboxCsvHeaders=["Company","Date","Department","Training title","Location","Instructor","Notes","Attendee","Shift","Supervisor","Source","Signature status","Signature PNG data URI"];
 function downloadToolboxCsv(group,meta,dept,company) {
@@ -216,6 +273,7 @@ function loadToolboxPdf() {
   return toolboxPdfLoader;
 }
 async function makeToolboxPdf(group,meta,dept,company,pdf,logoBytes) {
+  group={...group,rows:toolboxActiveRows(group.rows)};
   const {PDFDocument,StandardFonts,rgb}=pdf, doc=await PDFDocument.create();
   const normal=await doc.embedFont(StandardFonts.Helvetica), bold=await doc.embedFont(StandardFonts.HelveticaBold);
   const logo=logoBytes?await doc.embedPng(logoBytes):null;
@@ -272,6 +330,7 @@ async function downloadToolboxPdf(group,meta,dept,company) {
   downloadFile(toolboxFilename(group,"pdf"),bytes,"application/pdf");
 }
 async function downloadToolboxExcel(group,meta,dept,company){
+  group={...group,rows:toolboxActiveRows(group.rows)};
   const excel=await loadRosterExcel(), workbook=new excel.Workbook(), sheet=workbook.addWorksheet("Attendance");
   const fields=[["Company",company],["Date",group.date],["Department",dept],["Title",meta.title||""],["Location",meta.location||""],["Instructor",meta.instructor||""],["Notes",meta.notes||""]];
   if(company==="VALOR"){
