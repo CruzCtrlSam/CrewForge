@@ -88,7 +88,7 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="") {
   container.innerHTML = create+(groups.length ? groups.map((group,i)=>{
     const m=group.meta, count=group.rows.filter(r=>toolboxSignature(r.signature)).length;
     const form=fieldNames.map(([key,en,es,max])=>`<label>${t(en,es)}${key==="notes"?`<textarea data-sheet-field="${key}" rows="2" maxlength="${max}" ${edit?"":"readonly"}>${H(m[key]||"")}</textarea>`:`<input data-sheet-field="${key}" maxlength="${max}" value="${H(m[key]||"")}" ${edit?"":"readonly"}>`}</label>`).join("");
-    const attendees=group.rows.map((r,j)=>`<li><strong>${j+1}. ${H(r.worker_name)}</strong> · ${H(r.shift)} · ${H(r.foreman)} · ${H(new Date(r.created_at).toLocaleString())}
+    const attendees=group.rows.map((r,j)=>`<li><strong>${j+1}. ${H(r.worker_name)}</strong> · ${H(r.shift)} · ${H(r.foreman)}
       ${r.source==="manual"?`<span class="tag">${t("Manual entry","Registro manual")}</span>`:""}
       ${toolboxSignature(r.signature)?`<img alt="Signature / Firma" style="display:block;max-width:160px;height:40px;background:white" src="${toolboxSignature(r.signature)}">`:`<span class="tag">${t("Unsigned","Sin firma")}</span>`}</li>`).join("");
     return `<details class="panel section-gap" data-sheet="${i}" ${openDate===group.date?"open":""}>
@@ -192,9 +192,9 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="") {
 function toolboxFilename(group,ext) {return "CrewForge-Training-Attendance-"+group.area+"-"+group.date+"."+ext;}
 function toolboxCsvCell(value) {const s=String(value??"");return '"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(s)?"'"+s:s).replace(/"/g,'""')+'"';}
 function toolboxDataRows(group,meta,dept,company) {
-  return group.rows.map(r=>[company,group.date,dept,meta.title||"",meta.location||"",meta.instructor||"",meta.notes||"",r.worker_name,r.shift,r.foreman,new Date(r.created_at).toISOString(),r.source||"qr",toolboxSignature(r.signature)?"Signed":"Unsigned",toolboxSignature(r.signature)]);
+  return group.rows.map(r=>[company,group.date,dept,meta.title||"",meta.location||"",meta.instructor||"",meta.notes||"",r.worker_name,r.shift,r.foreman,r.source||"qr",toolboxSignature(r.signature)?"Signed":"Unsigned",toolboxSignature(r.signature)]);
 }
-const toolboxCsvHeaders=["Company","Date","Department","Training title","Location","Instructor","Notes","Attendee","Shift","Supervisor","Recorded at (UTC)","Source","Signature status","Signature PNG data URI"];
+const toolboxCsvHeaders=["Company","Date","Department","Training title","Location","Instructor","Notes","Attendee","Shift","Supervisor","Source","Signature status","Signature PNG data URI"];
 function downloadToolboxCsv(group,meta,dept,company) {
   const rows=toolboxDataRows(group,meta,dept,company);
   downloadFile(toolboxFilename(group,"csv"),"\uFEFF"+[toolboxCsvHeaders,...rows].map(row=>row.map(toolboxCsvCell).join(",")).join("\r\n"));
@@ -250,14 +250,12 @@ async function makeToolboxPdf(group,meta,dept,company,pdf,logoBytes) {
   y-=6;draw(group.rows.length+" attendee(s)  |  "+group.rows.filter(r=>toolboxSignature(r.signature)).length+" signed",36,y,bold,10);y-=15;ensure(65);tableHead();
   for(const [i,r] of group.rows.entries()){
     const name=wrap(r.worker_name,148,normal,10), supervisor=wrap(r.foreman,113,normal,10);
-    const stamp=wrap(new Date(r.created_at).toLocaleString(),148,normal,8);
-    const height=Math.max(58,Math.max(name.length*12+stamp.length*10+14,supervisor.length*12+12));
+    const height=Math.max(58,Math.max(name.length*12+14,supervisor.length*12+12));
     ensure(height,true);
     page.drawRectangle({x:36,y:y-height,width:540,height,borderColor:line,borderWidth:.5});
     columns.slice(1,-1).forEach(x=>page.drawLine({start:{x,y},end:{x,y:y-height},color:line,thickness:.5}));
     draw(String(i+1),40,y-14);
     name.forEach((s,j)=>draw(s,65,y-14-j*12));
-    stamp.forEach((s,j)=>draw(s,65,y-14-name.length*12-j*10,normal,8,muted));
     draw(r.shift,222,y-14);
     supervisor.forEach((s,j)=>draw(s,283,y-14-j*12));
     let signature=null;try{if(toolboxSignature(r.signature))signature=await doc.embedPng(r.signature);}catch{}
@@ -281,12 +279,12 @@ async function downloadToolboxExcel(group,meta,dept,company){
     sheet.addImage(logo,{tl:{col:0,row:0},ext:{width:142,height:49}});sheet.getRow(1).height=39;
   }
   fields.forEach(([k,v])=>sheet.addRow([k,v]));
-  sheet.addRow(["Name","Shift","Supervisor","Recorded at (UTC)","Source","Signature status","Signature"]);
-  sheet.columns=[{width:32},{width:14},{width:28},{width:29},{width:14},{width:18},{width:30}];
+  sheet.addRow(["Name","Shift","Supervisor","Source","Signature status","Signature"]);
+  sheet.columns=[{width:32},{width:14},{width:28},{width:14},{width:18},{width:30}];
   for(const r of group.rows){
-    const src=toolboxSignature(r.signature),row=sheet.addRow([r.worker_name,r.shift,r.foreman,new Date(r.created_at).toISOString(),r.source||"qr",src?"Signed":"Unsigned",""]);
+    const src=toolboxSignature(r.signature),row=sheet.addRow([r.worker_name,r.shift,r.foreman,r.source||"qr",src?"Signed":"Unsigned",""]);
     row.height=38;
-    if(src){const image=workbook.addImage({base64:src,extension:"png"});sheet.addImage(image,{tl:{col:6,row:row.number-1},ext:{width:165,height:44}});}
+    if(src){const image=workbook.addImage({base64:src,extension:"png"});sheet.addImage(image,{tl:{col:5,row:row.number-1},ext:{width:165,height:44}});}
   }
   downloadFile(toolboxFilename(group,"xlsx"),await workbook.xlsx.writeBuffer(),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 }

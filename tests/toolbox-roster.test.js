@@ -30,7 +30,7 @@ test("edits limited to Safety and protected Valor platform owner",()=>{
 test("CSV includes both signed and unsigned attendees and data URI",()=>{
   const group={date:meta.sheet_date,area:meta.area,rows:rows.slice(0,2)};
   context.downloadToolboxCsv(group,meta,"Skids","VALOR");
-  const d=downloads.at(-1);assert.match(d.data,/Test One/);assert.match(d.data,/Test Two/);assert.match(d.data,/Signed.*data:image\/png;base64/);assert.match(d.data,/Unsigned/);
+  const d=downloads.at(-1);assert.match(d.data,/Test One/);assert.match(d.data,/Test Two/);assert.match(d.data,/Signed.*data:image\/png;base64/);assert.match(d.data,/Unsigned/);assert.doesNotMatch(d.data,/Recorded at|2026-12-28T13:/);assert.match(d.data,/2026-12-28/);
   assert.equal(context.toolboxCsvCell("=1+1"),'"\'=1+1"');
 });
 test("PDF with Valor logo and signed entries generates actual downloadable multipage PDF",async()=>{
@@ -43,7 +43,7 @@ test("Excel exports actual embedded logo/signature images",async()=>{
   const group={date:meta.sheet_date,area:meta.area,rows:rows.slice(0,2)};
   await context.downloadToolboxExcel(group,meta,"Skids","VALOR");
   const d=downloads.at(-1);const book=new Excel.Workbook();await book.xlsx.load(d.data);
-  assert.equal(book.getWorksheet("Attendance").getImages().length,2);
+  const sheet=book.getWorksheet("Attendance");assert.equal(sheet.getImages().length,2);assert.equal(sheet.getImages()[1].range.tl.nativeCol,5);assert.ok(sheet.getRows(1,sheet.rowCount).some(row=>row.values.includes("2026-12-28")));assert.ok(!sheet.getRows(1,sheet.rowCount).some(row=>row.values.some(v=>typeof v==="string"&&/Recorded at|2026-12-28T13:/.test(v))));
 });
 test("no unsafe signature source allowed",()=>{
   assert.equal(context.toolboxSignature("javascript:alert(1)"),"");
