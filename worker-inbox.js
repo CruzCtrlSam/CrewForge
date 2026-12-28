@@ -46,7 +46,7 @@ function workerSafetyReportCard(entry) {
       ${(report.followUp || report.description) ? `<button class="secondary-action" type="button" data-translate-report="${escapeHtml(entry.id)}">${t("Translate to English", "Traducir al inglés")}</button>` : ""}
       <button class="secondary-action" type="button" data-worker-report-csv="${escapeHtml(entry.id)}">${t("Download CSV", "Descargar CSV")}</button>
       <button class="secondary-action" type="button" data-worker-report-pdf="${escapeHtml(entry.id)}">${t("Save as PDF", "Guardar como PDF")}</button>
-      ${isWorkerInspection(entry) || state.auth?.role === "Foreman" ? "" : `<button class="primary-action" type="button" data-create-incident="${escapeHtml(entry.id)}">${t("Create incident", "Crear incidente")}</button>`}
+      ${isWorkerInspection(entry) || !canEditSafetyRecordability() ? "" : `<button class="primary-action" type="button" data-create-incident="${escapeHtml(entry.id)}">${t("Create incident", "Crear incidente")}</button>`}
       ${entry.reviewed_at || state.auth?.role === "Foreman" ? "" : `<button class="secondary-action" type="button" data-review-worker-report="${escapeHtml(entry.id)}">${t("Mark reviewed", "Marcar revisada")}</button>`}
       ${state.auth?.role === "Foreman" ? "" : `<button class="danger-action" type="button" data-delete-worker-report="${escapeHtml(entry.id)}">${t("Delete", "Eliminar")}</button>`}
     </div>
@@ -262,12 +262,10 @@ function bindWorkerSafetyInbox() {
     }
     const incidentButton = event.target.closest("[data-create-incident]");
     if (incidentButton) {
-      if (!isCurrent() || incidentButton.disabled || !canManageSafetyCases()) return;
+      if (!isCurrent() || !canEditSafetyRecordability()) return;
       const entry = entries.find((item) => item.id === incidentButton.dataset.createIncident);
       if (!entry) return;
-      incidentButton.disabled = true;
-      cloud.rpc("review_worker_safety_report", { p_id: entry.id }).catch(() => {});
-      createIncidentFromWorkerReport(entry);
+      openWorkerRecordability(entry);
       return;
     }
     const deleteButton = event.target.closest("[data-delete-worker-report]");

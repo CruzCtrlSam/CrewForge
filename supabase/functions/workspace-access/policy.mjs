@@ -6,13 +6,14 @@ const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 const copy = v => structuredClone(v);
 const pick = (x, keys) => Object.fromEntries(keys.filter(k => Object.hasOwn(x,k)).map(k=>[k,copy(x[k])]));
 const arrayKeys = ["weeks","people","customDepartments","workerPositions","jobs","foundationMaps","production","safetyForms","employeeIncidents","fieldAudits","shopInspections","qualityChecks","trainingCourses","trainingResults","deletedTrainingResultIds","iraApprentices","drugTestingRoster","drugTestingDraws","reimbursementRequests","hiddenForemen","activityLog","deletedSeedIds"];
-const objectKeys = ["sheets","jobLists","bundlePlanner","trainingCertificateText","foremanAliases"];
+const objectKeys = ["sheets","jobLists","bundlePlanner","trainingCertificateText","foremanAliases","oshaAnnual"];
 const flags = ["employeeRosterClearedV126","employeeDirectoryLinkedV141"];
 export const keys = [...arrayKeys,...objectKeys,...flags];
-const safetyKeys = ["safetyForms","employeeIncidents","fieldAudits","shopInspections","trainingCourses","trainingResults","deletedTrainingResultIds","trainingCertificateText","iraApprentices","drugTestingRoster","drugTestingDraws"];
+const safetyKeys = ["safetyForms","employeeIncidents","fieldAudits","shopInspections","trainingCourses","trainingResults","deletedTrainingResultIds","trainingCertificateText","iraApprentices","drugTestingRoster","drugTestingDraws","oshaAnnual"];
 const basicPerson = ["name","role","area","group","dol","hourlyRate"];
 const publicJob = ["id","area","name","number","jobType","status","foreman","location","town","state"];
 const inspectionTypes = new Set(["Fire Extinguisher Inspection","Equipment Inspection","Client Safety Inspection","Rigging Form"]);
+const canUseOsha = ctx => ctx.company === "VALOR" && (ctx.role === "Safety" || (ctx.role === "Admin" && ctx.platformOwner === true));
 const moneyFields = ["perDiem","reimbursement","reimbursementNote","hourlyRate","payRate","rate","amount","payAmount","totalPay"];
 const statuses = ["Not Started","Started","Bottom","Top","Pedestal","Completed"];
 export function identity(meta, uid) {
@@ -47,6 +48,11 @@ function allowedJob(data,ctx,j) {
 export function project(data,ctx) {
   const out={};
   for(const k of keys) out[k]=copy(data[k]??(arrayKeys.includes(k)?[]:objectKeys.includes(k)?{}:false));
+  if (!canUseOsha(ctx)) {
+    out.oshaAnnual = {};
+    out.safetyForms = out.safetyForms.map(r => r && typeof r === "object" ?
+      Object.fromEntries(Object.entries(r).filter(([key]) => key !== "osha")) : r);
+  }
   if(["Admin","Management"].includes(ctx.role)) return out;
   const keep=new Set(["weeks","people","customDepartments","workerPositions","jobs","employeeRosterClearedV126","employeeDirectoryLinkedV141","deletedSeedIds"]);
   if(ctx.role==="Safety") safetyKeys.forEach(k=>keep.add(k));
@@ -167,10 +173,12 @@ export function mergeWorkspace(data,incoming,ctx){
   if(ctx.role==="Management")replace(keys.filter(k=>!["people","sheets","reimbursementRequests","foundationMaps","customDepartments","workerPositions","foremanAliases","hiddenForemen"].includes(k)));
   if(ctx.role==="Safety")replace(safetyKeys);
   if(ctx.role==="Quality")replace(["qualityChecks","fieldAudits","shopInspections","production","bundlePlanner","jobLists"]);
+  const canEditOsha = canUseOsha(ctx);
+  if (!canEditOsha) result.oshaAnnual = copy(data.oshaAnnual || {});
   // Narrow existing write access; this does not grant access to any additional roles.
   if(["Admin","Management"].includes(ctx.role) && !ctx.platformOwner && Array.isArray(incoming.safetyForms)){
     const savedCases = new Map(arr(data.safetyForms).filter(record => record?.id).map(record => [record.id, record]));
-    const protectedFields = ["recordability","recordabilityNotes","historicalSource"];
+    const protectedFields = ["recordability","recordabilityNotes","historicalSource","osha"];
     result.safetyForms = result.safetyForms.map(record => {
       if(!record || typeof record!=="object") return record;
       const saved = savedCases.get(record.id);
@@ -179,12 +187,30 @@ export function mergeWorkspace(data,incoming,ctx){
         if(saved && Object.hasOwn(saved,field)) record[field]=copy(saved[field]);
       }
       if(saved && protectedFields.some(field => Object.hasOwn(saved,field))) record.type = saved.type;
+      if(saved?.osha) {
+        record.area = saved.area;
+        record.date = saved.date;
+      }
       return record;
     });
     const included = new Set(result.safetyForms.map(record => record?.id));
     for(const [id, saved] of savedCases){
       if(!included.has(id) && protectedFields.some(field => Object.hasOwn(saved,field))) result.safetyForms.push(copy(saved));
     }
+  }
+  if (!canEditOsha && ctx.role === "Safety" && Array.isArray(incoming.safetyForms)) {
+    const saved = new Map(arr(data.safetyForms).filter(r => r?.id && r.osha).map(r => [r.id, r]));
+    result.safetyForms = result.safetyForms.map(r => {
+      if (!r || typeof r !== "object") return r;
+      if (saved.has(r.id)) {
+        const existing = saved.get(r.id);
+        saved.delete(r.id);
+        return copy(existing);
+      }
+      delete r.osha;
+      return r;
+    });
+    result.safetyForms.push(...saved.values());
   }
   if(["Admin","Management","Safety","Quality","Payroll","Foreman"].includes(ctx.role)&&Array.isArray(incoming.people)) result.people=mergePeople(data,incoming,ctx);
   if(["Admin","Management","Payroll","Foreman"].includes(ctx.role)&&Object.hasOwn(incoming,"sheets"))result.sheets=mergeSheets(data,incoming,ctx);

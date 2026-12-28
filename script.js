@@ -1009,7 +1009,7 @@ const trialSeedWeek = "2026-07-03";
 
 const SUPABASE_URL = "https://ehexrdmtqoxjywahqjmh.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_6Nal5T6ZOVJpI-yzzvGOxw_Ypre8otF";
-const SHARED_STATE_KEYS = ["weeks", "people", "customDepartments", "workerPositions", "jobs", "foundationMaps", "sheets", "production", "jobLists", "bundlePlanner", "safetyForms", "employeeIncidents", "fieldAudits", "shopInspections", "qualityChecks", "trainingCourses", "trainingResults", "deletedTrainingResultIds", "trainingCertificateText", "iraApprentices", "drugTestingRoster", "drugTestingDraws", "reimbursementRequests", "foremanAliases", "hiddenForemen", "activityLog", "deletedSeedIds", "employeeRosterClearedV126", "employeeDirectoryLinkedV141"];
+const SHARED_STATE_KEYS = ["weeks", "people", "customDepartments", "workerPositions", "jobs", "foundationMaps", "sheets", "production", "jobLists", "bundlePlanner", "safetyForms", "employeeIncidents", "fieldAudits", "shopInspections", "qualityChecks", "trainingCourses", "trainingResults", "deletedTrainingResultIds", "trainingCertificateText", "oshaAnnual", "iraApprentices", "drugTestingRoster", "drugTestingDraws", "reimbursementRequests", "foremanAliases", "hiddenForemen", "activityLog", "deletedSeedIds", "employeeRosterClearedV126", "employeeDirectoryLinkedV141"];
 const MAX_DEMO_DOCUMENT_BYTES = 25 * 1024 * 1024;
 const SYNC_STATUS_KEY = "crewforge-sync-status";
 const publicTrainingId = new URLSearchParams(window.location.search).get("training") || "";
@@ -1553,6 +1553,7 @@ const defaultState = {
   trainingResults: [],
   deletedTrainingResultIds: [],
   trainingCertificateText: {},
+  oshaAnnual: {},
   iraApprentices: structuredClone(defaultIraApprentices),
   drugTestingRoster: [],
   drugTestingDraws: [],
@@ -10144,7 +10145,8 @@ const safetyCasePages = [
   ["dashboard", "Dashboard", "Panel"],
   ["cases", "Cases", "Casos"],
   ["actions", "Corrective Actions", "Acciones correctivas"],
-  ["nearMiss", "Near-Miss Review & Raffle", "Revision y sorteo"]
+  ["nearMiss", "Near-Miss Review & Raffle", "Revision y sorteo"],
+  ["osha", "OSHA Recordkeeping", "Registros OSHA"]
 ];
 let safetyCasePage = "cases";
 let selectedSafetyCaseId = "";
@@ -10289,10 +10291,10 @@ async function loadValorQrDashboard() {
     `<li><span>${escapeHtml(areas[shop].label)}</span><meter min="0" max="${Math.max(1, ...counts)}" value="${counts[index]}" aria-label="${escapeHtml(areas[shop].label)}"></meter><strong>${counts[index]}</strong></li>`).join("")}</ul>`;
 }
 
-function createIncidentFromWorkerReport(entry) {
+function createIncidentFromWorkerReport(entry, recordability, osha) {
   if (!canManageSafetyCases()) return;
   const report = entry.report || {};
-  const type = entry.kind === "accident" ? "Accident Report" : "Near Miss";
+  const type = entry.kind === "accident" || recordability === "recordable" ? "Accident Report" : "Near Miss";
   const notes = [
     report.incidentType ? `Type of incident: ${report.incidentType}` : "",
     report.priority ? `Priority: ${report.priority}` : "",
@@ -10305,7 +10307,7 @@ function createIncidentFromWorkerReport(entry) {
     `Source: Worker Safety Inbox report ${entry.id}`
   ].filter(Boolean).join("\n");
   const record = {
-    id: `safety-${crypto.randomUUID()}`,
+    id: `safety-worker-${entry.id}`,
     type,
     date: report.date || localDateInputValue(),
     location: report.location || areas[entry.area]?.label || entry.area,
@@ -10315,7 +10317,12 @@ function createIncidentFromWorkerReport(entry) {
     createdAt: timestamp(),
     createdBy: actorName(),
     status: "Saved",
-    sourceWorkerReportId: entry.id
+    sourceWorkerReportId: entry.id,
+    ...(recordability ? { recordability } : {}),
+    ...(osha ? { osha } : {}),
+    ...(type === "Accident Report" ? { accident: { employee: report.involved || "",
+      location: report.location || "", department: areas[entry.area]?.label || "",
+      whatHappened: report.followUp || report.description || "", status: "Saved" } } : {})
   };
   state.safetyForms.unshift(record);
   state.selectedArea = entry.area;
@@ -10335,7 +10342,8 @@ function renderSafetyCases() {
   const today = localDateInputValue();
   const actions = cases.flatMap((record) => (record.caseActions || []).map((action) => ({ record, action })));
   const selected = cases.find((record) => record.id === selectedSafetyCaseId);
-  const pages = safetyCasePages.filter(([id]) => !["dashboard", "nearMiss"].includes(id) || state.companyCode === "VALOR");
+  const pages = safetyCasePages.filter(([id]) => id === "osha" ? canUseOshaRecords() :
+    !["dashboard", "nearMiss"].includes(id) || state.companyCode === "VALOR");
   const page = pages.some(([id]) => id === safetyCasePage) ? safetyCasePage : "cases";
   return `
     <section class="panel">
@@ -10351,7 +10359,7 @@ function renderSafetyCases() {
       <div class="training-tabs section-gap" aria-label="Incident Management / Gestion de incidentes">
         ${pages.map(([id, en, es]) => `<button type="button" class="training-tab ${page === id ? "active" : ""}" aria-pressed="${page === id}" data-safety-case-page="${id}">${t(en, es)}</button>`).join("")}
       </div>
-      ${page === "nearMiss" ? renderValorNearMissReview() : page === "dashboard" ? renderValorSafetyDashboard(today) : page === "actions" ? renderSafetyCaseActions(actions, today) : `
+      ${page === "osha" ? renderOshaRecords(today) : page === "nearMiss" ? renderValorNearMissReview() : page === "dashboard" ? renderValorSafetyDashboard(today) : page === "actions" ? renderSafetyCaseActions(actions, today) : `
         <div class="form-grid section-gap">
           <label>${t("Recordability", "Clasificacion")}<select id="safetyRecordabilityFilter">${setOptions([["all", "All incidents", "Todos los incidentes"], ...safetyRecordabilityOptions], safetyRecordabilityFilter, ([, en, es]) => `${en} / ${es}`, ([id]) => id)}</select></label>
           ${canEditSafetyRecordability() && state.companyCode === "VALOR" ? `<label>${t("Import historical incidents (.json)", "Importar incidentes historicos (.json)")}<input id="safetyHistoricalImport" type="file" accept=".json,application/json" /></label>` : ""}
@@ -10417,6 +10425,8 @@ function renderSafetyCaseDetail(record, today) {
         <label>${t("Recordability", "Clasificacion")}<select id="safetyRecordability">${setOptions(safetyRecordabilityOptions, safetyRecordability(record), ([, en, es]) => `${en} / ${es}`, ([id]) => id)}</select></label>
         <label>${t("Decision notes", "Notas de la decision")}<input id="safetyRecordabilityNotes" maxlength="500" value="${escapeHtml(record.recordabilityNotes || "")}" /></label>
         <button class="primary-action form-button" type="submit">${t("Save classification", "Guardar clasificacion")}</button>
+        ${canUseOshaRecords() && oshaAreas.includes(record.area) && safetyRecordability(record) === "recordable" ?
+          `<button class="secondary-action form-button" id="oshaEditFromCase" type="button">${t("Edit OSHA details", "Editar detalles OSHA")}</button>` : ""}
       </form>` : ""}
     <form id="safetyCaseReviewForm" data-case-id="${escapeHtml(record.id)}" class="section-gap">
       <div class="form-grid">
@@ -10568,6 +10578,7 @@ function bindSafetyCaseEvents() {
   const intake = $("safetyCaseIntake");
   if (!intake || !canManageSafetyCases()) return;
   bindValorNearMissReview();
+  bindOshaRecords();
   loadValorQrDashboard();
   $("safetyDashboardYear")?.addEventListener("change", (event) => {
     safetyDashboardYear = event.target.value;
@@ -10575,6 +10586,10 @@ function bindSafetyCaseEvents() {
     $("safetyDashboardYear")?.focus();
   });
   const findCase = (id) => safetyCasesForArea().find((entry) => entry.id === id);
+  $("oshaEditFromCase")?.addEventListener("click", () => {
+    const record = findCase(selectedSafetyCaseId);
+    if (canUseOshaRecords() && record && safetyRecordability(record) === "recordable") selectOshaCase(record);
+  });
   $("safetyRecordabilityFilter")?.addEventListener("change", (event) => {
     safetyRecordabilityFilter = event.target.value;
     selectedSafetyCaseId = "";
@@ -10588,6 +10603,9 @@ function bindSafetyCaseEvents() {
     if (!canEditSafetyRecordability() || record?.type !== "Accident Report" || !safetyRecordabilityOptions.some(([id]) => id === classification)) return;
     const previous = safetyRecordability(record);
     record.recordability = classification;
+    if (classification === "recordable" && canUseOshaRecords() && !record.osha?.number && oshaAreas.includes(record.area)) {
+      record.osha = { ...record.osha, number: oshaCaseNumber(state.safetyForms) };
+    }
     record.recordabilityNotes = $("safetyRecordabilityNotes").value.trim();
     recordSafetyCaseEvent(record, `Recordability reviewed: ${previous} to ${classification}`);
   });
