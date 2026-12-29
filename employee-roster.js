@@ -64,6 +64,7 @@ function bindCompanyRoster() {
       <td>${reasonNeeded(original,draft) ? `<label>${t("Reason for change", "Motivo del cambio")}<input data-roster-field="reason" maxlength="500" value="${escapeHtml(draft.reason || "")}" required></label>
         ${draft.position !== original.position && (supervisory(original.position) || supervisory(draft.position)) ?
           `<p class="sub">${t("Crew position only. Account clearance is managed separately.", "Solo cambia el puesto de cuadrilla. El acceso se administra por separado.")}</p>` : ""}` : ""}
+        <div role="alert" data-save-feedback>${escapeHtml(view.error || "")}</div>
         <div class="action-row"><button class="primary-action table-action" data-roster-save type="button">${t("Save", "Guardar")}</button>
         <button class="secondary-action table-action" data-roster-cancel type="button">${t("Cancel", "Cancelar")}</button></div></td>`;
   };
@@ -87,7 +88,7 @@ function bindCompanyRoster() {
         `<th scope="row">${escapeHtml(p.name)}</th>${columns.slice(1).map(([key]) => `<td>${escapeHtml(format(p,key) || "—")}</td>`).join("")}
         <td><button class="secondary-action table-action" type="button" data-roster-edit aria-label="${escapeHtml("Edit " + p.name + " / Editar " + p.name)}" ${view.edit ? "disabled" : ""}>${t("Edit", "Editar")}</button></td>`}</tr>`;
     }).join("") || `<tr><td colspan="5">${t("No employees to show", "No hay empleados para mostrar")}</td></tr>`;
-    status.textContent = view.error || (view.loading ? "Loading / Cargando" : view.data ? `${visible.length} / ${all.length} employees / empleados` : "");
+    status.textContent = (!view.edit && view.error) || (view.loading ? "Loading / Cargando" : view.data ? `${visible.length} / ${all.length} employees / empleados` : "");
     $in("[data-roster-refresh]").disabled = Boolean(view.saving || view.edit);
   };
 
@@ -165,24 +166,41 @@ function bindCompanyRoster() {
     }
     if (!button.hasAttribute("data-roster-save") || !view.edit) return;
     if (!Array.from(button.closest("tr").querySelectorAll("input")).every(input => input.reportValidity())) return;
-    if (workspaceDirty || workspaceSaving || workspaceConflict || !navigator.onLine) {
-      status.textContent = "Wait for workspace sync before saving. / Espere a que se sincronice el espacio de trabajo.";
-      return;
+    const feedback = button.closest("tr").querySelector("[data-save-feedback]");
+    const explain = message => { view.error = message; feedback.textContent = message; };
+    if (!navigator.onLine) return explain("Offline. Reconnect and tap Save again. / Sin conexión. Vuelve a conectarte y toca Guardar.");
+    if (workspaceConflict) return explain("Resolve the workspace sync conflict first. / Primero resuelve el conflicto de sincronización.");
+    if (workspaceSaving || workspaceDirty) {
+      if (!workspaceSaving) pushCloud(true);
+      return explain("Sync in progress. Tap Save again after sync. / Sincronizando. Vuelve a tocar Guardar al terminar.");
     }
     const { original, draft, version } = view.edit;
     if (!draft.name.trim() || (reasonNeeded(original,draft) && !draft.reason?.trim())) {
-      status.textContent = "Enter the name and reason for the change. / Ingrese el nombre y el motivo del cambio.";
+      explain("Enter the name and reason for the change. / Ingresa el nombre y el motivo del cambio.");
       return;
     }
     const changes = Object.fromEntries(columns.map(([key]) => key).filter(key => draft[key] !== original[key]).map(key => [key,draft[key]]));
     if(JSON.stringify(draft.additionalAreas||[])!==JSON.stringify(original.additionalAreas||[]))changes.additionalAreas=draft.additionalAreas;
+    if (!Object.keys(changes).length) return explain("No changes to save. / No hay cambios para guardar.");
+    explain("Saving… / Guardando…");
     view.saving = true;
     workspaceSaving = true;
     for (const field of button.closest("tr").querySelectorAll("input, select, button")) field.disabled = true;
     try {
-      const response = await workspaceRequest("employee-roster-edit", { company, version, edit: {
+      const save = expected => workspaceRequest("employee-roster-edit", { company, version: expected, edit: {
         original: { id: original.id, area: original.area, name: original.name }, changes, reason: draft.reason
       } });
+      let response;
+      try { response = await save(version); }
+      catch (failure) {
+        if (!failure.conflict || !current() || !original.id) throw failure;
+        // Retry one rejected write only if the same stable roster record is unchanged.
+        const latest = await workspaceRequest("employee-roster", { company });
+        const matches = latest.roster.people.filter(p => p.id === original.id);
+        if (!current() || workspaceDirty || workspaceConflict || !latest.version || latest.version === version ||
+            matches.length !== 1 || JSON.stringify(matches[0]) !== JSON.stringify(original)) throw failure;
+        response = await save(latest.version);
+      }
       if (generation !== cloudSessionGeneration || company !== state.companyCode) return;
       workspaceVersion = response.version;
       view.data = response.roster;
@@ -195,7 +213,7 @@ function bindCompanyRoster() {
       }
       if (current()) showToast("Employee saved / Empleado guardado");
     } catch (error) {
-      view.error = error.conflict ? "Roster changed. Cancel, refresh, and reopen this row. / La lista cambio. Cancele, actualice y vuelva a abrir la fila." : error.message;
+      view.error = error.conflict ? "Roster changed. Cancel, refresh, and reopen this row. / La lista cambio. Cancele, actualice y vuelva a abrir la fila." : error.message || "Save not confirmed. / No se confirmó el cambio.";
     } finally {
       view.saving = false;
       if (generation === cloudSessionGeneration) {
