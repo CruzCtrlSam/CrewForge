@@ -7,17 +7,55 @@
 .toolbox-sign-label {
   font-weight: 700;
 }
+#toolbox-open {
+  background: #f4faf9;
+  color: #07574e;
+  border: 2px dashed #548f89;
+  border-radius: 12px;
+  min-height: 104px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  font-weight: 700;
+}
+#toolbox-open img:not([hidden]) { width: min(100%, 360px); height: 100px; object-fit: contain; }
+html:has(#toolbox-signature[open]), body:has(#toolbox-signature[open]) { overflow: hidden; overscroll-behavior: none; }
+#toolbox-signature {
+  box-sizing: border-box;
+  width: min(100vw, 1000px);
+  height: min(100vh, 640px);
+  height: min(100dvh, 640px);
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  background: #f1f6fa;
+  border: 0;
+  border-radius: 14px;
+  overscroll-behavior: contain;
+}
+#toolbox-signature[open] { display: grid; grid-template-rows: auto minmax(80px,1fr) auto; gap: 12px; }
+#toolbox-signature::backdrop { background: rgb(6 21 39 / 80%); }
+#toolbox-signature h3 { margin: 0; color: #10273c; font-size: 1.1rem; }
 #toolbox-pad {
   width: 100%;
-  max-width: 600px;
-  height: auto;
-  aspect-ratio: 3 / 1;
-  border: 2px solid #91a7bd;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  outline: 2px solid #91a7bd;
   border-radius: 10px;
   background: #fff;
   touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   cursor: crosshair;
 }
+.signature-controls { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+#toolbox-signature button { padding: 6px 2px; min-height: 48px; font-size: 1rem; line-height: 1.15; }
+#toolbox-signature button:not(.primary-action) { color: #132f48; background: white; border: 1px solid #91a7bd; }
+#toolbox-signature button:disabled { opacity: .5; }
+#toolbox-signature button:focus-visible, #toolbox-open:focus-visible { outline: 3px solid #1967b3; outline-offset: 2px; }
 #toolbox-form hr {
   border: none;
   border-top: 1px solid #cdd8e4;
@@ -46,4 +84,14 @@ body.toolbox-page {background:#eef3f7!important; color:#142c43; padding:clamp(12
 .toolbox-page .toolbox-card .primary-action {background:#17334d;color:white;min-height:52px;width:100%;border-radius:10px}
 .toolbox-page .toolbox-card .primary-action .es {color:#fff!important}
 .toolbox-page #toolbox-status {color:#17334d;overflow-wrap:anywhere}
+.toolbox-page #toolbox-form[hidden], #toolbox-success[hidden] { display: none; }
+#toolbox-success {
+  padding: 24px 16px;
+  border: 2px solid #087460;
+  border-radius: 16px;
+  background: #ebfbf5;
+  text-align: center;
+}
+#toolbox-success h2 { margin: 0 0 20px; color: #064f42; font-size: 1.35rem; line-height: 1.4; }
+#toolbox-confirmed span { display: block; margin-top: 10px; font-size: 1.1rem; }
 .toolbox-page .toolbox-sign-label,.toolbox-page .text-button {color:#17334d}

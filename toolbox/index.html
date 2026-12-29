@@ -10,7 +10,7 @@
   <link rel="manifest" href="../manifest-report.webmanifest?v=271">
   <link rel="stylesheet" href="../styles.css?v=200">
   <link rel="stylesheet" href="../worker-report/report.css?v=281">
-  <link rel="stylesheet" href="./toolbox.css?v=3">
+  <link rel="stylesheet" href="./toolbox.css?v=4">
   <link rel="stylesheet" href="../toolbox-topics.css?v=1">
 </head>
 <body>
@@ -36,9 +36,13 @@
       </div>
     </section>
     <form id="toolbox-form" hidden></form>
+    <section id="toolbox-success" hidden aria-labelledby="toolbox-confirmed">
+      <h2 id="toolbox-confirmed" role="status" tabindex="-1"></h2>
+      <button type="button" class="primary-action" id="toolbox-next">Next person <span lang="es">/ Siguiente persona</span></button>
+    </section>
     <p id="toolbox-status" tabindex="-1" role="status" aria-live="polite"></p>
   </main>
   <script src="../toolbox-topics.js?v=1"></script>
-  <script src="./toolbox.js?v=3"></script>
+  <script src="./toolbox.js?v=4"></script>
 </body>
 </html>

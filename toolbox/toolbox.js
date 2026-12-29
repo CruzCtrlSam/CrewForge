@@ -75,7 +75,20 @@ companyForm.addEventListener("submit", async (event) => {
   }
 });
 
-document.querySelector("#toolbox-change-company").addEventListener("click", () => {
+const success = document.querySelector("#toolbox-success");
+const confirmation = document.querySelector("#toolbox-confirmed");
+const changeCompany = document.querySelector("#toolbox-change-company");
+document.querySelector("#toolbox-next").onclick = () => {
+  success.hidden = true;
+  confirmation.replaceChildren();
+  signForm.hidden = false;
+  signForm.elements.worker.focus();
+};
+changeCompany.addEventListener("click", () => {
+  success.hidden = true;
+  confirmation.replaceChildren();
+  pad?.clear();
+  pad = null;
   company = null;
   departmentRequest++;
   pending = null;
@@ -102,8 +115,18 @@ function renderForm() {
     ${field(["Your name", "Su nombre"], '<input name="worker" maxlength="120" minlength="2" required autocomplete="off">')}
     <div class="toolbox-sign">
       <span class="toolbox-sign-label">${bilingual(["Signature", "Firma"])}</span>
-      <canvas id="toolbox-pad" width="600" height="200" aria-label="Signature pad"></canvas>
-      <button type="button" class="text-button" id="toolbox-clear">Clear signature <span class="es">Borrar firma</span></button>
+      <button id="toolbox-open" type="button" aria-haspopup="dialog" aria-controls="toolbox-signature">
+        <img hidden alt="Signature / Firma"><span>Tap to sign / Toque para firmar</span>
+      </button>
+      <dialog id="toolbox-signature" aria-labelledby="toolbox-sign-title">
+        <h3 id="toolbox-sign-title">Sign here / Firme aquí</h3>
+        <canvas id="toolbox-pad" aria-label="Signature / Firma"></canvas>
+        <div class="signature-controls">
+          <button type="button" id="toolbox-clear" disabled>Clear<br>Borrar</button>
+          <button type="button" id="toolbox-cancel" autofocus>Cancel<br>Cancelar</button>
+          <button type="button" class="primary-action" id="toolbox-save" disabled>Save<br>Guardar</button>
+        </div>
+      </dialog>
     </div>
     <button class="primary-action" type="submit">Sign in <span class="es">Registrarse</span></button></section>`;
   topics = ToolboxTopics.mount(document.querySelector("#toolbox-topics"));
@@ -141,42 +164,122 @@ function renderForm() {
     }
   });
   pad = createSignaturePad(document.querySelector("#toolbox-pad"));
-  document.querySelector("#toolbox-clear").addEventListener("click", () => pad.clear());
+
 }
 
 function createSignaturePad(canvas) {
+  const dialog = canvas.closest("dialog");
+  const trigger = document.querySelector("#toolbox-open");
+  const preview = trigger.querySelector("img");
+  const action = trigger.querySelector("span");
+  const save = dialog.querySelector("#toolbox-save");
+  const clear = dialog.querySelector("#toolbox-clear");
   const ctx = canvas.getContext("2d");
-  ctx.lineWidth = 2.5; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#10273c";
-  let drawing = false, dirty = false, last = null;
-  const point = (event) => {
+  let saved = "", pointer = null, last, ink = false;
+
+  function resetDraft() {
+    pointer = null;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ink = false;
+    save.disabled = clear.disabled = true;
+  }
+  function updatePreview(url) {
+    saved = url;
+    if (url) preview.src = url;
+    else preview.removeAttribute("src");
+    preview.hidden = !url;
+    action.textContent = url ? "Replace signature / Cambiar firma" : "Tap to sign / Toque para firmar";
+  }
+  // Keep the bitmap proportional when rotating the device mid-signature.
+  const observer = new ResizeObserver(() => {
+    if (!dialog.open || !canvas.clientWidth || !canvas.clientHeight) return;
+    const width = canvas.clientWidth * 2, height = canvas.clientHeight * 2;
+    if (canvas.width === width && canvas.height === height) return;
+    pointer = null;
+    const copy = document.createElement("canvas");
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    if (ink) copy.getContext("2d").drawImage(canvas, 0, 0);
+    canvas.width = width;
+    canvas.height = height;
+    if (ink) fit(copy, canvas);
+  });
+  function fit(source, target) {
+    const scale = Math.min(target.width / source.width, target.height / source.height);
+    const w = source.width * scale, h = source.height * scale;
+    target.getContext("2d").drawImage(source, (target.width-w)/2, (target.height-h)/2, w, h);
+  }
+  trigger.onclick = () => {
+    resetDraft();
+    dialog.showModal();
+    observer.observe(canvas);
+  };
+  dialog.onclose = () => {
+    observer.disconnect();
+    resetDraft();
+    trigger.focus({preventScroll:true});
+  };
+  dialog.querySelector("#toolbox-cancel").onclick = () => dialog.close();
+  clear.onclick = resetDraft;
+  // Some mobile browsers suppress the compatibility click after a drawing gesture.
+  for (const button of dialog.querySelectorAll("button")) {
+    button.addEventListener("touchend", event => {
+      if (event.touches.length || button.disabled) return;
+      const touch = event.changedTouches[0];
+      event.preventDefault();
+      if (button.contains(document.elementFromPoint(touch.clientX, touch.clientY))) button.click();
+    }, {passive:false});
+  }
+  save.onclick = () => {
+    if (!ink) return;
+    const png = document.createElement("canvas");
+    png.width = 600;
+    png.height = 200;
+    fit(canvas, png);
+    updatePreview(png.toDataURL("image/png"));
+    dialog.close();
+  };
+
+  function point(event) {
     const rect = canvas.getBoundingClientRect();
-    return { x: (event.clientX - rect.left) * (canvas.width / rect.width), y: (event.clientY - rect.top) * (canvas.height / rect.height) };
-  };
-  const start = (event) => { event.preventDefault(); drawing = true; last = point(event); };
-  const move = (event) => {
-    if (!drawing) return;
+    return [(event.clientX-rect.left)*canvas.width/rect.width, (event.clientY-rect.top)*canvas.height/rect.height];
+  }
+  canvas.onpointerdown = event => {
+    if (pointer !== null || event.button !== 0) return;
     event.preventDefault();
-    const p = point(event);
-    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
-    last = p; dirty = true;
+    canvas.setPointerCapture(event.pointerId);
+    pointer = event.pointerId;
+    last = point(event);
   };
-  const end = () => { drawing = false; };
-  canvas.addEventListener("pointerdown", start);
-  canvas.addEventListener("pointermove", move);
-  canvas.addEventListener("pointerup", end);
-  canvas.addEventListener("pointerleave", end);
-  canvas.addEventListener("pointercancel", end);
+  canvas.onpointermove = event => {
+    if (event.pointerId !== pointer) return;
+    const next = point(event);
+    if (Math.hypot(next[0]-last[0], next[1]-last[1]) < 1) return;
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#10273c";
+    ctx.beginPath();
+    ctx.moveTo(...last);
+    ctx.lineTo(...next);
+    ctx.stroke();
+    last = next;
+    ink = true;
+    save.disabled = clear.disabled = false;
+  };
+  canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = event => {
+    if (pointer === event.pointerId) pointer = null;
+  };
   return {
-    clear() { ctx.clearRect(0, 0, canvas.width, canvas.height); dirty = false; },
-    isEmpty() { return !dirty; },
-    dataUrl() { return dirty ? canvas.toDataURL("image/png") : ""; }
+    clear() { updatePreview(""); resetDraft(); },
+    isEmpty: () => !saved,
+    dataUrl: () => saved
   };
 }
 
 signForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = signForm.querySelector('button[type="submit"]');
-  if (!company || !button || button.disabled) return;
+  if (!company || !button || button.disabled || signForm.hidden || signForm.inert) return;
   const values = Object.fromEntries(new FormData(signForm));
   const foreman = values.foreman === "__other__" ? (values.foremanOther || "").trim() : (values.foreman || "").trim();
   const name = (values.worker || "").trim();
@@ -192,6 +295,8 @@ signForm.addEventListener("submit", async (event) => {
     statusLine.textContent = "Please sign before you submit. / Firme antes de enviar.";
     return;
   }
+  changeCompany.disabled = true;
+  signForm.inert = true;
   button.disabled = true;
   statusLine.textContent = "Signing in… / Registrando…";
   try {
@@ -202,16 +307,21 @@ signForm.addEventListener("submit", async (event) => {
     const result = await rpc("submit_toolbox_signin_with_topics", { p_id: pending.id, ...payload });
     if (result !== pending.id) throw new Error("Not confirmed");
     pending = null;
-    statusLine.textContent = `Signed in: ${name}. Hand the device to the next person. / Registrado: ${name}. Pase el dispositivo al siguiente.`;
+    statusLine.textContent = "";
     signForm.elements.worker.value = "";
     pad.clear();
-    signForm.elements.worker.focus();
+    signForm.hidden = true;
+    success.hidden = false;
+    confirmation.innerHTML = "You’re signed in. Your attendance has been recorded.<br><span lang='es'>Registro exitoso. Tu asistencia quedó registrada.</span>";
+    confirmation.focus();
   } catch (error) {
     statusLine.textContent = error.code === "22023"
       ? "Check the date, name, supervisor and signature. / Revise la fecha, nombre, supervisor y firma."
       : error.code === "54000" ? "Too many sign-ins. Wait a minute and retry. / Espere un minuto y vuelva a intentar."
       : "Sign-in not confirmed. Keep this page open and retry. / No se confirmó. Vuelva a intentar.";
   } finally {
+    signForm.inert = false;
+    changeCompany.disabled = false;
     button.disabled = false;
   }
 });
