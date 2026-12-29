@@ -4322,7 +4322,7 @@ function renderOwnerAdmin() {
   const companies = ownerAdminData.companies.slice().sort((a, b) => a.name.localeCompare(b.name));
   const users = ownerAdminData.users.slice().sort((a, b) => (a.company_code || "").localeCompare(b.company_code || "") || (a.display_name || a.email).localeCompare(b.display_name || b.email));
   const accountAreas = Object.entries(areas).filter(([id, details]) => id !== "bundleLab" && !details.archived);
-  const accountJobs = state.jobs.filter((job) => job.jobType === "Wind Farm" && (job.status || "Active") === "Active").sort((a, b) => a.name.localeCompare(b.name));
+  const accountJobs = state.jobs.filter((job) => job.area === "rebarInstall" && (job.status || "Active") === "Active").sort((a, b) => a.name.localeCompare(b.name));
   return `
     <section class="panel owner-admin-panel">
       <div class="split">

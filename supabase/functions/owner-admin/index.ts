@@ -113,7 +113,7 @@ Deno.serve(async (req) => {
           String(p.name).trim().toLowerCase() === name && (allowedAreas.has(p.area) ||
           customDepartments.some((d) => d.id === p.area && !d.archived && d.mode === "shift")));
         const eligible = matches.filter((p) => matches.filter((m) => m.area === p.area).length === 1);
-        const activeJobs = jobs.filter((j) => j.id && j.area === "rebarInstall" && j.jobType === "Wind Farm" && (j.status || "Active") === "Active");
+        const activeJobs = jobs.filter((j) => j.id && j.area === "rebarInstall" && (j.status || "Active") === "Active");
         if (action === "role_scope") return response({ok:true,
           areas:eligible.map((p) => ({id:p.area,label:customDepartments.find((d) => d.id === p.area)?.label})),
           jobs:activeJobs.map((j) => ({id:j.id,name:j.name}))});
@@ -224,7 +224,7 @@ Deno.serve(async (req) => {
         if (matches.length !== 1) return response({ok:false,error:"Add this foreman as an employee in the selected department first. Use their exact employee name."},400);
         employeeName = matches[0].name;
         const jobs = Array.isArray(workspace?.data?.jobs) ? workspace.data.jobs : [];
-        if (area === "rebarInstall" && jobIds.some(id => !jobs.some(j => j.id === id && j.area === area && j.jobType === "Wind Farm" && (j.status || "Active") === "Active"))) return response({ok:false,error:"The assigned job must belong to the installation department"},400);
+        if (area === "rebarInstall" && jobIds.some(id => !jobs.some(j => j.id === id && j.area === area && (j.status || "Active") === "Active"))) return response({ok:false,error:"The assigned job must belong to the installation department"},400);
         if (area !== "rebarInstall" && jobIds.length) return response({ok:false,error:"Shop foremen do not need job assignments"},400);
       }
       const { data: created, error: createError } = await admin.auth.admin.createUser({
