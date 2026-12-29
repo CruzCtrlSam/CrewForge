@@ -107,3 +107,20 @@ test("Payroll and Platform Owner can assign supervisory titles with an audit rea
   assert.equal(editRoster(linked,payroll,request,new Date(),true).status,409);
   assert.deepEqual(project(result,{...payroll,role:"Payroll",employeeName:"Test Installer"}).safetyForms,[]);
 });
+
+test("additional departments are scoped, audited and independent of pay and shift",()=>{
+ const original=readRoster(data,owner).people[0];
+ const edit={original,changes:{additionalAreas:["solarPiles","rebarInstall"]},reason:"Site coverage"};
+ const next=editRoster(data,owner,edit).data;
+ assert.deepEqual(readRoster(next,payroll).people[0].additionalAreas,edit.changes.additionalAreas);
+ assert.equal(next.people[0].area,"rebarFab");
+ assert.equal(next.people[0].group,"Day Shift");
+ assert.equal(next.people[0].hourlyRate,20);
+ assert.deepEqual(next.employeeRosterAudit.at(-1).changes.additionalAreas.from,[]);
+ for(const extra of [["skids","skids"],["rebarFab"],["unknown"],"solarPiles",null])
+   assert.equal(editRoster(data,owner,{...edit,changes:{additionalAreas:extra}}).status,400);
+ assert.equal(editRoster(data,owner,{...edit,reason:""}).status,400);
+ assert.equal(editRoster(data,{...payroll,role:"Management"},edit).status,403);
+ const proposed=next.people.map(p=>({...p,additionalAreas:["skids"]}));
+ assert.deepEqual(mergeWorkspace(next,{people:proposed},owner).people[0].additionalAreas,edit.changes.additionalAreas);
+});

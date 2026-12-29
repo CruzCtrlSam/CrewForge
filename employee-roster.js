@@ -37,12 +37,12 @@ function bindCompanyRoster() {
   const columns = [["name", "Employee", "Empleado"], ["area", "Department", "Departamento"],
     ["position", "Position", "Puesto"], ["group", "Shift / crew", "Turno / cuadrilla"]];
   const label = id => view.data?.departments.find(item => item.id === id)?.label || id;
-  const format = (person, key) => key === "area" ? label(person.area) : person[key];
+  const format = (person, key) => key === "area" ? [person.area,...(person.additionalAreas||[])].map(label).join(" · ") : person[key];
   const options = (values, selected, empty, text = value => value) =>
     `<option value="">${escapeHtml(empty)}</option>` + setOptions([...new Set(values.filter(Boolean))], selected, value => escapeHtml(text(value)), escapeHtml);
   const id = p => p.id || JSON.stringify([p.area, p.name]);
   const supervisory = title => /(^|[^a-z])foreman([^a-z]|$)/i.test(title) || title.trim().toLowerCase() === "team lead";
-  const reasonNeeded = (original, draft) => draft.area !== original.area ||
+  const reasonNeeded = (original, draft) => draft.area !== original.area || JSON.stringify(draft.additionalAreas||[]) !== JSON.stringify(original.additionalAreas||[]) ||
     draft.position !== original.position && (supervisory(original.position) || supervisory(draft.position));
   const choiceLabel = { area: ["Department", "Departamento"], position: ["Position", "Puesto"], group: ["Shift / crew", "Turno / cuadrilla"] };
   const editRow = () => {
@@ -56,7 +56,9 @@ function bindCompanyRoster() {
       return `<select aria-label="${labels.join(" / ")}" data-roster-field="${key}" ${skipField(key) ? "disabled" : ""}>${options([...choices, draft[key]], draft[key], empty, text)}</select>`;
     };
     return `<td><input aria-label="Employee name / Nombre del empleado" data-roster-field="name" maxlength="120" value="${escapeHtml(draft.name)}" ${lead ? "readonly" : "required"}></td>
-      <td>${select("area", view.data.departments.filter(item => !item.archived).map(item => item.id), "Select / Seleccione", label)}</td>
+      <td>${select("area", view.data.departments.filter(item => !item.archived).map(item => item.id), "Select / Seleccione", label)}
+      <fieldset><legend>Additional departments / Departamentos adicionales</legend>
+      ${view.data.departments.filter(d=>!d.archived && d.id!==draft.area).map(d=>`<label><input type="checkbox" data-roster-extra value="${escapeHtml(d.id)}" ${draft.additionalAreas?.includes(d.id)?"checked":""}> ${escapeHtml(d.label)}</label>`).join("")}</fieldset></td>
       <td>${select("position", dept?.positions || [], "Select / Seleccione")}</td>
       <td>${select("group", dept?.groups || [], "Unassigned / Sin asignar")}</td>
       <td>${reasonNeeded(original,draft) ? `<label>${t("Reason for change", "Motivo del cambio")}<input data-roster-field="reason" maxlength="500" value="${escapeHtml(draft.reason || "")}" required></label>
@@ -71,12 +73,12 @@ function bindCompanyRoster() {
     const all = view.data?.people || [];
     search.value = view.search;
     department.innerHTML = options(view.data?.departments.map(d => d.id) || [], view.department, "All departments / Todos", label);
-    group.innerHTML = options(all.filter(p => !view.department || p.area === view.department).map(p => p.group).sort(), view.group, "All shifts and crews / Todos");
+    group.innerHTML = options(all.filter(p => !view.department || p.area === view.department || p.additionalAreas?.includes(view.department)).map(p => p.group).sort(), view.group, "All shifts and crews / Todos");
     for (const input of [search, department, group]) input.disabled = Boolean(view.edit || view.saving);
     head.innerHTML = `<tr>${columns.map(([key,en,es]) => `<th scope="col" aria-sort="${view.sort === key ? (view.descending ? "descending" : "ascending") : "none"}"><button type="button" class="text-button" data-roster-sort="${key}" ${view.edit ? "disabled" : ""}>${t(en,es)}${view.sort === key ? (view.descending ? " ↓" : " ↑") : ""}</button></th>`).join("")}
       <th scope="col">${t("Actions","Acciones")}</th></tr>`;
     const query = view.search.trim().toLowerCase();
-    const visible = all.filter(p => (!view.department || p.area === view.department) && (!view.group || p.group === view.group) &&
+    const visible = all.filter(p => (!view.department || p.area === view.department || p.additionalAreas?.includes(view.department)) && (!view.group || p.group === view.group) &&
       (!query || columns.some(([key]) => String(format(p,key)).toLowerCase().includes(query))))
       .sort((a,b) => (view.descending ? -1 : 1) * String(format(a,view.sort)).localeCompare(String(format(b,view.sort)), undefined, { numeric: true }) || a.name.localeCompare(b.name));
     body.innerHTML = visible.map(p => {
@@ -107,12 +109,20 @@ function bindCompanyRoster() {
   department.onchange = () => { view.department = department.value; view.group = ""; draw(); };
   group.onchange = () => { view.group = group.value; draw(); };
   panel.addEventListener("input", e => {
+    if (view.edit && !view.saving && e.target.hasAttribute("data-roster-extra")) {
+      const input=e.target;
+      view.edit.draft.additionalAreas=Array.from(panel.querySelectorAll("[data-roster-extra]:checked"),box=>box.value);
+      draw();
+      Array.from(panel.querySelectorAll("[data-roster-extra]")).find(box=>box.value===input.value)?.focus();
+      return;
+    }
     const key = e.target.dataset.rosterField;
     if (!view.edit || !key || view.saving) return;
     view.edit.draft[key] = e.target.value;
     if (key === "area") {
       const { draft, original } = view.edit;
       const dept = view.data.departments.find(item => item.id === draft.area);
+      draft.additionalAreas=(draft.additionalAreas||[]).filter(id=>id!==draft.area);
       draft.position = draft.area === original.area ? original.position : dept?.positions.includes(original.position) ? original.position : "Unassigned";
       draft.group = draft.area === original.area ? original.group : "";
       draft.reason = "";
@@ -165,6 +175,7 @@ function bindCompanyRoster() {
       return;
     }
     const changes = Object.fromEntries(columns.map(([key]) => key).filter(key => draft[key] !== original[key]).map(key => [key,draft[key]]));
+    if(JSON.stringify(draft.additionalAreas||[])!==JSON.stringify(original.additionalAreas||[]))changes.additionalAreas=draft.additionalAreas;
     view.saving = true;
     workspaceSaving = true;
     for (const field of button.closest("tr").querySelectorAll("input, select, button")) field.disabled = true;

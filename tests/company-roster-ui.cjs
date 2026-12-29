@@ -99,6 +99,17 @@ const { chromium } = require("playwright");
     assert(await field("reason").isVisible());
     assert(await field("group").isDisabled());
     await matrix.locator("[data-roster-cancel]").click();
+    await matrix.getByRole("button",{name:/Edit Test Worker Updated/}).click();
+    await matrix.locator('[data-roster-extra][value="rebarInstall"]').check();
+    await field("reason").fill("Synthetic additional site");
+    await matrix.locator("[data-roster-save]").click();
+    await matrix.locator("[name=roster-department]").selectOption("rebarInstall");
+    await body.getByText("Test Worker Updated",{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>{
+      state.people=[{name:"Shop",role:"General Foreman",area:"solarPiles",additionalAreas:["rebarFab"]},
+        {name:"Field",role:"Foreman",area:"rebarInstall"},{name:"Office",role:"Production Manager",area:"rebarFab"}];
+      return ["rebarFab","solarPiles","skids","rebarInstall"].map(a=>foremenForArea(a).map(p=>p.name));
+    }),[["Shop"],["Shop"],[],["Field"]]);
     await role("Admin");
     assert.equal(await matrix.count(),0);
     assert.deepEqual(errors,[]);

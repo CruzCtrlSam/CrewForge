@@ -28,7 +28,7 @@ function departmentRows(data) {
 export function readRoster(data, ctx) {
   if (!canUseRoster(ctx)) return null;
   return { departments: departmentRows(data), people: rows(data.people).filter(p => typeof p?.name === "string" && p.name.trim()).map(p => ({
-    ...(p.rosterId ? { id: p.rosterId } : {}), name: p.name, area: p.area || "", position: p.role || "", group: p.group || ""
+    ...(p.rosterId ? { id: p.rosterId } : {}), ...(rows(p.additionalAreas).length ? { additionalAreas: p.additionalAreas } : {}), name: p.name, area: p.area || "", position: p.role || "", group: p.group || ""
   })) };
 }
 
@@ -36,7 +36,7 @@ export function editRoster(data, ctx, edit, now = new Date(), hasForemanLogin) {
   if (!canUseRoster(ctx)) return { status: 403, error: "Roster access denied." };
   const { original, changes } = edit || {};
   if (!original || !changes || Array.isArray(changes) || typeof changes !== "object" ||
-      Object.keys(changes).some(k => !["name", "area", "position", "group"].includes(k)) ||
+      Object.keys(changes).some(k => !["name", "area", "position", "group", "additionalAreas"].includes(k)) ||
       typeof original.name !== "string" || typeof original.area !== "string") {
     return { status: 400, error: "Invalid employee change." };
   }
@@ -47,12 +47,20 @@ export function editRoster(data, ctx, edit, now = new Date(), hasForemanLogin) {
     return { status: 409, conflict: true, error: "Employee changed. Reload the roster before saving." };
   }
   const before = { name: person.name, area: person.area || "", position: person.role || "", group: person.group || "" };
-  const after = { ...before, ...changes };
+  const {additionalAreas = rows(person.additionalAreas), ...baseChanges} = changes;
+  const after = { ...before, ...baseChanges };
   if (Object.values(after).some(value => typeof value !== "string" || value.length > 160)) return { status: 400, error: "Invalid employee details." };
   after.name = after.name.trim();
   const transfer = before.area !== after.area;
   const positionChanged = before.position !== after.position;
-  const supervisoryChange = positionChanged && (supervisory(before.position) || supervisory(after.position)) ||
+  const previousAreas = rows(person.additionalAreas);
+  const associationChanged = JSON.stringify(previousAreas) !== JSON.stringify(additionalAreas);
+  const available = new Set(departmentRows(data).filter(d=>!d.archived && d.id!==after.area).map(d=>d.id));
+  if (!Array.isArray(additionalAreas) || additionalAreas.length !== new Set(additionalAreas).size ||
+      ((transfer || associationChanged) && additionalAreas.some(id=>!available.has(id)))) {
+    return {status:400,error:"Invalid additional department / Departamento adicional no válido"};
+  }
+  const supervisoryChange = associationChanged || positionChanged && (supervisory(before.position) || supervisory(after.position)) ||
     transfer && (supervisory(before.position) || supervisory(after.position));
   const reason = typeof edit.reason === "string" ? edit.reason.trim() : "";
   const department = departmentRows(data).find(d => d.id === after.area);
@@ -79,6 +87,11 @@ export function editRoster(data, ctx, edit, now = new Date(), hasForemanLogin) {
   }
   if (after.position === "Foreman" && department?.mode === "crew") after.group = after.name + " Crew";
   const fields = Object.keys(before).filter(k => before[k] !== after[k]);
+  if (associationChanged) {
+    before.additionalAreas = previousAreas;
+    after.additionalAreas = [...additionalAreas];
+    fields.push("additionalAreas");
+  }
   if (!fields.length) return { data };
 
   let next = structuredClone(data);
@@ -93,6 +106,7 @@ export function editRoster(data, ctx, edit, now = new Date(), hasForemanLogin) {
   }
   const updated = next.people[index];
   Object.assign(updated, { rosterId: person.rosterId || crypto.randomUUID(), name: after.name, area: after.area, role: after.position, group: after.group });
+  if (associationChanged) updated.additionalAreas = [...additionalAreas];
   const linked = rows(next.drugTestingRoster).filter(r => person.drugTestingId ? r.id === person.drugTestingId : normalize(r.name) === normalize(after.name));
   if (linked.length === 1 && (transfer || before.group !== after.group)) {
     const drugDepartment = after.area === "solarPiles" ? "Solar Piles" : department?.label;

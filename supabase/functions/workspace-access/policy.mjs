@@ -126,6 +126,9 @@ function mergePeople(data,incoming,ctx) {
     return proposed.map(p=>{
       const saved=old.find(x=>personKey(x)===personKey(p) && x.area===p.area) || old.find(x=>personKey(x)===personKey(p));
       const next=protectMoney(p,saved,false);
+      // Additional assignments are changed only through audited roster edits.
+      delete next.additionalAreas;
+      if(saved?.additionalAreas)next.additionalAreas=saved.additionalAreas;
       delete next.rosterId;
       if(saved?.rosterId)next.rosterId=saved.rosterId;
       return next;

@@ -3048,7 +3048,9 @@ function selectedEmployeeProfile() {
 }
 
 function foremenForArea(areaId = state.selectedArea) {
-  return peopleForArea(areaId).filter((person) => person.role === "Foreman");
+  // Picker membership does not move payroll rows or grant account access.
+  return state.people.filter(person => (person.role === "Foreman" || person.role === "General Foreman") &&
+    (person.area === areaId || (Array.isArray(person.additionalAreas) && person.additionalAreas.includes(areaId))));
 }
 
 function groupOptions() {
@@ -4555,7 +4557,7 @@ function syncDrugEmployeeToPeople(employee, target = state) {
 
 function syncPersonToDrugTesting(person, target = state) {
   if (!person?.name) return null;
-  if (person.drugTestingExcluded) return null;
+  if (person.drugTestingExcluded || (!person.group && !person.drugTestingId && person.role==="Production Manager")) return null;
   const department = drugDepartmentForArea(person.area) || person.drugTestingDepartment || "";
   if (!department) return null;
   const shift = drugShiftForPerson(person);
