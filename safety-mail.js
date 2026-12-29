@@ -39,7 +39,7 @@ document.addEventListener("click",event=>{
   if(button && safetyMailAllowed()) openSafetyMail(button.dataset.mailKind,button.dataset.mailId);
 });
 
-function openSafetyMail(kind,formId){
+function openSafetyMail(kind,formId,draft){
   if(!safetyMailAllowed() || document.getElementById("safetyMail"))return;
   const company=state.companyCode, uid=state.auth.uid, area=state.selectedArea;
   const form=kind==="form"?state.safetyForms.find(f=>f.id===formId && f.area===area):null;
@@ -203,6 +203,7 @@ function openSafetyMail(kind,formId){
     const target=compose[el("target").value.toLowerCase()];
     target.value=[...new Set([...split(target.value),...selected])].join(",");
   };
+  if(kind==="general" && draft){compose.subject.value=draft.subject;compose.message.value=draft.message;}
   if(formId){
     compose.subject.value=[form?.type||annual?.type||"Safety audit",form?.date||annual?.date,formId].filter(Boolean).join(" · ");
     compose.message.value="Please review the attached form. / Revise el formulario adjunto.";
@@ -220,7 +221,7 @@ function openSafetyMail(kind,formId){
     if(el("include")?.value==="yes"&&!files.length)return note("Choose files / Seleccione archivos");
     payload.fileIds=files.map(f=>f.value);
     const summary=[payload.confirmed.length?"EXTERNAL / EXTERNO: "+payload.confirmed.join(", "):"",
-      "To: "+payload.to.join(", "),"CC: "+payload.cc.join(", "),"BCC: "+payload.bcc.join(", "),payload.subject,
+      "To: "+payload.to.join(", "),"CC: "+payload.cc.join(", "),"BCC: "+payload.bcc.join(", "),payload.subject,draft?payload.message:"",
       formId?"CrewForge-Safety.pdf":"",...files.map(f=>f.parentElement.textContent),"Send now? / ¿Enviar ahora?"];
     if(!confirm(summary.filter(Boolean).join("\n")))return;
     run(async()=>{

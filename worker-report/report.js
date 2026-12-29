@@ -159,8 +159,8 @@ function showReport(kind) {
     ${field(["Time", "Hora"], '<input name="time" type="time">')}
     ${shop ? `
       ${field(["Equipment or station ID", "Equipo o estación"], '<input name="equipment" required maxlength="120">')}
-      ${field(["Shift", "Turno"], '<select name="shift" required><option value="">Choose / Seleccione</option><option>Day</option><option>Night</option></select>')}
-      ${field(["Inspection template", "Plantilla"], '<select name="template" required disabled><option value="">Choose a department first</option></select>')}` : ""}
+      ${field(["Shift", "Turno"], '<select name="shift" required><option value="">Choose / Seleccione</option><option value="Day">Day / Día</option><option value="Night">Night / Noche</option></select>')}
+      ${field(["Inspection template", "Plantilla"], '<select name="template" required disabled><option value="">Choose a department first / Primero seleccione el departamento</option></select>')}` : ""}
     ${kind === "field-audit" ? field(["Audit template", "Plantilla de auditoría"],
       `<select name="template">${selectOptions(Object.values(fieldAuditTypes).map((type) =>
         [type.id, type.label + " / " + type.labelEs]))}</select>`) : ""}

@@ -65,7 +65,16 @@ const fs = require("node:fs");
         await page.click('[data-kind="inspection"]');
         await page.click('[data-inspection-kind="shop-inspection"]');
         await page.locator("[name=equipment]").waitFor();
+        await page.click('[data-kind="inspection"]');
+        await page.click('[data-inspection-kind="machine-inspection"]');
+        await page.selectOption('[name=area]',"rebarFab");
+        await page.selectOption('[name=template]',"bending-machine");
+        assert.match(await page.innerText('[name=shift]'),/Día/);
+        const answer=page.locator("[data-check]").first();
+        await answer.selectOption({label:"0 – Unsafe / Inseguro"});
+        assert.equal(await answer.inputValue(),"0");
         for (const name of ["Valor Steel", "Example"]) {
+          page.once("dialog",dialog=>dialog.accept());
           await page.click("#worker-change-company");
           assert.equal(await input.inputValue(), "");
           await input.fill(name);
@@ -76,6 +85,14 @@ const fs = require("node:fs");
       }
       console.log(path, "OK");
     }
+    await page.goto("http://localhost/toolbox/");
+    await page.fill("#toolbox-company [name=company]","Valor");
+    await page.click("#toolbox-company button");
+    await page.click(".topic-toggle");
+    await page.fill(".topic-search","montacargas");
+    await page.locator(".topic-option").first().click();
+    assert.match(await page.innerText(".topic-chip"),/Forklifts.*Montacargas/);
+    assert.equal(await page.evaluate(()=>topics.values[0]),"Forklifts and Powered Industrial Vehicles");
     assert.deepEqual(unexpected, []);
   } finally { await browser.close(); }
 })();

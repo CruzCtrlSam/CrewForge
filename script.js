@@ -15134,8 +15134,10 @@ function shopInspectionResultRows(record, template) {
 }
 
 function exportShopInspectionRecordCsv(id) {
-  const record = state.shopInspections?.find((entry) => entry.id === id && entry.area === state.selectedArea);
-  if (!record) return;
+  const original = state.shopInspections?.find((entry) => entry.id === id && entry.area === state.selectedArea);
+  if (!original) return;
+  const record = original.templateId==="skids-walkthrough" ? original : {...original,
+    finding:exportEnglishNote(original.finding), correctiveAction:exportEnglishNote(original.correctiveAction), notes:exportEnglishNote(original.notes)};
   const template = window.ShopInspections.templateById(record.templateId);
   const results = shopInspectionResultRows(record, template);
   const meta = [record.id, areas[record.area]?.label || record.area, record.date, record.time, record.shift,
@@ -15154,8 +15156,10 @@ function shopInspectionPrintStyles() {
 }
 
 function printShopInspectionRecord(recordId) {
-  const record = state.shopInspections?.find((entry) => entry.id === recordId && entry.area === state.selectedArea);
-  if (!record) return;
+  const original = state.shopInspections?.find((entry) => entry.id === recordId && entry.area === state.selectedArea);
+  if (!original) return;
+  const record = original.templateId==="skids-walkthrough" ? original : {...original,
+    finding:exportEnglishNote(original.finding), correctiveAction:exportEnglishNote(original.correctiveAction), notes:exportEnglishNote(original.notes)};
   const template = window.ShopInspections.templateById(record.templateId);
   if (!template) return printSafetyExport(record.templateName || "Shop Inspection",
     [["Date", record.date], ["Equipment", record.equipmentId], ["Operator", record.operator],

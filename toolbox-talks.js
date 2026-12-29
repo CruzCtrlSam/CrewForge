@@ -156,6 +156,7 @@ async function bindToolboxTalks(openDate = "") {
 }
 
 function renderToolboxSheets(container, rows, meta, ctx, openDate="", archive=null) {
+  const translateNote=typeof englishNote==="function"?englishNote:()=>"";
   const groups=toolboxGroupedSheets(rows,meta), deptLabel=areas[ctx.area]?.label || ctx.area;
   const edit=toolboxCanEdit();
   const active=()=>container.isConnected && state.auth?.uid===ctx.uid && state.companyCode===ctx.companyCode && state.selectedArea===ctx.area;
@@ -176,6 +177,7 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="", archive=nu
     const form=fieldNames.map(([key,en,es,max])=>`<label>${t(en,es)}${key==="notes"?`<textarea data-sheet-field="${key}" rows="2" maxlength="${max}" ${edit?"":"readonly"}>${H(m[key]||"")}</textarea>`:`<input data-sheet-field="${key}" maxlength="${max}" value="${H(m[key]||"")}" ${edit?"":"readonly"}>`}</label>`).join("");
     const attendees=group.rows.map((r,j)=>`<li><strong>${j+1}. ${H(r.worker_name)}</strong> · ${H(r.shift)} · ${H(r.foreman)}
       <p class="sub">${H(toolboxTopicText(r)||t("Topics not recorded","Temas no registrados"))}</p>
+      ${(r.topics||[]).filter(v=>typeof v==="string" && v.startsWith("Other: ")).map(v=>translateNote(v.slice(7))).join("")}
       ${r.source==="manual"?`<span class="tag">${t("Manual entry","Registro manual")}</span>`:""}
       ${toolboxSignature(r.signature)?`<img alt="Signature / Firma" style="display:block;max-width:160px;height:40px;background:white" src="${toolboxSignature(r.signature)}">`:`<span class="tag">${t("Unsigned","Sin firma")}</span>`}
       ${edit?toolboxCorrectionForm(r,j):""}
@@ -183,7 +185,7 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="", archive=nu
     return `<details class="panel section-gap" data-sheet="${i}" ${openDate===group.date?"open":""}>
       <summary><strong>${H(group.date)}</strong> · ${H(deptLabel)} · ${group.rows.length} ${t("attendees","asistentes")} · ${count} ${t("signed","con firma")}${m.title?` · ${H(m.title)}`:""}</summary>
       ${ctx.companyCode==="VALOR"?'<img src="./assets/valor-steel-logo.png" alt="Valor Steel" style="display:block;max-width:180px;max-height:68px;margin:12px 0;background:white;padding:5px;border-radius:4px">':""}
-      <div class="form-grid section-gap">${form}</div>
+      <div class="form-grid section-gap">${form}</div>${translateNote(m.notes)}
       <div class="action-row">
         ${edit?`<button class="primary-action table-action" type="button" data-sheet-save>${t("Save details","Guardar datos")}</button>`:""}
         <button class="secondary-action table-action" type="button" data-sheet-pdf>${t("Download PDF","Descargar PDF")}</button>
@@ -316,9 +318,11 @@ function renderToolboxSheets(container, rows, meta, ctx, openDate="", archive=nu
           const latest=await toolboxReadPages("toolbox_signins",ctx.companyCode,ctx.area,ctx.foreman);
           if(!active())return;
           const fresh={...group,rows:toolboxActiveRows(latest).filter(r=>r.sheet_date===group.date)};
-          if(format==="pdf")await downloadToolboxPdf(fresh,saved,deptLabel,ctx.companyCode);
-          else if(format==="xlsx")await downloadToolboxExcel(fresh,saved,deptLabel,ctx.companyCode);
-          else downloadToolboxCsv(fresh,saved,deptLabel,ctx.companyCode);
+          const exported={...saved,notes:exportEnglishNote(saved.notes)};
+          fresh.rows=fresh.rows.map(row=>({...row,topics:Array.isArray(row.topics)?row.topics.map(v=>v.startsWith("Other: ")?"Other: "+exportEnglishNote(v.slice(7)):v):row.topics}));
+          if(format==="pdf")await downloadToolboxPdf(fresh,exported,deptLabel,ctx.companyCode);
+          else if(format==="xlsx")await downloadToolboxExcel(fresh,exported,deptLabel,ctx.companyCode);
+          else downloadToolboxCsv(fresh,exported,deptLabel,ctx.companyCode);
         }catch{showToast("Export failed; retry / No se pudo exportar; vuelva a intentar");}
         finally{btn.disabled=false;}
       };

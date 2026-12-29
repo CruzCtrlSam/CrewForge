@@ -59,7 +59,8 @@ function isWorkerInspection(entry) {
 }
 
 function exportWorkerInspection(entry, pdf) {
-  const report = entry.report || {};
+  const report = {...entry.report};
+  if(report.inspectionType==="machine-equipment")report.followUp=exportEnglishNote(report.followUp);
   const details = [["Record ID", entry.id], ["Department", areas[entry.area]?.label || entry.area],
     ["Received", entry.received_at], ["Reviewed", entry.reviewed_at || "Awaiting review"],
     ...Object.entries(workerInboxLabels).map(([key, label]) => [label, report[key]])];
@@ -79,6 +80,13 @@ function renderInspectionLog() {
       </div>
     ${state.auth?.role === "Foreman" ? "" : `<span class="tag">${escapeHtml(areas[state.selectedArea]?.label || state.selectedArea)}</span>`}
     </div>
+    ${safetyMailAllowed()?`<details id="machineSummary" class="document-card section-gap">
+      <summary><strong>Machine KPIs & email / Indicadores de maquinaria y correo</strong></summary>
+      <p>All sources in this department / Todas las fuentes de este departamento</p>
+      <div class="form-grid"><label>Period / Periodo<select><option value="day">Daily / Diario</option><option value="week">Weekly (Mon–Sun) / Semanal (lun–dom)</option><option value="month">Monthly / Mensual</option></select></label>
+      <label>Date / Fecha<input type="date"></label><label>Language / Idioma<select><option value="en">English</option><option value="es">Español</option></select></label></div>
+      <output style="white-space:pre-line;display:block;margin:1rem 0" aria-live="polite"></output>
+      <button type="button" class="primary-action" disabled>Preview email / Vista previa del correo</button></details>`:""}
     <div class="form-grid section-gap">
       <label>${t("Search inspections", "Buscar inspecciones")}
         <input id="inspectionLogSearch" type="search" placeholder="Equipment ID, site, or inspector">
@@ -139,7 +147,7 @@ function renderInspectionLogEntries(entries) {
       · ${escapeHtml(String(date || "").slice(0, 10))} · ${escapeHtml(location || "No equipment or location listed")}</summary>
       <p class="sub">${escapeHtml(inspector || "")} · ${escapeHtml(status)} · ${source === "worker" ? "Worker submission" : "Saved record"}</p>
       ${source === "worker" ? reportPhotoControl("worker", record.id) : ""}
-      ${notes.filter(Boolean).map((note) => `<p>${escapeHtml(note)}</p>`).join("")}
+      ${notes.filter(Boolean).map((note) => `<p>${escapeHtml(note)}</p>${source==="shop" || record.report?.inspectionType==="machine-equipment"?englishNote(note):""}`).join("")}
       ${rows.length ? `<dl>${rows.map(([item, answer]) => `<dt>${escapeHtml(item)}</dt><dd>${escapeHtml(answer)}</dd>`).join("")}</dl>` : ""}
       <div class="action-row">
         <button class="secondary-action table-action" type="button" data-inspection-log-export="csv" data-inspection-key="${escapeHtml(key)}">${t("Download CSV", "Descargar CSV")}</button>
@@ -177,6 +185,7 @@ function bindWorkerSafetyInbox() {
   const isCurrent = () => output.isConnected && state.companyCode === company && state.auth?.uid === user && state.selectedArea === department;
   const drawLog = () => {
     logEntries = inspectionLogEntries(entries, department);
+    renderMachineSummary(logEntries,department,loading || hasMore || !!loadError || !canReadWorkerReports());
     const keyword = search.value.trim().toLowerCase();
     const visible = logEntries.filter((entry) => (!source.value || (entry.source === "worker" ? "worker" : "office") === source.value) &&
       [entry.title, entry.location, entry.inspector, entry.status].some((value) => String(value || "").toLowerCase().includes(keyword)));
@@ -345,5 +354,115 @@ document.addEventListener("click", async event => {
     output.textContent = t("Could not load photos. Retry.", "No se pudieron cargar las fotos. Reintente.");
   } finally {
     button.disabled = false;
+  }
+});
+
+// Calendar periods use the inspection date, independent of browser time zone.
+function machinePeriod(day, unit, offset = 0) {
+  const d = new Date(day + "T00:00:00Z");
+  if (!Number.isFinite(+d) || d.toISOString().slice(0,10)!==day) return null;
+  const iso = () => d.toISOString().slice(0,10);
+  if (unit==="month") d.setUTCMonth(d.getUTCMonth()+offset,1);
+  else d.setUTCDate(d.getUTCDate()+(unit==="week"?7*offset-(d.getUTCDay()+6)%7:offset));
+  const from=iso();
+  if(unit==="month") d.setUTCMonth(d.getUTCMonth()+1,0);
+  if(unit==="week") d.setUTCDate(d.getUTCDate()+6);
+  return {from,to:iso()};
+}
+
+function machineStats(entries,area,period) {
+  const s={total:0,pass:0,fail:0,unknown:0,open:0,unverified:0,undated:0};
+  for(const {source,record:r} of entries){
+    if(r.area!==area)continue;
+    const worker=source==="worker", p=worker?r.report:r;
+    if(worker ? r.kind!=="shop-inspection" || p?.inspectionType!=="machine-equipment" :
+      source!=="shop" || !p.templateId || p.templateId==="skids-walkthrough")continue;
+    if(!machinePeriod(p.date,"day")){s.undated++;continue;}
+    if(p.date<period.from || p.date>period.to)continue;
+    s.total++;
+    const ratings=worker?(Array.isArray(p.checklist)?p.checklist.map(q=>q?.answer):[]):Object.values(p.ratings||{});
+    const template=window.ShopInspections.templateById(worker?p.template:p.templateId);
+    const failed=ratings.some(v=>[0,1,"0","1"].includes(v));
+    if(failed)s.fail++;
+    else if(template && ratings.length===template.items.length && ratings.every(v=>[2,"2","na","N/A"].includes(v)) && ratings.some(v=>Number(v)===2))s.pass++;
+    else s.unknown++;
+    if(!worker && p.correctiveActionRequired && p.actionStatus!=="Closed")s.open++;
+    if(failed && (worker || !p.correctiveActionRequired))s.unverified++;
+  }
+  return s;
+}
+
+function machineSummary(entries,area,dept,day,unit,es){
+  const period=machinePeriod(day,unit);
+  if(!period)return null;
+  const previous=machinePeriod(day,unit,-1);
+  const a=machineStats(entries,area,period), b=machineStats(entries,area,previous);
+  const tr=(en,mx)=>es?mx:en;
+  const subject=tr("Machine inspections","Inspecciones de maquinaria")+" · "+dept+" · "+period.from+" – "+period.to;
+  const counts=x=>tr("Submissions","Envíos")+" "+x.total+" · "+tr("Pass","Aprobadas")+" "+x.pass+" · "+tr("Fail","Con fallas")+" "+x.fail+" · "+tr("Unrated","Sin calificación")+" "+x.unknown;
+  const message=[subject,counts(a),tr("Previous period","Periodo anterior")+" ("+previous.from+" – "+previous.to+")",counts(b),
+    tr("Open corrective actions","Acciones correctivas pendientes")+" "+a.open,
+    tr("Failed inspections with unknown closure","Inspecciones con fallas sin cierre confirmado")+" "+a.unverified,
+    tr("Excluded across all dates without a valid date","Excluidas por falta de fecha válida en todo el historial")+" "+a.undated,
+    tr("Coverage unavailable. No equipment schedule linked.","Cobertura no disponible. Falta el programa de equipos."),
+    tr("Any deficient or unsafe item counts as a failure. A pass requires a complete checklist with at least one applicable item. This is not authorization to operate.","Cualquier punto deficiente o inseguro cuenta como falla. Para aprobar se requiere la lista completa con al menos un punto aplicable. Esto no autoriza el uso del equipo.")
+  ].join("\n");
+  return {subject,message};
+}
+
+function renderMachineSummary(entries,area,incomplete){
+  const panel=$("machineSummary");
+  if(!panel || !safetyMailAllowed())return;
+  const [unit,date,language]=panel.querySelectorAll("select,input");
+  if(!date.value && !panel.dataset.ready)date.value=localDateInputValue();
+  panel.dataset.ready="1";
+  const button=panel.querySelector("button");
+  const refresh=()=>{
+    const draft=machineSummary(entries,area,areas[area]?.label||area,date.value,unit.value,language.value==="es");
+    panel.querySelector("output").textContent=incomplete?"Incomplete data. Refresh or load older inspections below. / Datos incompletos. Actualice o cargue las inspecciones anteriores.":draft?.message||"Choose date / Seleccione la fecha";
+    button.disabled=incomplete||!draft;
+    button.onclick=()=>{if(!button.disabled && panel.isConnected && state.selectedArea===area && safetyMailAllowed())openSafetyMail("general","",draft)};
+  };
+  panel.onchange=refresh;
+  refresh();
+}
+
+// Only retain explicitly requested translations for this signed-in session.
+const englishBySession = new WeakMap();
+function noteTranslations(){
+  let cache=englishBySession.get(state.auth);
+  if(!cache){cache=new Map();englishBySession.set(state.auth,cache);}
+  return cache;
+}
+function noteKey(text){return JSON.stringify([state.companyCode,state.selectedArea,text]);}
+function exportEnglishNote(text){
+  if(!text || !safetyMailAllowed())return text;
+  const translated=noteTranslations().get(noteKey(text));
+  return text+(translated?" | Machine translation (English): "+translated:" | English translation unavailable");
+}
+function englishNote(text){
+  if(!text?.trim() || !safetyMailAllowed()) return "";
+  const cached=noteTranslations().get(noteKey(text));
+  if(cached)return '<p>Machine translation / Traducción automática · '+escapeHtml(cached)+'</p>';
+  return '<div class="section-gap"><button type="button" class="secondary-action" data-english-note="'+escapeHtml(text)+'">Translate to English / Traducir al inglés</button> <span role="status">Not translated / Sin traducir</span></div>';
+}
+document.addEventListener("click",async event=>{
+  const button=event.target.closest("[data-english-note]");
+  if(!button || button.disabled || !safetyMailAllowed())return;
+  const {companyCode,selectedArea,auth:{uid}}=state;
+  const status=button.nextElementSibling;
+  button.disabled=true;
+  status.textContent="Translating… / Traduciendo…";
+  try{
+    const text=button.dataset.englishNote;
+    if(text.length>45000)throw Error();
+    const {data,error}=await cloud.functions.invoke("translate-report",{body:{text,to:"en"}});
+    if(!button.isConnected || uid!==state.auth?.uid || companyCode!==state.companyCode || selectedArea!==state.selectedArea || !safetyMailAllowed())return;
+    if(error || !data?.translation?.trim())throw Error();
+    noteTranslations().set(noteKey(text),data.translation);
+    status.textContent="Machine translation / Traducción automática · "+data.translation;
+  }catch{
+    status.textContent="Translation unavailable. Retry. / Traducción no disponible. Intente de nuevo.";
+    button.disabled=false;
   }
 });
