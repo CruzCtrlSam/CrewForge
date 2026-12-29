@@ -2804,7 +2804,7 @@ function canManageSafetyCases() {
 const shopInspectionAreas = ["rebarFab", "solarPiles", "skids"];
 
 const workspaceNavGroups = [
-  ["Safety & Compliance", "Seguridad y cumplimiento", ["installationField", "safetyCases", "workerSafetyInbox", "inspectionLog", "safety", "audits", "employeeIncidents", "drugTesting", "training", "iraCompliance"], "safety"],
+  ["Safety & Compliance", "Seguridad y cumplimiento", ["installationField", "safetyCases", "workerSafetyInbox", "inspectionLog", "muster", "safety", "audits", "employeeIncidents", "drugTesting", "training", "iraCompliance"], "safety"],
   ["Production", "Producción", ["foundationProgress", "jobs", "documents", "bundlePlanner", "qualityControl", "production", "deliverables", "reimbursements"], "production"],
   ["Labor & Timesheets", "Mano de obra y horas", ["timesheet", "setup", "employeeReports"], "labor"]
 ];
@@ -2831,6 +2831,7 @@ function isInstallationForemanWorkspace(account = state.auth) {
 function installationForemanTabs() {
   return [
     ["fieldHome", "Daily work", "Trabajo diario"],
+    ...(typeof Muster!=="undefined" && Muster.allowed() ? [Muster.tab] : []),
     ...(InstallationField.allowed(state) ? [
       ["fieldJha", "Daily JHA", "Analisis diario de riesgos"],
       ["fieldSafetyAudit", "Safety Audit", "Auditoria de seguridad"]
@@ -2857,6 +2858,12 @@ function defaultForemanTab(account = state.auth) {
 }
 
 function availableTabs() {
+  const tabs = baseWorkspaceTabs();
+  if (tabs.length && state.selectedArea !== "bundleLab" && typeof Muster !== "undefined" && Muster.allowed() && !tabs.some(([id])=>id==="muster")) return [...tabs,Muster.tab];
+  return tabs;
+}
+
+function baseWorkspaceTabs() {
   if (state.selectedArea === "bundleLab") {
     if (!["Admin", "Quality", "Management"].includes(state.selectedRole)) return [];
     return [
@@ -3972,7 +3979,7 @@ function renderInstallationForemanHome() {
       ${page !== "fieldHome" ? `<button class="text-button" type="button" data-field-route="fieldHome">${t("Back to daily work", "Volver al trabajo diario")}</button>` : ""}
       <h1 id="fieldQuickTitle" tabindex="-1">${t(title, spanish)}</h1>
     </div>
-    ${page === "fieldHome" ? cards(["fieldJha", "toolboxTalks", "fieldSafetyAudit"]) :
+    ${page === "fieldHome" ? cards(["fieldJha", "toolboxTalks", "fieldSafetyAudit", "muster"]) :
       page === "fieldMore" ? cards(["workerSafetyInbox", "inspectionLog", "setup"]) :
       kind ? InstallationField.shell(kind) : renderActiveTab()}
   </main>`;
@@ -4472,6 +4479,7 @@ function renderActiveTab() {
   if (state.activeTab === "safety") return renderSafetyForms();
   if (state.activeTab === "safetyCases") return renderSafetyCases();
   if (state.activeTab === "workerSafetyInbox") return renderWorkerSafetyInbox();
+  if (state.activeTab === "muster" && typeof Muster !== "undefined") return Muster.render();
   if (state.activeTab === "toolboxTalks" && typeof renderToolboxTalks === "function") return renderToolboxTalks();
   if (state.activeTab === "inspectionLog" && (canManageSafetyCases() || isFullWorkspaceRole() || state.selectedRole === "Foreman")) return renderInspectionLog();
   if (state.activeTab === "employeeIncidents") return renderEmployeeIncidents();
@@ -12657,6 +12665,7 @@ function bindFoundationProgressEvents() {
 }
 
 function bindTabEvents() {
+  if (state.activeTab === "muster" && typeof Muster !== "undefined") Muster.bind();
   if (state.activeTab === "setup") bindCompanyRoster();
   if ((state.activeTab === "installationField" || fieldDocumentKind()) && InstallationField.allowed(state)) InstallationField.bind(fieldDocumentKind());
   if (state.activeTab === "toolboxTalks" && typeof bindToolboxTalks === "function") bindToolboxTalks();
