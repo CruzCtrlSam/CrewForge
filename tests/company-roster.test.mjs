@@ -124,3 +124,29 @@ test("additional departments are scoped, audited and independent of pay and shif
  const proposed=next.people.map(p=>({...p,additionalAreas:["skids"]}));
  assert.deepEqual(mergeWorkspace(next,{people:proposed},owner).people[0].additionalAreas,edit.changes.additionalAreas);
 });
+
+test("Only the owner can consolidate compatible linked duplicates then promote",()=>{
+  const first={name:"Synthetic Installer",role:"Rodbuster",area:"rebarInstall",group:"Crew A",drugTestingId:"link",certs:["A"],drugTestingExcluded:false};
+  const second={...first,role:"Ironworker",group:"Crew B"};
+  delete second.drugTestingExcluded;
+  const source={people:[first,second],trainingResults:[{name:first.name,signature:"unchanged"}]};
+  const edit={action:"mergeDuplicate",keepSlot:1,dropSlot:0,name:first.name,area:first.area};
+  assert.equal(readRoster(source,owner).people[1].otherSlot,0);
+  for(const ctx of [payroll,{...owner,platformOwner:false},{...owner,company:"OTHER"}]){
+    assert(!editRoster(source,ctx,edit).data);
+    assert.equal(readRoster(source,ctx)?.people[0].slot,undefined);
+  }
+  for(const changed of [{drugTestingId:"other"},{certs:[]},{role:"Foreman"},{rosterId:"existing"},{hourlyRate:10},{area:"skids"}])
+    assert(!editRoster({people:[first,{...second,...changed}]},owner,edit).data);
+  assert(!editRoster(source,owner,{...edit,dropSlot:1}).data);
+  const merged=editRoster(source,owner,edit).data;
+  assert.equal(merged.people.length,1);
+  assert.equal(merged.people[0].group,"Crew B");
+  assert.equal(merged.employeeRosterAudit[0].mergedFrom.group,"Crew A");
+  const original=readRoster(merged,owner).people[0];
+  assert(original.id);
+  const promoted=editRoster(merged,owner,{original,changes:{position:"Foreman"},reason:"promoted"},new Date(),false).data;
+  assert.equal(promoted.people[0].group,first.name+" Crew");
+  assert.deepEqual(promoted.trainingResults,source.trainingResults);
+  assert.equal(source.people.length,2);
+});

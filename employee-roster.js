@@ -40,13 +40,24 @@ function bindCompanyRoster() {
   const format = (person, key) => key === "area" ? [person.area,...(person.additionalAreas||[])].map(label).join(" · ") : person[key];
   const options = (values, selected, empty, text = value => value) =>
     `<option value="">${escapeHtml(empty)}</option>` + setOptions([...new Set(values.filter(Boolean))], selected, value => escapeHtml(text(value)), escapeHtml);
-  const id = p => p.id || JSON.stringify([p.area, p.name]);
+  const id = p => p.id || JSON.stringify([p.area, p.name, p.slot]);
   const supervisory = title => /(^|[^a-z])foreman([^a-z]|$)/i.test(title) || title.trim().toLowerCase() === "team lead";
   const reasonNeeded = (original, draft) => draft.area !== original.area || JSON.stringify(draft.additionalAreas||[]) !== JSON.stringify(original.additionalAreas||[]) ||
     draft.position !== original.position && (supervisory(original.position) || supervisory(draft.position));
   const choiceLabel = { area: ["Department", "Departamento"], position: ["Position", "Puesto"], group: ["Shift / crew", "Turno / cuadrilla"] };
   const editRow = () => {
     const { original, draft } = view.edit;
+    if (Number.isInteger(original.slot)) {
+      const other = view.data.people.find(p => p.slot === original.otherSlot);
+      const summary = p => escapeHtml([p.name,label(p.area),p.position,p.group].join(" · "));
+      return `<td colspan="5"><strong>Keep / Conservar</strong> ${summary(original)}
+        <p>Combine into this profile / Integrar en este perfil · ${summary(other)}</p>
+        <p>Only merge if both entries represent the same person. Login access stays unchanged.<br>
+        Combina solo si ambas fichas son de la misma persona. El acceso no cambia.</p>
+        <div role="alert" data-save-feedback>${escapeHtml(view.error || "")}</div>
+        <button type="button" data-roster-save class="primary-action">Confirm merge / Confirmar combinación</button>
+        <button type="button" data-roster-cancel>Cancel / Cancelar</button></td>`;
+    }
     const dept = view.data.departments.find(item => item.id === draft.area);
     const lead = original.position === "Foreman";
     const skipField = key => key === "area" && lead ||
@@ -86,7 +97,7 @@ function bindCompanyRoster() {
       const key = id(p), personId = escapeHtml(key);
       return `<tr data-roster-person="${personId}">${view.edit && id(view.edit.original) === key ? editRow() :
         `<th scope="row">${escapeHtml(p.name)}</th>${columns.slice(1).map(([key]) => `<td>${escapeHtml(format(p,key) || "—")}</td>`).join("")}
-        <td><button class="secondary-action table-action" type="button" data-roster-edit aria-label="${escapeHtml("Edit " + p.name + " / Editar " + p.name)}" ${view.edit ? "disabled" : ""}>${t("Edit", "Editar")}</button></td>`}</tr>`;
+        <td><button class="secondary-action table-action" type="button" data-roster-edit aria-label="${escapeHtml((Number.isInteger(p.slot)?"Merge duplicate / Combinar duplicado ":"Edit ") + p.name + " / Editar " + p.name)}" ${view.edit ? "disabled" : ""}>${Number.isInteger(p.slot)?t("Merge duplicate","Combinar duplicado"):t("Edit", "Editar")}</button></td>`}</tr>`;
     }).join("") || `<tr><td colspan="5">${t("No employees to show", "No hay empleados para mostrar")}</td></tr>`;
     status.textContent = (!view.edit && view.error) || (view.loading ? "Loading / Cargando" : view.data ? `${visible.length} / ${all.length} employees / empleados` : "");
     $in("[data-roster-refresh]").disabled = Boolean(view.saving || view.edit);
@@ -181,13 +192,16 @@ function bindCompanyRoster() {
     }
     const changes = Object.fromEntries(columns.map(([key]) => key).filter(key => draft[key] !== original[key]).map(key => [key,draft[key]]));
     if(JSON.stringify(draft.additionalAreas||[])!==JSON.stringify(original.additionalAreas||[]))changes.additionalAreas=draft.additionalAreas;
-    if (!Object.keys(changes).length) return explain("No changes to save. / No hay cambios para guardar.");
+    const merge = Number.isInteger(original.slot);
+    if (!merge && !Object.keys(changes).length) return explain("No changes to save. / No hay cambios para guardar.");
     explain("Saving… / Guardando…");
     view.saving = true;
     workspaceSaving = true;
     for (const field of button.closest("tr").querySelectorAll("input, select, button")) field.disabled = true;
     try {
-      const save = expected => workspaceRequest("employee-roster-edit", { company, version: expected, edit: {
+      const save = expected => workspaceRequest("employee-roster-edit", { company, version: expected, edit: merge ? {
+        action:"mergeDuplicate", keepSlot:original.slot, dropSlot:original.otherSlot, name:original.name, area:original.area
+      } : {
         original: { id: original.id, area: original.area, name: original.name }, changes, reason: draft.reason
       } });
       let response;

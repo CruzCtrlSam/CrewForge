@@ -23,8 +23,14 @@ const { chromium } = require("playwright");
         const data = window.rosterSample;
         if (body.action === "employee-roster-edit") {
           if (window.forceRosterConflict || body.version !== String(window.rosterVersion)) return { error: { context: { json: async () => ({ conflict:true, error:"Synthetic conflict" }) } } };
+          if(body.edit.action==="mergeDuplicate"){
+            const keep=data.people[body.edit.keepSlot];
+            keep.id="stable";delete keep.slot;delete keep.otherSlot;
+            data.people.splice(body.edit.dropSlot,1);
+          } else {
           const p = data.people.find(p => p.name === body.edit.original.name);
           Object.assign(p, body.edit.changes);
+          }
           window.rosterVersion++;
         }
         const roster = structuredClone(data);
@@ -127,6 +133,19 @@ const { chromium } = require("playwright");
     await matrix.locator("[data-roster-save]").click();
     await body.locator("tr").filter({hasText:"Test Installer"}).getByText("Foreman",{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.rosterCalls.at(-1).edit.reason),"promoted");
+    await page.evaluate(()=>{
+      window.rosterSample.people=[0,1].map(slot=>({slot,otherSlot:1-slot,name:"Test Duplicate",area:"rebarInstall",position:"Ironworker",group:"Crew "+slot}));
+      window.rosterVersion++;
+    });
+    await matrix.locator("[data-roster-refresh]").click();
+    await matrix.getByRole("button",{name:/Merge duplicate/}).last().click();
+    assert.equal(await matrix.locator("[data-roster-save]").count(),1);
+    await matrix.locator("[data-roster-cancel]").click();
+    await matrix.getByRole("button",{name:/Merge duplicate/}).last().click();
+    await matrix.locator("[data-roster-save]").click();
+    await matrix.getByRole("button",{name:/Edit Test Duplicate/}).waitFor();
+    assert.equal(await body.locator("tr").count(),1);
+    assert.equal(await page.evaluate(()=>window.rosterSample.people[0].group),"Crew 1");
     await role("Admin");
     assert.equal(await matrix.count(),0);
     assert.deepEqual(errors,[]);

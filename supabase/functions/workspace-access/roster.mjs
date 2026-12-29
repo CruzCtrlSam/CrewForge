@@ -25,15 +25,61 @@ function departmentRows(data) {
   }));
 }
 
+// A slot is meaningful only in the exact workspace version checked in index.ts.
+function duplicatePair(people, person, ctx) {
+  if (ctx.role !== "Admin" || ctx.platformOwner !== true || ctx.company !== "VALOR" ||
+      !person?.drugTestingId || !person.area || person.rosterId || !normalize(person.name)) return null;
+  const pair = people.filter(p => p && (p.drugTestingId === person.drugTestingId ||
+    (p.area === person.area && normalize(p.name) === normalize(person.name))));
+  if (pair.length !== 2 || pair.some(p => p.rosterId || p.name !== person.name || p.area !== person.area ||
+      p.drugTestingId !== person.drugTestingId || typeof p.role !== "string" || supervisory(p.role))) return null;
+  const other = pair.find(p => p !== person);
+  if (!other) return null;
+  const comparable = p => {
+    const { role, group, drugTestingExcluded = false, ...rest } = p;
+    return JSON.stringify(Object.entries({ ...rest, drugTestingExcluded }).sort(([a],[b]) => a.localeCompare(b)));
+  };
+  return comparable(person) === comparable(other) ? other : null;
+}
+
+function mergeDuplicate(data, ctx, edit, now) {
+  const people = rows(data.people), slot = edit.keepSlot;
+  const keep = Number.isInteger(slot) ? people[slot] : null;
+  const remove = duplicatePair(people, keep, ctx);
+  if (!remove || edit.name !== keep.name || edit.area !== keep.area || edit.dropSlot !== people.indexOf(remove))
+    return { status:409, conflict:true, error:"Cannot safely merge these profiles." };
+  const next = structuredClone(data), employeeId = crypto.randomUUID();
+  next.people[slot].rosterId = employeeId;
+  if (remove.drugTestingExcluded === false) next.people[slot].drugTestingExcluded = false;
+  next.people.splice(edit.dropSlot,1);
+  const assignment = p => ({name:p.name,area:p.area,position:p.role,group:p.group || ""});
+  next.employeeRosterAudit = [...rows(data.employeeRosterAudit), {
+    employeeId, actorId:ctx.uid, actor:ctx.employeeName || ctx.role, at:now.toISOString(),
+    reason:"Owner confirmed duplicate", mergedFrom:assignment(remove),
+    changes:{duplicate:{from:assignment(remove),to:assignment(keep)}}
+  }];
+  return {data:next};
+}
+
 export function readRoster(data, ctx) {
   if (!canUseRoster(ctx)) return null;
-  return { departments: departmentRows(data), people: rows(data.people).filter(p => typeof p?.name === "string" && p.name.trim()).map(p => ({
-    ...(p.rosterId ? { id: p.rosterId } : {}), ...(rows(p.additionalAreas).length ? { additionalAreas: p.additionalAreas } : {}), name: p.name, area: p.area || "", position: p.role || "", group: p.group || ""
+  const people = rows(data.people);
+  const slots = new Map();
+  const counts = new Map();
+  for (const p of people) if (p) counts.set(p.drugTestingId,(counts.get(p.drugTestingId)||0)+1);
+  people.forEach((p,slot)=>{
+    if (!p?.drugTestingId || counts.get(p.drugTestingId)!==2) return;
+    const other = duplicatePair(people,p,ctx);
+    if (other) slots.set(p,{slot,otherSlot:people.indexOf(other)});
+  });
+  return { departments: departmentRows(data), people: people.filter(p => typeof p?.name === "string" && p.name.trim()).map(p => ({
+    ...slots.get(p), ...(p.rosterId ? { id: p.rosterId } : {}), ...(rows(p.additionalAreas).length ? { additionalAreas: p.additionalAreas } : {}), name: p.name, area: p.area || "", position: p.role || "", group: p.group || ""
   })) };
 }
 
 export function editRoster(data, ctx, edit, now = new Date(), hasForemanLogin) {
   if (!canUseRoster(ctx)) return { status: 403, error: "Roster access denied." };
+  if (edit?.action === "mergeDuplicate") return mergeDuplicate(data,ctx,edit,now);
   const { original, changes } = edit || {};
   if (!original || !changes || Array.isArray(changes) || typeof changes !== "object" ||
       Object.keys(changes).some(k => !["name", "area", "position", "group", "additionalAreas"].includes(k)) ||
