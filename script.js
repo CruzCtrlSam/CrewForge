@@ -2834,7 +2834,8 @@ function installationForemanTabs() {
     ...(typeof Muster!=="undefined" && Muster.allowed() ? [Muster.tab] : []),
     ...(InstallationField.allowed(state) ? [
       ["fieldJha", "Daily JHA", "Analisis diario de riesgos"],
-      ["fieldSafetyAudit", "Safety Audit", "Auditoria de seguridad"]
+      ["fieldSafetyAudit", "Safety Audit", "Auditoria de seguridad"],
+      ...(typeof FieldKit !== "undefined" && FieldKit.allowed() ? [["fieldKitPage","Inspections & job files","Inspecciones y documentos de obra"]] : [])
     ] : []),
     ["toolboxTalks", "Stand-down Attendance", "Asistencia a charla de seguridad"],
     ["timesheet", "Timesheets", "Registro de horas"],
@@ -3979,7 +3980,7 @@ function renderInstallationForemanHome() {
       ${page !== "fieldHome" ? `<button class="text-button" type="button" data-field-route="fieldHome">${t("Back to daily work", "Volver al trabajo diario")}</button>` : ""}
       <h1 id="fieldQuickTitle" tabindex="-1">${t(title, spanish)}</h1>
     </div>
-    ${page === "fieldHome" ? cards(["fieldJha", "toolboxTalks", "fieldSafetyAudit", "muster"]) :
+    ${page === "fieldHome" ? cards(["fieldJha", "toolboxTalks", "fieldSafetyAudit", "fieldKitPage", "muster"]) :
       page === "fieldMore" ? cards(["workerSafetyInbox", "inspectionLog", "setup"]) :
       kind ? InstallationField.shell(kind) : renderActiveTab()}
   </main>`;
@@ -4465,7 +4466,9 @@ function renderOwnerConsole() {
 }
 
 function renderActiveTab() {
-  if (state.activeTab === "installationField" && InstallationField.allowed(state)) return InstallationField.shell();
+  if (state.activeTab === "fieldKitPage" && typeof FieldKit !== "undefined") return FieldKit.shell();
+  if (state.activeTab === "installationField" && InstallationField.allowed(state)) return InstallationField.shell() +
+    (typeof FieldKit !== "undefined" && FieldKit.allowed() ? '<h2>Inspections & job files / Inspecciones y documentos de obra</h2>'+FieldKit.shell() : "");
   if (!availableTabs().some(([id]) => id === state.activeTab)) return `<div class="notice">Access not available for this account. / Acceso no disponible.</div>`;
   if (state.activeTab === "bundlePlanner") return renderBundlePlanner();
   if (state.activeTab === "timesheet") return renderTimesheet();
@@ -10090,6 +10093,7 @@ function renderDocuments() {
       <div class="split">
         <div>
           <h2>${t("Job Documents", "Documentos del trabajo")}</h2>
+          ${typeof FieldKit !== "undefined" && FieldKit.allowed() && !isInstallationForemanWorkspace() ? '<button type="button" class="secondary-action" data-tab="installationField">Official SSSP revisions & field inbox / Versiones del plan de seguridad y archivos de obra</button>' : ""}
           <p class="sub">Upload the job packet once so foremen can view, download, or print it from the field.</p>
         </div>
       </div>
@@ -10840,6 +10844,7 @@ function renderSafetyForms() {
       <div class="split">
         <div>
           <h2>${t("Safety Forms", "Documentos de seguridad")}</h2>
+          ${typeof FieldKit !== "undefined" && FieldKit.allowed() && !isInstallationForemanWorkspace() ? '<button type="button" class="secondary-action" data-tab="installationField">Installation inspections & permits / Inspecciones y permisos de instalación</button>' : ""}
           <p class="sub">Fill out daily safety records by department and location, attach evidence, and keep the packet available for print or review.</p>
         </div>
         <span class="tag sync-tag">Offline draft ready<span class="es">Borrador sin conexion</span></span>
@@ -11493,14 +11498,14 @@ function documentCard(jobId, doc, canManage) {
   return `
     <article class="document-card">
       <div>
-        <span class="tag">${doc.type || "Document"}</span>
-        <h3>${escapeHtml(doc.name)}</h3>
+        <span class="tag">${escapeHtml(doc.type || "Document")}</span>
+        <h3>${escapeHtml(jobFileInfo(doc).name)}</h3>
         <p class="sub">${fileSize(doc.size)} · Uploaded ${doc.uploadedAt || ""}${doc.uploadedBy ? ` by ${escapeHtml(doc.uploadedBy)}` : ""}</p>
       </div>
       <div class="document-actions">
-        <button class="secondary-action table-action" data-document-action="view" data-job-id="${jobId}" data-doc-id="${doc.id}" type="button">View<span class="es">Ver</span></button>
+        ${jobFileInfo(doc).preview ? `<button class="secondary-action table-action" data-document-action="view" data-job-id="${jobId}" data-doc-id="${doc.id}" type="button">View<span class="es">Ver</span></button>` : ""}
         <button class="secondary-action table-action" data-document-action="download" data-job-id="${jobId}" data-doc-id="${doc.id}" type="button">Download<span class="es">Descargar</span></button>
-        <button class="primary-action table-action" data-document-action="print" data-job-id="${jobId}" data-doc-id="${doc.id}" type="button">Print<span class="es">Imprimir</span></button>
+        ${jobFileInfo(doc).preview ? `<button class="primary-action table-action" data-document-action="print" data-job-id="${jobId}" data-doc-id="${doc.id}" type="button">Print<span class="es">Imprimir</span></button>` : ""}
         ${canManage ? `<button class="danger-action table-action" data-document-action="delete" data-job-id="${jobId}" data-doc-id="${doc.id}" type="button">Delete<span class="es">Borrar</span></button>` : ""}
       </div>
     </article>
@@ -12667,6 +12672,7 @@ function bindFoundationProgressEvents() {
 function bindTabEvents() {
   if (state.activeTab === "muster" && typeof Muster !== "undefined") Muster.bind();
   if (state.activeTab === "setup") bindCompanyRoster();
+  if (typeof FieldKit !== "undefined" && $("fieldKit")) FieldKit.bind();
   if ((state.activeTab === "installationField" || fieldDocumentKind()) && InstallationField.allowed(state)) InstallationField.bind(fieldDocumentKind());
   if (state.activeTab === "toolboxTalks" && typeof bindToolboxTalks === "function") bindToolboxTalks();
   bindFoundationProgressEvents();
@@ -15683,22 +15689,35 @@ function handleDocumentAction(action, jobId, docId) {
 }
 
 function viewJobDocument(doc) {
+  if (!jobFileInfo(doc).preview) return downloadJobDocument(doc);
   const win = window.open(doc.dataUrl, "_blank");
   if (!win) showToast("Allow popups to view this document");
 }
 
+function jobFileInfo(doc) {
+  const types={docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",doc:"application/msword",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",xls:"application/vnd.ms-excel",pdf:"application/pdf",jpg:"image/jpeg",png:"image/png",webp:"image/webp"};
+  const mime = (!doc.mime || doc.mime==="application/octet-stream" ? /^data:([^;,]+)/.exec(doc.dataUrl||"")?.[1] : doc.mime)||"";
+  const raw=[doc.originalName,doc.filename,doc.fileName,doc.name].find(v=>typeof v==="string" && v.trim()&&!/^unknown(\.\w+)?$/i.test(v.trim()))||"";
+  const clean=raw.replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,"_").replace(/^[. ]+|[. ]+$/g,"");
+  const suffix=String(clean||doc.name||"").match(/\.(docx?|xlsx?|pdf|jpe?g|png|webp)$/i)?.[1];
+  const ext=suffix?.toLowerCase().replace("jpeg","jpg")||Object.keys(types).find(k=>types[k]===mime)||"bin";
+  const name=(clean||"CrewForge-document")+(clean&&suffix?"":"."+ext);
+  return {name,mime:types[ext]||"application/octet-stream",preview:["png","jpg","pdf","webp"].includes(ext)};
+}
+
 function downloadJobDocument(doc) {
-  const link = document.createElement("a");
-  link.href = doc.dataUrl;
-  link.download = doc.name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
+  const {name,mime}=jobFileInfo(doc);
+  const bytes=doc.bytes||doc.dataUrl.split(",")[1];
+  const link=document.createElement("a");
+  const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))],{type:mime}));
+  link.href=url;link.download=name;
+  document.body.appendChild(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 
 function printJobDocument(job, doc) {
-  const isPdf = doc.mime === "application/pdf" || doc.name.toLowerCase().endsWith(".pdf");
-  const isImage = doc.mime.startsWith("image/");
+  const isPdf = jobFileInfo(doc).mime === "application/pdf";
+  const isImage = jobFileInfo(doc).mime.startsWith("image/");
   if (!isPdf && !isImage) {
     showToast("Download this file to print it");
     return;

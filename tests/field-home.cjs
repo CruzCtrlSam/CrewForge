@@ -45,7 +45,7 @@ const { chromium } = require("playwright");
     await enter("Foreman","rebarInstall");
     const route = id => page.locator(`[data-field-route="${id}"]`).last();
     const cards = page.locator(".field-quick-grid button");
-    assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(n=>n.dataset.fieldRoute)),["fieldJha","toolboxTalks","fieldSafetyAudit"]);
+    assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(n=>n.dataset.fieldRoute)),["fieldJha","toolboxTalks","fieldSafetyAudit","fieldKitPage","muster"]);
     assert.equal(await page.locator("#appNavigation").count(),0);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     for (const [id,kind] of [["fieldJha","Daily JHA"],["fieldSafetyAudit","General Safety Inspection"]]) {
@@ -74,7 +74,7 @@ const { chromium } = require("playwright");
     assert.match(page.url(), /#work\/foundationProgress$/);
     await page.setViewportSize({ width:820,height:1180 });
     await route("fieldHome").click();
-    assert.equal(await cards.count(),3);
+    assert.equal(await cards.count(),5);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     assert.equal(await page.locator("#oshaRecords,#employeeRoster").count(),0);
     await enter("Foreman","rebarFab");
