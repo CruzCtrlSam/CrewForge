@@ -27,3 +27,17 @@ test('field foreman restricted to own crew and assigned foundation job',()=>{con
 test('manager and payroll monetary rules, approved foreman timesheet locked',()=>{const d=workspace(),m=ctx('Management'),p=ctx('Payroll');assert.equal(moneyAllowed(m,a),true);assert.equal(moneyAllowed(m,c),false);assert.equal(moneyAllowed(p,c),true);const proposed=structuredClone(d.people);proposed.forEach(x=>x.hourlyRate=50);const n=mergeWorkspace(d,{people:proposed},m);assert.equal(n.people[0].hourlyRate,50);assert.equal(n.people[3].hourlyRate,20);d.sheets[k(a,'Shop F')].status='Approved';const s=structuredClone(d.sheets);s[k(a,'Shop F')].status='Draft';s[k(a,'Shop F')].rows[0].mon=10;assert.deepEqual(mergeWorkspace(d,{sheets:s},ctx('Foreman',a,'Shop F')).sheets[k(a,'Shop F')],d.sheets[k(a,'Shop F')]);});
 test('unlinked foreman fails closed',()=>{const d=workspace(),f=ctx('Foreman',a,'Unlinked');assert.equal(project(d,f).people.length,0);assert.equal(Object.keys(project(d,f).sheets).length,0);});
 test('foundation map edits require legitimate forward transition',()=>{const d=workspace(),f=ctx('Foreman',c,'Field F',['j1']),maps=structuredClone(d.foundationMaps);maps[0].hotspots[0].x=.9;maps[0].hotspots[0].history=[{userId:'user',mapId:'m1',projectId:'j1',foundationId:'1',previousStatus:'Not Started',newStatus:'Started',at:'2026-12-16',by:'Field F'}];maps[0].hotspots[0].status='Started';const n=mergeWorkspace(d,{foundationMaps:maps},f);assert.equal(n.foundationMaps[0].hotspots[0].status,'Started');assert.equal(n.foundationMaps[0].hotspots[0].x,.1);});
+
+test("General scope requires server clearance and matching department and title",()=>{
+ const jobs=[{area:c,id:"assigned"},{area:c,id:"new",status:"Active",jobType:"Other"},{area:c,id:"closed",status:"Complete"},{area:a,id:"shop"}];
+ const data={jobs,people:[p("Lead",c,"A","General Foreman"),p("Other",c,"B","Helper")]};
+ const regular=ctx("Foreman",c,"Lead",["assigned"]);
+ const general={...regular,generalInstallation:true};
+ const ids=(d,x)=>project(d,x).jobs.map(j=>j.id);
+ assert.deepEqual(ids(data,regular),[]);
+ assert.deepEqual(ids(data,general),["assigned","new"]);
+ assert.deepEqual(ids({...data,people:[p("Lead",c,"A","Foreman")]},regular),["assigned"]);
+ assert.deepEqual(ids(data,{...general,area:a}),[]);
+ assert.deepEqual(project(data,general).people.map(x=>x.name),["Lead"]);
+ for(const role of ["Admin","Safety"])assert.equal(ids(data,ctx(role)).length,4);
+});

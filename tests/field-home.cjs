@@ -77,6 +77,17 @@ const { chromium } = require("playwright");
     assert.equal(await cards.count(),5);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     assert.equal(await page.locator("#oshaRecords,#employeeRoster").count(),0);
+    await page.evaluate(async()=>{
+      const jobs=state.jobs.filter(j=>["assigned","other"].includes(j.id));
+      state.auth.jobIds=["old"];
+      cloud.functions={invoke:async()=>({data:{role:"Foreman",area:"rebarInstall",employeeName:"Test Lead",version:"v2",data:{jobs,people:[{role:"General Foreman",area:"rebarInstall",name:"Test Lead"}]}}})};
+      await initCloud();
+    });
+    for(const tab of ["fieldJha","fieldSafetyAudit","fieldKitPage"]){
+      await route(tab).click();
+      assert.deepEqual(await page.locator(tab==="fieldKitPage"?"#fkJob":"#ifScope [name=job]").evaluate(el=>Array.from(el.options,o=>o.value)),["","assigned","other"]);
+      await route("fieldHome").click();
+    }
     await enter("Foreman","rebarFab");
     assert(await page.locator("#appNavigation").count());
     assert.equal(await page.locator(".installation-foreman").count(),0);

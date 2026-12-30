@@ -27,6 +27,11 @@ Deno.serve(async req=>{
     const current=record?.data||{};
     const version=record?.updated_at||null;
     ctx=resolveProfileLogin(current,ctx);
+    if(ctx.role==="Foreman" && ctx.area==="rebarInstall"){
+      const {data:scope,error:scopeError}=await service.rpc("installation_general_scope_v1",{member_id:auth.user.id,company:ctx.company});
+      if(scopeError)throw scopeError;
+      ctx={...ctx,generalInstallation:scope===true};
+    }
     if(body.action==="employee-roster")return reply({roster:readRoster(current,ctx),version});
     if(body.action==="read")return reply({data:project(current,ctx),version,role:ctx.role,area:ctx.area,employeeName:ctx.employeeName});
     if(!["write","profile","osha-log-revision","employee-roster-edit"].includes(body.action))return reply({error:"Unknown action"},400);

@@ -59,7 +59,7 @@ export function moneyAllowed(ctx, area) {
   return ctx.role === "Payroll" || (ctx.role === "Management" && Boolean(area) && area !== "rebarInstall") || (ctx.role === "Foreman" && ctx.area === "rebarInstall" && area === ctx.area);
 }
 function foremanPerson(data,ctx) {
-  const matches = arr(data.people).filter(p=>p.role==="Foreman" && p.area===ctx.area && name(p.name)===name(ctx.employeeName));
+  const matches = arr(data.people).filter(p=>(p.role==="Foreman" || (ctx.generalInstallation===true && ctx.area==="rebarInstall" && p.role==="General Foreman")) && p.area===ctx.area && name(p.name)===name(ctx.employeeName));
   return matches.length===1 ? matches[0] : null;
 }
 function allowedPerson(data,ctx,p) {
@@ -75,7 +75,11 @@ function allowedSheet(data,ctx,s) {
 }
 function allowedJob(data,ctx,j) {
   if(ctx.role!=="Foreman") return true;
-  return !!foremanPerson(data,ctx) && j.area===ctx.area && (ctx.area!=="rebarInstall" || ctx.jobIds.includes(String(j.id)));
+  const lead=foremanPerson(data,ctx);
+  if(!lead || j.area!==ctx.area) return false;
+  if(ctx.area!=="rebarInstall") return true;
+  if(ctx.generalInstallation===true && lead.role==="General Foreman") return !!j.id && (j.status??"Active")==="Active";
+  return ctx.jobIds.includes(String(j.id));
 }
 export function project(data,ctx) {
   const out={};

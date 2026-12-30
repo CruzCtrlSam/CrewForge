@@ -1889,8 +1889,13 @@ async function initCloud() {
       if (!current()) return;
       if (!initial && (workspaceSaving || $("employeeEditor")?.open)) return;
       if (!initial && workspaceVersion && (!response.version || response.version < workspaceVersion)) return;
-      if (!initial && response.version === workspaceVersion && response.role === state.auth.role && response.area === state.auth.area) return;
+      // Use the current server projection, including scope changes without a workspace edit.
+      const siteIds = response.role === "Foreman" && response.area === "rebarInstall"
+        ? (response.data.jobs || []).map(job => String(job.id)) : null;
+      if (!initial && response.version === workspaceVersion && response.role === state.auth.role && response.area === state.auth.area &&
+          (!siteIds || JSON.stringify(siteIds) === JSON.stringify(state.auth.jobIds))) return;
       if (!initial && ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
+      if (siteIds) state.auth.jobIds = siteIds;
       state.auth.role = response.role; state.auth.area = response.area; state.auth.employeeName = response.employeeName;
       state.selectedRole = response.role;
       workspaceReady = true; workspaceVersion = response.version;

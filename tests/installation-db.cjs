@@ -19,7 +19,7 @@ module.exports = async function database() {
  create role anon; create role authenticated; create role service_role;
  create schema auth;
  create function auth.uid() returns uuid language sql as 'select current_setting(''fixture.uid'')::uuid';
- create table auth.users(id uuid, raw_app_meta_data jsonb, deleted_at timestamptz, banned_until timestamptz);
+ create table auth.users(id uuid primary key, raw_app_meta_data jsonb, deleted_at timestamptz, banned_until timestamptz);
  create table public.companies(code text,workspace_id text,active bool);
  create table public.company_members(user_id uuid,company_code text,role text,display_name text,active bool);
  create table public.app_state(id text,data jsonb);
@@ -50,6 +50,8 @@ module.exports = async function database() {
   await db.exec(fs.readFileSync("supabase/migrations/20261223120000_installation_history.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/migrations/20261224120000_installation_screen_na.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/migrations/20261225120000_jha_choices.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/migrations/20261230120000_installation_exchange.sql","utf8"));
+  await db.exec(fs.readFileSync("supabase/migrations/20261230140000_installation_general_scope.sql","utf8"));
   const run = (i, req, role = "authenticated") =>
     db.transaction(async (tx) => {
       await tx.exec("set local role " + role + "; set local fixture.uid='" + ids[i] + "'");
@@ -103,6 +105,27 @@ module.exports = async function database() {
       await tx.exec("set local role anon");
       return (await tx.query("select public.jha_public_v1($1) result", [key])).rows[0].result;
     });
+  await db.exec("update app_state set data=jsonb_set(data,'{people,0,role}',to_jsonb('General Foreman'::text)) where id='w1'");
+  const history = job => run(0,{op:"history",scope:{...scope,job}});
+  await assert.rejects(history("jobB"));
+  await db.query("insert into installation_private.general_scope(tenant,member,area) values ('DEMO',$1,'rebarInstall')",[ids[0]]);
+  assert.deepEqual(await history("jobB"),[]);
+  assert.deepEqual(await run(0,{op:"history",scope:{...scope,job:"jobB",kind:"General Safety Inspection"}}),[]);
+  await assert.rejects(history("skids"));
+  await assert.rejects(run(0,{op:"history",scope:{...scope,job:"jobB",company:"SECOND"}}));
+  await db.exec("update app_state set data=jsonb_set(data,'{jobs,1,status}',to_jsonb('Complete'::text)) where id='w1'");
+  await assert.rejects(history("jobB"));
+  await db.exec("delete from installation_private.general_scope;update app_state set data=jsonb_set(data,'{people,0,role}',to_jsonb('Foreman'::text)) #- '{jobs,1,status}' where id='w1'");
+  await db.transaction(async tx=>{
+    await tx.exec("savepoint exchange_test;update companies set code='VALOR' where code='DEMO';update company_members set company_code='VALOR' where company_code='DEMO';update auth.users set raw_app_meta_data=jsonb_set(raw_app_meta_data,'{company_code}',to_jsonb('VALOR'::text)) where raw_app_meta_data->>'company_code'='DEMO';update app_state set data=jsonb_set(data,'{people,0,role}',to_jsonb('General Foreman'::text)) where id='w1'");
+    await tx.query("insert into installation_private.general_scope(tenant,member,area) values ('VALOR',$1,'rebarInstall')",[ids[0]]);
+    await tx.exec("set local role authenticated;set local fixture.uid='"+ids[0]+"'");
+    const q="select public.installation_exchange_v1($1) r";
+    const request={company:"VALOR",job:"jobB",op:"list"};
+    assert.deepEqual((await tx.query(q,[request])).rows[0].r,[]);
+    await assert.rejects(tx.query(q,[{...request,job:"skids"}]));
+    await tx.exec("rollback to savepoint exchange_test");
+  });
   const captures = [];
   async function attach(p, i) {
     await p.exposeFunction("fixtureRpc", async (name, { request }) => {
