@@ -80,6 +80,7 @@ function renderInspectionLog() {
       </div>
     ${state.auth?.role === "Foreman" ? "" : `<span class="tag">${escapeHtml(areas[state.selectedArea]?.label || state.selectedArea)}</span>`}
     </div>
+    ${renderFacilityWalkthrough()}
     ${safetyMailAllowed()?`<details id="machineSummary" class="document-card section-gap">
       <summary><strong>Machine KPIs & email / Indicadores de maquinaria y correo</strong></summary>
       <p>All sources in this department / Todas las fuentes de este departamento</p>
@@ -125,6 +126,11 @@ function inspectionLogEntries(workerEntries, department) {
       fieldAuditResultRows(record).map(([, en, , answer, finding, action]) => [en, [answer, finding, action].filter(Boolean).join(" · ")]));
   }
   for (const record of state.safetyForms || []) {
+    if (record.type === walkthroughType && department === "rebarFab" && record.area === department && canUseWalkthrough()) {
+      add("walkthrough", record, record.date, record.type, record.createdBy, record.location,
+        walkthroughStatus(record.walkthrough?.checks || [], localDateInputValue()), [], walkthroughResultRows(record));
+      continue;
+    }
     if (record.area !== department || !isSafetyInspection(record)) continue;
     add("form", record, record.date, record.type, record.createdBy, record.location || jobName(record.jobId),
       record.status || "Saved", [record.notes], []);
@@ -149,6 +155,7 @@ function renderInspectionLogEntries(entries) {
       ${source === "worker" ? reportPhotoControl("worker", record.id) : ""}
       ${notes.filter(Boolean).map((note) => `<p>${escapeHtml(note)}</p>${source==="shop" || record.report?.inspectionType==="machine-equipment"?englishNote(note):""}`).join("")}
       ${rows.length ? `<dl>${rows.map(([item, answer]) => `<dt>${escapeHtml(item)}</dt><dd>${escapeHtml(answer)}</dd>`).join("")}</dl>` : ""}
+      ${source === "walkthrough" ? renderWalkthroughFollowup(record) : ""}
       <div class="action-row">
         <button class="secondary-action table-action" type="button" data-inspection-log-export="csv" data-inspection-key="${escapeHtml(key)}">${t("Download CSV", "Descargar CSV")}</button>
         <button class="secondary-action table-action" type="button" data-inspection-log-export="pdf" data-inspection-key="${escapeHtml(key)}">${t("Save as PDF", "Guardar como PDF")}</button>
@@ -164,6 +171,12 @@ function exportInspectionLogEntry(entry, format) {
   else if (entry.source === "shop") (pdf ? printShopInspectionRecord : exportShopInspectionRecordCsv)(id);
   else if (entry.source === "field") (pdf ? printFieldAudit : exportFieldAuditCsv)(id);
   else if (entry.source === "form") (pdf ? printSafetyRecord : exportSafetyInspectionCsv)(id);
+  else if (entry.source === "walkthrough" && canUseWalkthrough()) {
+    const details = [["Date",entry.date],["Inspector",entry.inspector],["Location",entry.location],["Status",entry.status]];
+    if (pdf) return printSafetyExport(entry.title, details, ["Check","Result"], entry.rows);
+    downloadSafetyCsv(entry.title,id,entry.date,[...details.map(([key]) => key),"Check","Result"],
+      entry.rows.map(row => [...details.map(([,value]) => value),...row]));
+  }
 }
 
 function bindWorkerSafetyInbox() {

@@ -4978,6 +4978,8 @@ function trainingCoursesForArea() {
 function trainingTabs(manageResources, reviewResults) {
   return [
     { id: "library", label: "Library", labelEs: "Biblioteca" },
+    ...(state.companyCode === "VALOR" && (manageResources || reviewResults) ?
+      [{ id: "monthlyCalendar", label: "Monthly Calendar", labelEs: "Calendario mensual" }] : []),
     ...(manageResources ? [{ id: "builder", label: "Create training", labelEs: "Crear capacitacion" }] : []),
     ...(reviewResults ? [{ id: "prior", label: "Prior Training", labelEs: "Capacitacion previa" }] : []),
     ...(manageResources ? [{ id: "certificateText", label: "Certificate Text", labelEs: "Texto del certificado" }] : []),
@@ -5124,6 +5126,7 @@ function renderTraining() {
         <span class="tag sync-tag">Offline capable<span class="es">Funciona sin conexion</span></span>
       </div>
       ${renderTrainingTabNav(tabs, activeTrainingTab)}
+      ${activeTrainingTab === "monthlyCalendar" ? renderMonthlySafetyCalendar() : ""}
       ${activeTrainingTab === "builder" && manageResources ? `
         <div class="training-builder section-gap">
           <h3>Create training / certification<span class="es">Crear capacitacion / certificacion</span></h3>
@@ -12921,6 +12924,7 @@ function bindTabEvents() {
   if ($("saveQualityCheck")) $("saveQualityCheck").addEventListener("click", saveQualityCheck);
   bindTrainingEvents();
   bindWorkerSafetyInbox();
+  bindSafetyPlanning();
   if ($("safetyTypeSelect")) {
     $("safetyTypeSelect").addEventListener("change", (event) => {
       state.selectedSafetyFormType = event.target.value;
